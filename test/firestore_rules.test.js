@@ -1,0 +1,505 @@
+import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} from '@firebase/rules-unit-testing';
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+} from 'firebase/firestore';
+import fs from 'node:fs';
+
+const projectId = 'mainstnd-dev';
+
+let testEnv;
+
+const OWNER_UID = 'test-owner';
+const OTHER_UID = 'other-user';
+
+const bikePath = `/users/${OWNER_UID}/bikes/test-bike`;
+const ridePath = `${bikePath}/rides/test-ride`;
+const fillUpPath = `${bikePath}/fillUps/test-fillup`;
+const servicePath = `${bikePath}/serviceRecords/test-service`;
+
+const validBike = {
+  vehicleId: 'test_vehicle',
+  purchaseDate: new Date('2026-08-01T00:00:00Z'),
+  currentOdometer: 1000,
+  registrationNumber: null,
+  photoUrl: null,
+  createdAt: new Date('2026-08-01T00:00:00Z'),
+};
+
+const validRide = {
+  startTime: new Date('2026-08-15T10:00:00Z'),
+  endTime: new Date('2026-08-15T11:00:00Z'),
+  distanceKm: 50,
+};
+
+const validFillUp = {
+  timestamp: new Date('2026-08-15T12:00:00Z'),
+  litres: 5.5,
+  odometerKm: 1050,
+  costInr: 600,
+};
+
+const validServiceRecord = {
+  serviceType: 'paid_service',
+  date: new Date('2026-08-15T13:00:00Z'),
+  odometerKm: 1000,
+  costInr: 1500,
+};
+
+beforeAll(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId,
+    firestore: {
+      host: '127.0.0.1',
+      port: 8080,
+      rules: fs.readFileSync('firestore.rules', 'utf8'),
+    },
+  });
+});
+
+afterAll(async () => {
+  await testEnv.cleanup();
+});
+
+beforeEach(async () => {
+  await testEnv.clearFirestore();
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+
+    await setDoc(doc(db, bikePath), validBike);
+
+    await setDoc(doc(db, '/vehicles/test_vehicle'), {
+      brand: 'Test',
+      model: 'Test Vehicle',
+      variant: 'Standard',
+      category: 'motorcycle',
+      engineDisplacement: 100,
+      fuelType: 'petrol',
+      emissionStandard: 'BS6',
+      buildType: 'LOCAL',
+      generation: 'Test Generation',
+      productionFrom: 2026,
+      productionTo: 2026,
+      market: 'India',
+      status: 'current',
+      verificationStatus: 'verified',
+    });
+
+    await setDoc(doc(db, '/serviceIntervalRules/test_vehicle'), {
+      serviceSchedule: [],
+      source: {
+        sourceUrl: 'https://example.com',
+        sourceTitle: 'Test Service Manual',
+        sourceType: 'owner_manual',
+        sourceVersion: 'Test',
+        sourceDate: new Date('2026-08-15T00:00:00Z'),
+        sourcePages: [1],
+      },
+      lastVerified: new Date('2026-08-15T00:00:00Z'),
+    });
+
+    await setDoc(doc(db, '/warrantyRules/test'), {
+      brand: 'Test',
+      warrantyPeriodMonths: 24,
+      warrantyPeriodKm: 30000,
+      paidServiceWindowDays: 120,
+      disclaimerNote: 'Test disclaimer',
+      conditions: [],
+      source: {
+        sourceUrl: 'https://example.com',
+        sourceTitle: 'Test Warranty Document',
+        sourceType: 'official_warranty_document',
+        sourceVersion: 'Test',
+        sourceDate: new Date('2026-08-15T00:00:00Z'),
+        sourcePages: [1],
+      },
+      lastVerified: new Date('2026-08-15T00:00:00Z'),
+    });
+  });
+});
+
+function dbFor(uid) {
+  return testEnv.authenticatedContext(uid).firestore();
+}
+
+function anonymousDb() {
+  return testEnv.unauthenticatedContext().firestore();
+}
+
+describe('User ownership', () => {
+  it('allows owner to read their own bike', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      getDoc(doc(db, bikePath)),
+    );
+  });
+
+  it('denies another user access to the bike', async () => {
+    const db = dbFor(OTHER_UID);
+
+    await assertFails(
+      getDoc(doc(db, bikePath)),
+    );
+  });
+
+  it('denies unauthenticated access to the bike', async () => {
+    const db = anonymousDb();
+
+    await assertFails(
+      getDoc(doc(db, bikePath)),
+    );
+  });
+});
+
+describe('Bike validation', () => {
+  it('allows valid bike creation', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/new-bike`),
+        validBike,
+      ),
+    );
+  });
+
+  it('denies bike creation without vehicleId', async () => {
+    const db = dbFor(OWNER_UID);
+
+    const data = { ...validBike };
+    delete data.vehicleId;
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/no-vehicle-id`),
+        data,
+      ),
+    );
+  });
+
+  it('denies bike creation with empty vehicleId', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/empty-vehicle-id`),
+        {
+          ...validBike,
+          vehicleId: '',
+        },
+      ),
+    );
+  });
+
+  it('denies bike creation with duplicated brand/model/variant fields', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/duplicated-fields`),
+        {
+          ...validBike,
+          brand: 'KTM',
+          model: '390 Duke',
+          variant: 'Standard',
+        },
+      ),
+    );
+  });
+
+  it('denies negative odometer on bike creation', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/negative-odo`),
+        {
+          ...validBike,
+          currentOdometer: -1,
+        },
+      ),
+    );
+  });
+
+  it('allows odometer increase', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      updateDoc(
+        doc(db, bikePath),
+        {
+          currentOdometer: 1200,
+        },
+      ),
+    );
+  });
+
+  it('denies odometer rollback', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      updateDoc(
+        doc(db, bikePath),
+        {
+          currentOdometer: 900,
+        },
+      ),
+    );
+  });
+
+  it('denies changing vehicleId after creation', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      updateDoc(
+        doc(db, bikePath),
+        {
+          vehicleId: 'different_vehicle',
+        },
+      ),
+    );
+  });
+});
+
+describe('Ride validation', () => {
+  it('allows a valid ride', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      setDoc(doc(db, ridePath), validRide),
+    );
+  });
+
+  it('denies negative distance', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `${bikePath}/rides/negative-distance`), {
+        ...validRide,
+        distanceKm: -1,
+      }),
+    );
+  });
+
+  it('denies endTime before startTime', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `${bikePath}/rides/bad-time`), {
+        ...validRide,
+        startTime: new Date('2026-08-15T11:00:00Z'),
+        endTime: new Date('2026-08-15T10:00:00Z'),
+      }),
+    );
+  });
+});
+
+describe('Fill-up validation', () => {
+  it('allows a valid fill-up', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      setDoc(doc(db, fillUpPath), validFillUp),
+    );
+  });
+
+  it('denies zero litres', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `${bikePath}/fillUps/zero-litres`), {
+        ...validFillUp,
+        litres: 0,
+      }),
+    );
+  });
+
+  it('denies negative litres', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `${bikePath}/fillUps/negative-litres`), {
+        ...validFillUp,
+        litres: -2,
+      }),
+    );
+  });
+
+  it('denies negative fill-up odometer', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `${bikePath}/fillUps/negative-odo`), {
+        ...validFillUp,
+        odometerKm: -1,
+      }),
+    );
+  });
+
+  it('denies negative fill-up cost', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `${bikePath}/fillUps/negative-cost`), {
+        ...validFillUp,
+        costInr: -1,
+      }),
+    );
+  });
+
+  it('allows null fill-up cost', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      setDoc(doc(db, `${bikePath}/fillUps/null-cost`), {
+        ...validFillUp,
+        costInr: null,
+      }),
+    );
+  });
+});
+
+describe('Service record validation', () => {
+  it('allows a valid service record', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      setDoc(doc(db, servicePath), validServiceRecord),
+    );
+  });
+
+  it('denies empty serviceType', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `${bikePath}/serviceRecords/empty-type`), {
+        ...validServiceRecord,
+        serviceType: '',
+      }),
+    );
+  });
+
+  it('denies negative service odometer', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `${bikePath}/serviceRecords/negative-odo`), {
+        ...validServiceRecord,
+        odometerKm: -1,
+      }),
+    );
+  });
+
+  it('denies negative service cost', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `${bikePath}/serviceRecords/negative-cost`), {
+        ...validServiceRecord,
+        costInr: -1,
+      }),
+    );
+  });
+});
+
+describe('Server-authoritative collections', () => {
+  it('allows authenticated read of vehicles', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      getDoc(doc(db, '/vehicles/test_vehicle')),
+    );
+  });
+
+  it('denies client write to vehicles', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, '/vehicles/client-write'), {
+        brand: 'Fake',
+      }),
+    );
+  });
+
+  it('allows authenticated read of service rules', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      getDoc(doc(db, '/serviceIntervalRules/test_vehicle')),
+    );
+  });
+
+  it('denies client write to service rules', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, '/serviceIntervalRules/client-write'), {
+        serviceSchedule: [],
+      }),
+    );
+  });
+
+  it('allows authenticated read of warranty rules', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      getDoc(doc(db, '/warrantyRules/test')),
+    );
+  });
+
+  it('denies client write to warranty rules', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, '/warrantyRules/client-write'), {
+        brand: 'Fake',
+      }),
+    );
+  });
+});
+
+describe('Removed / unknown collections', () => {
+  it('denies client access to costBenchmarks', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      getDoc(doc(db, '/costBenchmarks/commuter')),
+    );
+  });
+
+  it('denies access to unknown collections', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      getDoc(doc(db, '/randomCollection/test')),
+    );
+  });
+});
+
+describe('Delete behavior', () => {
+  it('allows owner to delete their bike', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      deleteDoc(doc(db, bikePath)),
+    );
+  });
+
+  it('denies another user from deleting the bike', async () => {
+    const db = dbFor(OTHER_UID);
+
+    await assertFails(
+      deleteDoc(doc(db, bikePath)),
+    );
+  });
+});

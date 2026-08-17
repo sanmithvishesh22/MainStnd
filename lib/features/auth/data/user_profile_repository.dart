@@ -1,0 +1,46 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+/// Creates a Firestore `/users/{uid}` profile document for a signed-in
+/// user if one doesn't already exist. Safe to call on every sign-in
+/// and every app startup — a no-op if the profile is already there.
+///
+/// Per mainstnd-auth-requirements.md: this runs client-side, not via
+/// a Cloud Function (the project stays on Firebase's free Spark plan
+/// — see that doc for why). `firestore.rules` already permits this;
+/// no rules change was needed for this design.
+///
+/// Uses a transaction rather than a plain get-then-set to close a
+/// narrow but real race: two near-simultaneous calls could both see
+/// "doesn't exist" and each write, with the second silently
+/// overwriting the first's createdAt (and anything else on the
+/// profile by that point).
+class UserProfileRepository {
+  UserProfileRepository({FirebaseFirestore? firestore})
+      : _firestore = firestore ?? FirebaseFirestore.instance;
+
+  final FirebaseFirestore _firestore;
+
+  /// Fields set on creation match the schema in
+  /// mainstnd-firestore-schema-v2.md. This intentionally does NOT
+  /// update an existing profile's fields if the underlying Firebase
+  /// Auth user changes later (e.g. display name updated) — account
+  /// linking and profile-sync-on-change are both out of v1 scope, see
+  /// the auth requirements doc's "Explicitly deferred" section.
+  Future<void> ensureUserProfileExists(User user) async {
+    final docRef = _firestore.collection('users').doc(user.uid);
+
+    await _firestore.runTransaction((transaction) async {
+      final snapshot = await transaction.get(docRef);
+      if (snapshot.exists) return;
+
+      transaction.set(docRef, {
+        'displayName': user.displayName,
+        'phoneNumber': user.phoneNumber,
+        'email': user.email,
+        'createdAt': FieldValue.serverTimestamp(),
+        'defaultBikeId': null,
+      });
+    });
+  }
+}

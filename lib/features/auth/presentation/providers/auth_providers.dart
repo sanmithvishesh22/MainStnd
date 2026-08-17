@@ -1,0 +1,57 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../data/auth_repository.dart';
+import '../../data/user_profile_repository.dart';
+
+/// Single shared instance — created once, reused everywhere it's read.
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  return AuthRepository();
+});
+
+/// Reactive auth state. UI (your teammate's side) watches this to
+/// decide whether to show signed-in or signed-out screens, and reacts
+/// automatically when that changes — no manual polling or refresh.
+final authStateChangesProvider = StreamProvider<User?>((ref) {
+  final repo = ref.watch(authRepositoryProvider);
+  return repo.authStateChanges;
+});
+
+/// Convenience accessor for the current user without unwrapping the
+/// AsyncValue every time.
+///
+/// Returns null both while auth state is still loading AND when
+/// genuinely signed out — if UI needs to tell those two apart (e.g.
+/// to show a splash/loading screen vs. a real login screen), watch
+/// authStateChangesProvider directly instead and check
+/// `.isLoading`/`.hasValue`.
+final currentUserProvider = Provider<User?>((ref) {
+  return ref.watch(authStateChangesProvider).valueOrNull;
+});
+
+final userProfileRepositoryProvider = Provider<UserProfileRepository>((ref) {
+  return UserProfileRepository();
+});
+
+/// Ensures a `/users/{uid}` Firestore profile exists for the current
+/// user, automatically, whenever auth state changes to a signed-in
+/// user — no call site elsewhere in the app needs to remember to
+/// trigger this manually.
+///
+/// Riverpod re-runs this FutureProvider whenever the value it watches
+/// (authStateChangesProvider) changes — including the transition from
+/// signed-out to signed-in, which is exactly the moment a new profile
+/// might need creating. It's a fast no-op (single read) if the
+/// profile already exists.
+///
+/// UI can optionally watch this at the app root to gate first-frame
+/// rendering until profile creation is confirmed, but doesn't have
+/// to — this runs regardless of whether anything watches it, as long
+/// as it's read at least once (e.g. from the app root widget).
+final userProfileBootstrapProvider = FutureProvider<void>((ref) async {
+  final user = ref.watch(authStateChangesProvider).valueOrNull;
+  if (user == null) return;
+
+  final repo = ref.watch(userProfileRepositoryProvider);
+  await repo.ensureUserProfileExists(user);
+});

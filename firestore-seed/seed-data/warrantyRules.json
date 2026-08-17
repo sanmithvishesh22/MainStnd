@@ -1,0 +1,42 @@
+[
+  {
+    "id": "bajaj",
+    "brand": "Bajaj",
+    "paidServiceWindowDays": 120,
+    "warrantyPeriodMonths": 24,
+    "warrantyPeriodKm": 24000,
+    "lastVerified": "2026-08-13",
+    "disclaimerNote": "Verify current terms with your Bajaj dealer or the official warranty booklet before making service decisions based on this data. Terms can change by model year.",
+    "sourceNote": "PLACEHOLDER — 120-day figure from spec discussion, not independently verified against current Bajaj documentation."
+  },
+  {
+    "id": "royal_enfield",
+    "brand": "Royal Enfield",
+    "paidServiceWindowDays": null,
+    "warrantyPeriodMonths": 36,
+    "warrantyPeriodKm": null,
+    "lastVerified": "2026-08-13",
+    "disclaimerNote": "Verify current terms with your Royal Enfield dealer or the official warranty booklet before making service decisions based on this data. Terms can change by model year.",
+    "sourceNote": "PLACEHOLDER — not yet verified. paidServiceWindowDays unknown, left null rather than guessed."
+  },
+  {
+    "id": "suzuki",
+    "brand": "Suzuki",
+    "paidServiceWindowDays": null,
+    "warrantyPeriodMonths": 24,
+    "warrantyPeriodKm": null,
+    "lastVerified": "2026-08-13",
+    "disclaimerNote": "Verify current terms with your Suzuki dealer or the official warranty booklet before making service decisions based on this data. Terms can change by model year.",
+    "sourceNote": "PLACEHOLDER — not yet verified. paidServiceWindowDays unknown, left null rather than guessed."
+  },
+  {
+    "id": "ktm",
+    "brand": "KTM",
+    "paidServiceWindowDays": null,
+    "warrantyPeriodMonths": 24,
+    "warrantyPeriodKm": null,
+    "lastVerified": "2026-08-13",
+    "disclaimerNote": "Verify current terms with your KTM dealer or the official warranty booklet before making service decisions based on this data. Terms can change by model year.",
+    "sourceNote": "PLACEHOLDER — not yet verified. paidServiceWindowDays unknown, left null rather than guessed."
+  }
+]
