@@ -85,3 +85,40 @@ and won't show up in a git diff.
 - Confirm which Firestore schema doc is actually canonical — multiple
   versions were produced this session (v1, v2, and a final v1.0 from
   the teammate) and it's not resolved which one file should be kept
+
+## 2026-08-17 — Sanmith — Part 2 (setup)
+
+**Branch:** flow/maintenance-logbook
+
+**Did:**
+- Confirmed git was already initialized on `main` and tracked to a
+  GitHub `origin` — contradicts the "git not initialized" note in the
+  2026-08-16 entry above and the complete reference doc's claim that
+  git was "currently nonexistent." Flagging this: trust actual repo
+  state going forward, not that doc.
+- Created and pushed `flow/maintenance-logbook` and `flow/ride-fuel-maps`
+  branches off `main`.
+- Did NOT create a separate `flow/foundation-identity` branch — Part 1
+  work already lives directly on `main`. Branch structure is now
+  `main` (Part 1) + 2 part branches, not 3 siblings off one commit as
+  originally planned.
+- Verified `.gitignore` correctly excludes `firebase_options.dart`,
+  `google-services.json`, `GoogleService-Info.plist`; confirmed via
+  `git ls-files` that none were ever tracked. No secrets exposure, no
+  cleanup needed.
+
+**Left in this state:**
+- Clean working tree, checked out on `flow/maintenance-logbook`,
+  ready to start real Module 3/4 work.
+- `costBenchmarks` data source decision (flagged in Part 2 task doc)
+  still unresolved — needs to happen before any cost-benchmarking UI
+  is built.
+
+**Firebase console changes made (if any):**
+- None this session.
+
+**Next person should:**
+- Resolve the `costBenchmarks` data source question before touching
+  Module 3 cost-benchmarking UI.
+- If picking up Part 1: still needs the iOS Google Sign-In URL scheme
+  and an end-to-end sign-in test per the 2026-08-16 entry.
