@@ -1,41 +1,24 @@
-# MainStnd — Firestore Seed Script
+# MainStnd — Firestore Seed Script (v2, matches Schema v1.0)
 
-Populates `serviceIntervalRules`, `warrantyRules`, and `costBenchmarks`
-using the Firebase Admin SDK. These collections are locked to
-`allow write: if false` for clients in `firestore.rules` — this script
-is the legitimate way around that, the same mechanism a real admin
-tool or Cloud Function would use later.
+Populates `vehicles`, `serviceIntervalRules`, `warrantyRules` using
+the Firebase Admin SDK. `costBenchmarks` is intentionally NOT seeded —
+that collection was removed from the schema.
 
-## ⚠️ Before you run this
+## ⚠️ This is example data, not verified fact
 
-The data in `seed-data/*.json` is **placeholder/example data**, not
-verified fact. Every entry has a `sourceNote` or `disclaimerNote` field
-saying so. Specifically:
-
-- `serviceIntervalRules.json` — intervals are plausible guesses, not
-  pulled from actual owner's manuals
-- `warrantyRules.json` — the Bajaj 120-day figure came from our spec
-  discussion, not confirmed against current Bajaj documentation;
-  other brands have `paidServiceWindowDays: null` because the real
-  figure is unknown, not guessed
-- `costBenchmarks.json` — these match the bands from the original
-  project spec, so they're at least intentional, but still worth a
-  sanity check against current service pricing before launch
-
-**This matters because of the warranty-void alert liability risk we
-flagged early on** (risk register item 7) — if a user skips a service
-because the app told them they had more time than they actually did,
-that's a real support/trust problem. Do not ship this placeholder data
-to production users. Treat this script as infrastructure — proof the
-pipeline works — not as your final dataset.
+Every vehicle's `verificationStatus` is set to `needs_review`. This is
+placeholder data (KTM 390 Duke, Bajaj Pulsar NS200) matching the
+schema shape correctly, but not independently verified against real
+owner's manuals. Replace with your teammate's real dataset via the v2
+data handoff kit as soon as it's ready:
+`mainstnd-module3-data-template-v2.xlsx` → `convert_template_v2.py` →
+copy the output JSON into `seed-data/` → re-run this script.
 
 ## Setup
 
 1. Firebase console → **Project settings → Service accounts** →
-   **Generate new private key**. This downloads a JSON file.
-2. Rename/move it to `service-account-key.json` in this folder.
-   (It's gitignored — never commit it, it grants full admin access
-   to your Firebase project.)
+   **Generate new private key**
+2. Save as `service-account-key.json` in this folder (gitignored)
 3. `npm install`
 
 ## Run
@@ -44,13 +27,30 @@ pipeline works — not as your final dataset.
 npm run seed
 ```
 
-Safe to re-run — it overwrites existing documents by fixed ID rather
-than creating duplicates, so once you update `seed-data/*.json` with
-real verified numbers, re-running pushes the corrections.
+Safe to re-run — overwrites existing documents by fixed ID rather than
+duplicating.
 
-## Updating the data later
+## Why this rewrite was necessary
 
-Edit the JSON files in `seed-data/`, update the `lastVerified` /
-`lastReviewed` date, replace the placeholder `sourceNote` with a real
-one (e.g. "Bajaj Pulsar NS200 owner's manual, 2025 edition, page 42"),
-then re-run `npm run seed`.
+The previous version of this script wrote a flat schema
+(`brand`/`model`/`intervalKm` directly on `serviceIntervalRules`
+keyed by `{brand}_{model}`) that no longer matches the deployed
+`firestore.rules` or the real app schema. It also seeded
+`costBenchmarks`, which was removed from the design.
+
+**Key correctness details this version handles:**
+- `vehicles` and `serviceIntervalRules` — the document ID (`vehicleId`)
+  is NOT duplicated as a field inside the document, per schema v1.0
+- `warrantyRules` — `brand` DOES stay as a real field inside the
+  document (the schema explicitly lists it as
+  "Brand name / document identity"), only the generic `id` key used
+  for the Firestore doc path gets stripped
+- `serviceIntervalRules` correctly nests `serviceSchedule[]` →
+  `maintenanceItems[]`
+- `warrantyRules` correctly nests `conditions[]`
+- Both include a proper `source` object with citation fields
+
+This was verified with a local simulation of the id-stripping logic
+before being handed off — confirmed `vehicles`/`serviceIntervalRules`
+have no `id`/`vehicleId` field leaking into the document, and
+`warrantyRules` correctly retains `brand`.

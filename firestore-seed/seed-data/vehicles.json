@@ -1,0 +1,58 @@
+[
+  {
+    "id": "ktm_390_duke_399",
+    "brand": "KTM",
+    "model": "390 Duke",
+    "variant": "Standard",
+    "category": "motorcycle",
+    "engineDisplacement": 398.63,
+    "fuelType": "petrol",
+    "emissionStandard": "BS6_PHASE_2",
+    "buildType": "CKD",
+    "buildTypeSourceText": "Assembled in India",
+    "generation": "399cc Generation",
+    "productionFrom": 2024,
+    "productionTo": null,
+    "market": "India",
+    "status": "current",
+    "manufacturerModelCode": null,
+    "verificationStatus": "needs_review",
+    "source": {
+      "sourceUrl": "https://www.ktm.com/en-in",
+      "sourceTitle": "KTM 390 Duke Owner's Manual",
+      "sourceType": "owner_manual",
+      "sourceVersion": "2026 Edition",
+      "sourceDate": "2026-04-20",
+      "sourcePage": 42
+    },
+    "lastVerified": "2026-08-16"
+  },
+  {
+    "id": "bajaj_pulsar_ns200",
+    "brand": "Bajaj",
+    "model": "Pulsar NS200",
+    "variant": "Standard",
+    "category": "motorcycle",
+    "engineDisplacement": 199.5,
+    "fuelType": "petrol",
+    "emissionStandard": "BS6_PHASE_2",
+    "buildType": "CBU",
+    "buildTypeSourceText": null,
+    "generation": "NS Gen 3",
+    "productionFrom": 2023,
+    "productionTo": null,
+    "market": "India",
+    "status": "current",
+    "manufacturerModelCode": null,
+    "verificationStatus": "needs_review",
+    "source": {
+      "sourceUrl": "https://www.bajajauto.com",
+      "sourceTitle": "Bajaj Pulsar NS200 Owner Manual",
+      "sourceType": "owner_manual",
+      "sourceVersion": "2024 Edition",
+      "sourceDate": "2024-01-10",
+      "sourcePage": 30
+    },
+    "lastVerified": "2026-08-16"
+  }
+]
