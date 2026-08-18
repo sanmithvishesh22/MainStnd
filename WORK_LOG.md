@@ -156,3 +156,61 @@ and won't show up in a git diff.
   teammate for the real dataset pass.
 - Once real data comes back: run data-handoff/convert_template_v2.py,
   seed Firestore, then start Module 3 app logic.
+
+## 2026-08-18 — Sanmith — Part 2 (Module 3: dual-trigger reminders)
+
+**Branch:** flow/maintenance-logbook
+
+**Did:**
+- Built the dual-trigger reminders feature end-to-end:
+  domain models (ServiceIntervalRule, ServiceScheduleEntry,
+  MaintenanceItem, ServiceRecord) matching schema v1.1, a pure
+  ReminderCalculator (no Firebase dependency, fully unit tested — 12
+  passing tests covering mileage-only/time-only/both/neither triggers,
+  overdue escalation, and the nextDueEntry service-sequencing logic),
+  repositories for serviceIntervalRules and serviceRecords following
+  the AuthRepository pattern, and Riverpod providers wiring it
+  together (nextServiceReminderProvider as the main entry point).
+- `flutter analyze`: no issues. `flutter test` on the new suite: 12/12
+  passing.
+- Added `serviceDate` to ServiceRecord (not previously used/written
+  anywhere) — required for the time-trigger half of the calculation.
+  Confirmed firestore.rules doesn't restrict extra fields on
+  serviceRecords (no hasOnly() there, unlike bikes), so this needed no
+  rules change. Existing/old records without this field are handled
+  gracefully (falls back to "now"), but any UI writing new service
+  records needs to start populating it.
+- Added a placeholder BikeSummary read-model (lib/features/maintenance/data/bike_summary.dart)
+  since no canonical Bike model exists anywhere in the codebase yet —
+  clearly flagged in its doc comment to be deleted and replaced once
+  Part 1 defines the real one, to avoid two representations drifting
+  apart.
+- Also committed the three part task .md files
+  (mainstnd-part1/2/3-*.md) which were previously untracked at the
+  repo root.
+
+**Key design assumption, flagged for review:** intervalKm/intervalDays
+on serviceSchedule entries are treated as absolute thresholds from
+vehicle purchase (km 0 / day 0), not deltas between consecutive
+services — matches the schema doc's wording ("whichever trigger
+occurs first") but wasn't explicitly confirmed against the real
+dataset. Worth double-checking once real teammate data exists.
+
+**Left in this state:**
+- Reminders logic is real and tested, but nothing renders it yet — no
+  UI screen consumes nextServiceReminderProvider.
+- mainstnd-part1-contract.md still doesn't exist as an actual file
+  (WORK_LOG previously claimed it did) — worked around this by reading
+  auth_providers.dart directly instead. Still worth creating for real,
+  per Part 1's own task list.
+- Warranty-void alerts, UCN/coupon tracker, and cost-tier display
+  (the other three Module 3 pieces) not yet started.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Build a UI screen consuming nextServiceReminderProvider, or move to
+  the next Module 3 piece (warranty-void alerts, UCN tracker, or
+  cost-tier display).
+- Consider actually writing mainstnd-part1-contract.md for real.
