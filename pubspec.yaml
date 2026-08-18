@@ -36,6 +36,10 @@ dependencies:
   cupertino_icons: ^1.0.8
   firebase_core: ^4.13.0
   firebase_auth: ^6.5.7
+
+  # Mappls and Environment Configuration
+  flutter_dotenv: ^5.2.1
+  mappls_gl: ^2.0.6
   
  # --- NEW PACKAGES FOR MAINSTND AUTH ---
   google_sign_in: ^7.2.0

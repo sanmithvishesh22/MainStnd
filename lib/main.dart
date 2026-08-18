@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'firebase_options.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
+import 'features/map/presentation/screens/map_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // 1. Initialize Firebase
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
@@ -40,12 +42,6 @@ class MainStndApp extends StatelessWidget {
   }
 }
 
-/// Temporary root screen — routes based on auth state until real
-/// login/home screens exist (your teammate's UI work). Reading
-/// userProfileBootstrapProvider here is what makes automatic
-/// `/users/{uid}` creation actually happen on sign-in — see
-/// mainstnd-auth-complete's README for why this has to be watched
-/// somewhere near the app root.
 class _AuthGate extends ConsumerWidget {
   const _AuthGate();
 
@@ -56,20 +52,14 @@ class _AuthGate extends ConsumerWidget {
     final authState = ref.watch(authStateChangesProvider);
 
     return authState.when(
-      data: (user) => Scaffold(
-        appBar: AppBar(title: const Text('MainStnd')),
-        body: Center(
-          child: Text(
-            user == null
-                ? 'Signed out — auth repository is wired and ready.\n\n'
-                  'Next: build real login UI.'
-                : 'Signed in as ${user.uid}\n\n'
-                  'Check Firestore console — a /users/${user.uid} '
-                  'profile should exist.',
-            textAlign: TextAlign.center,
-          ),
-        ),
-      ),
+      data: (user) => user == null
+          ? Scaffold(
+              appBar: AppBar(title: const Text('MainStnd')),
+              body: const Center(
+                child: Text('Signed out — please sign in.'),
+              ),
+            )
+          : const MapScreen(),
       loading: () => const Scaffold(
         body: Center(child: CircularProgressIndicator()),
       ),
