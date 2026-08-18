@@ -122,3 +122,37 @@ and won't show up in a git diff.
   Module 3 cost-benchmarking UI.
 - If picking up Part 1: still needs the iOS Google Sign-In URL scheme
   and an end-to-end sign-in test per the 2026-08-16 entry.
+
+## 2026-08-18 — Sanmith — Part 2 (data-handoff kit brought under version control)
+
+**Branch:** flow/maintenance-logbook
+
+**Did:**
+- Discovered the Module 3 data-handoff kit (converter script, v2.1
+  xlsx template, README) was living entirely outside git, in a
+  sibling folder (mainstnd-data-handoff-v2/) next to the actual repo
+  — never tracked, never pushed. Also found a separate, genuinely
+  stale pre-v2 copy in ~/Downloads/mainstnd-data-handoff/ (no "_v2"
+  suffix — an earlier generation).
+- Moved mainstnd-data-handoff-v2/ into the repo as MainStnd/data-handoff/
+  so it's finally version-controlled.
+- Added the missing MainStnd_Firestore_Schema_v1.1.docx into the same
+  folder — it hadn't been saved anywhere on disk before this.
+- Deleted the stale ~/Downloads/mainstnd-data-handoff/ folder entirely.
+
+**Left in this state:**
+- data-handoff/ now contains: convert_template_v2.py (confirmed
+  up-to-date, has costTier/itemType logic), mainstnd-module3-data-template-v2.1.xlsx,
+  README.md, MainStnd_Firestore_Schema_v1.1.docx — all tracked in git
+  for the first time.
+- No more untracked/duplicate copies of any of these files anywhere
+  on the machine.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Send data-handoff/mainstnd-module3-data-template-v2.1.xlsx to the
+  teammate for the real dataset pass.
+- Once real data comes back: run data-handoff/convert_template_v2.py,
+  seed Firestore, then start Module 3 app logic.
