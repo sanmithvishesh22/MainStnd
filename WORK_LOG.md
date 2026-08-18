@@ -214,3 +214,8 @@ dataset. Worth double-checking once real teammate data exists.
   the next Module 3 piece (warranty-void alerts, UCN tracker, or
   cost-tier display).
 - Consider actually writing mainstnd-part1-contract.md for real.
+
+## [18-08-2026]
+- flow/maintenance-logbook: committed WIP on map feature scaffolding,
+  main.dart, pubspec changes. Not finished — pick up here next time
+  on this branch.
