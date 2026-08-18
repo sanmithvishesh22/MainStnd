@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'firebase_options.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
-
+import 'spikes/gps_spike_android.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -69,7 +69,16 @@ class _AuthGate extends ConsumerWidget {
             textAlign: TextAlign.center,
           ),
         ),
+        // TEMPORARY — remove once GPS Reliability Spike is done.
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const GpsSpikeScreen()),
+          ),
+          label: const Text('GPS Spike'),
+          icon: const Icon(Icons.gps_fixed),
+        ),
       ),
+
       loading: () => const Scaffold(
         body: Center(child: CircularProgressIndicator()),
       ),
