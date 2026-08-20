@@ -70,3 +70,5 @@ firestore-debug.log
 *.a.olf
 *.a.conf
 android/app/src/debug/assets/mappls-conf.txt
+lib/spikes/mappls_routing_spike.dart
+lib/spikes/mappls_routing_spike.dart

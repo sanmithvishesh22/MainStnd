@@ -219,3 +219,47 @@ permission dialog.
   merged-line bugs from the same root cause (missing newline during
   a past edit) — only checked lines 65-72 here, didn't audit the
   whole file.
+
+
+## 20 Aug 2026 — Mappls SDK Spike (Part 3, Task 1)
+
+### Status: Blocked on Mappls support (credential not found in console)
+
+### What's confirmed working
+- New Mappls account created (previous account's app got stuck in a
+  "Resource already exists" limbo after deletion — see 19 Aug entry).
+- .a.olf/.a.conf config files downloaded and placed at
+  android/app/com.rgclabs.mainstnd.a.olf / .a.conf
+- Confirmed via source inspection (mappls_account_manager.dart in the
+  installed mappls_gl 2.0.6 package): MapplsAccountManager only exposes
+  setRegion/getRegion. No setMapSDKKey or equivalent exists in this
+  version — earlier tutorials referencing it are outdated.
+- MapplsMap widget initializes successfully with config files alone —
+  no crash, Mappls logo renders, onMapCreated fires. Confirms config-file
+  auth is sufficient for SDK init.
+
+### What's blocked
+- Map tiles fail to load: HTTP 401 across every tile source (maplabel,
+  maplayout, asia, sea, world_ocean) — confirmed via device logcat during
+  flutter run, not guessed.
+- Routing REST API call (route.mappls.com/route/direction/route_adv/...)
+  returns 401 "Invalid Token" — same root cause, not a separate bug.
+- Searched entire console (auth.mappls.com) for a REST API Key / Map SDK
+  Key / Client ID / Client Secret: Config Files tab (download only, no
+  key strings), Allocations > SDKs (entitlements only), Allocations >
+  APIs (entitlements only), Settings > Users, Settings > Organisation
+  Profile. No credential displayed anywhere for this app.
+
+### Conclusion
+Config files (.a.olf/.a.conf) authenticate SDK initialization only.
+Tile fetching and REST API calls need a separate credential that isn't
+surfaced anywhere in this account's console UI. Filed a support ticket
+[20 Aug 2026] describing the exact 401s and everywhere already checked.
+
+### Not yet tested
+- Whether this is account-tier-specific (free/individual org vs paid)
+- iOS side of the Mappls SDK entirely untouched
+- Whoever picks this up next: don't spend more time hunting the console
+  UI for keys — every obvious tab has been checked. Wait for support
+  response, or search Mappls community forum for others hitting the
+  same 401-despite-valid-config-files issue.
