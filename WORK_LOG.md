@@ -214,3 +214,88 @@ dataset. Worth double-checking once real teammate data exists.
   the next Module 3 piece (warranty-void alerts, UCN tracker, or
   cost-tier display).
 - Consider actually writing mainstnd-part1-contract.md for real.
+
+## 2026-08-20 — Sanmith — Part 2 (branch contamination recovery + reminders verified end-to-end)
+
+**Branch:** flow/maintenance-logbook
+
+**Did — branch contamination recovery (the important part):**
+- Discovered flow/maintenance-logbook had two commits (d270682,
+  258dbab) containing Part 3 work that didn't belong here: map
+  feature scaffolding, GPS Reliability Spike code, and — critically —
+  a Mappls SDK config/activation file (android/app/src/debug/assets/mappls-conf.txt,
+  binary, account-linked credential) that had NOT been gitignored and
+  was pushed to origin. The last commit's own message
+  ("unclear origin, check before continuing this branch") suggests
+  this was flagged before but not resolved.
+- Verified before fixing: confirmed only this laptop had touched the
+  branch (safe to rewrite history), confirmed map_screen.dart already
+  had a safe home on feature/map-routing, confirmed the Mappls config
+  was NOT tracked on flow/ride-fuel-maps (already cleaned up there per
+  that branch's own "untrack exposed Mappls config" commit).
+- Found gps_spike_android.dart in the contaminated commit had genuine
+  new content not yet on flow/ride-fuel-maps (resolved package
+  versions, added shared_preferences for ping log persistence) —
+  saved that specifically and committed it properly onto
+  flow/ride-fuel-maps (commit 42209df) before discarding anything.
+- Reset flow/maintenance-logbook --hard back to 3dfe90d (our last
+  clean Part 2 commit) and force-pushed. Confirmed branch tip and
+  lib/main.dart are back to the correct pre-contamination state.
+
+**Still needed, not git-related:** rotate/regenerate the Mappls
+credential via their developer console — removing the file from the
+branch tip doesn't erase it from GitHub's history/objects. Treat the
+old credential as burned.
+
+**Did — reminders verified end-to-end:**
+- Built a TEMP-DEBUG-only screen (maintenance_debug_screen.dart) and
+  minimal wiring in main.dart (temp email/password sign-in form, since
+  no real login UI exists yet; a button to reach the debug screen) —
+  all clearly marked as throwaway, not real Module 3 UI, per the
+  project's role split (teammate owns real UI).
+- Wrote firestore-seed/seed_test_bike.js — one-off ES-module script
+  (matches this project's package.json "type": "module") to create a
+  test users/{uid}/bikes/{bikeId} doc via Admin SDK, looked up by test
+  user email.
+- Seeded a real test bike (vehicleId: ktm_390_duke_399, currentOdometer:
+  550, purchaseDate: 10 days ago) against the real seeded
+  serviceIntervalRules/ktm_390_duke_399 placeholder data (1st Free
+  Service: 500km/30 days).
+- Ran the full app end-to-end: signed in, loaded the debug screen,
+  confirmed the computed reminder exactly matched hand-calculated
+  expectations — "1st Free Service", urgency: due, trigger: mileage,
+  km remaining: -50, days remaining: 19, both maintenance items
+  (engineOil replace, chainTension adjust) rendered correctly.
+- This is the first time nextServiceReminderProvider's full chain
+  (bike -> vehicleId -> serviceIntervalRules + serviceRecords ->
+  calculator -> UI) has been verified against real Firestore data,
+  not just synthetic unit-test data.
+
+**Left in this state:**
+- Reminders logic is now verified working end-to-end, not just unit
+  tested in isolation.
+- TEMP-DEBUG scaffolding (sign-in form, debug screen, switcher logic
+  in main.dart) is still in place — intentionally, so the next person
+  can re-verify or extend testing without re-wiring it. Delete once
+  real login UI and real Module 3 UI exist.
+- Mappls credential rotation still outstanding (see above) — not a
+  Part 2 task per se, but flagging since it was discovered during
+  Part 2 work.
+- Two test bike documents now exist under the test user (from two
+  seed script runs) — harmless, but noting so it's not confusing later.
+
+**Firebase console changes made (if any):**
+- Created one Firebase Auth test user (sanmithvishesh22@gmail.com) —
+  not previously logged.
+- Two test bike documents created via seed_test_bike.js (Admin SDK,
+  not client writes).
+
+**Next person should:**
+- Rotate the Mappls credential — still outstanding.
+- Move to warranty-void alerts or the UCN/coupon tracker, following
+  the same pattern established here (domain models + pure calculator
+  + repository + providers + unit tests + debug-screen verification
+  before considering it done).
+- Whoever picks up Part 3 (flow/ride-fuel-maps) should know their
+  branch now has an updated gps_spike_android.dart (commit 42209df)
+  they may not have seen yet.
