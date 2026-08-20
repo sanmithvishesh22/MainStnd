@@ -167,3 +167,55 @@ permission dialog.
 - Whoever picks up Part 3 next: don't re-enable mappls_gl in
   pubspec.yaml until this is resolved and fresh config files are
   in place.
+## 2026-08-20 — Sanmith — Mappls credential rotation + .gitignore bug fix
+
+**Branch:** flow/ride-fuel-maps
+
+**Did:**
+- Rotated the Mappls SDK credential (regenerated via Mappls developer
+  console) — closes out the exposure flagged earlier today when a
+  Mappls config file was found committed on flow/maintenance-logbook
+  (see that branch's WORK_LOG entry from earlier).
+- Confirmed via Mappls' own docs (developer.mappls.com) that config
+  files should be named <appId>.a.conf/<appId>.a.olf and placed
+  directly in android/app/ — NOT renamed for "ease of identification"
+  as had been done previously (android/app/com.rgclabs.mainstnd.a.conf).
+  Placed the new files with their original downloaded names.
+- Found and fixed a real .gitignore bug: line 69 was
+  `firestore-debug.log*.a.olf` — two separate intended rules
+  (firestore-debug.log and *.a.olf) that had been concatenated onto
+  one line, likely from a missing newline during an earlier edit. As
+  a glob, that pattern matched essentially nothing, meaning *.a.olf
+  files were NEVER actually gitignored — only *.a.conf was. Split
+  into two correct lines and verified via git status that new .olf
+  files are now properly ignored.
+- Deleted the old, now-rotated com.rgclabs.mainstnd.a.olf file, which
+  had remained tracked in git despite the earlier "untrack exposed
+  Mappls config" cleanup only having caught the .conf file, not this
+  one — meaning old credential material was still sitting in tracked
+  history even after that fix.
+- Confirmed android/app/src/debug/assets/mappls-conf.txt (the other
+  file flagged as exposed earlier) is not referenced anywhere in the
+  codebase (grep across .dart/.gradle/.kt/.java came back empty) and
+  no longer exists in this checkout — appears to have been genuinely
+  unused/stray, already cleaned up.
+
+**Left in this state:**
+- Old Mappls credential is rotated/dead — even though it's still
+  reachable in git history on flow/maintenance-logbook's old commits
+  (258dbab etc.) until/unless that history is ever purged, it's no
+  longer valid, so that exposure is neutralized.
+- .gitignore now correctly excludes both *.a.conf and *.a.olf as
+  separate rules.
+- New credential files are on disk at android/app/ (unrenamed,
+  app<appId> convention) but correctly untracked.
+
+**Firebase console changes made (if any):**
+- None — this was Mappls console, not Firebase.
+
+**Next person should:**
+- Nothing outstanding on this specific issue — fully closed out.
+- Worth a quick glance at the rest of .gitignore for any other
+  merged-line bugs from the same root cause (missing newline during
+  a past edit) — only checked lines 65-72 here, didn't audit the
+  whole file.

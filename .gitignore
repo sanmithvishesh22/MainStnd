@@ -66,6 +66,7 @@ node_modules/
 *.env.local
 
 # Firebase local emulator debug output
-firestore-debug.log*.a.olf
+firestore-debug.log
+*.a.olf
 *.a.conf
 android/app/src/debug/assets/mappls-conf.txt
