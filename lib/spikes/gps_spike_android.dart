@@ -8,10 +8,12 @@
 //
 // SETUP BEFORE RUNNING:
 //
-// 1. pubspec.yaml — add:
-//      flutter_foreground_task: ^8.0.0   # check pub.dev for latest
-//      geolocator: ^13.0.0               # check pub.dev for latest
-//      permission_handler: ^12.0.0
+// 1. pubspec.yaml — add (already have this from earlier setup):
+//      flutter_foreground_task: ^8.0.0   # resolved to 8.17.0 in this project
+//      geolocator: ^13.0.0               # resolved to 13.0.4
+//      permission_handler: ^12.0.0       # resolved to 12.0.3
+//      shared_preferences: ^2.5.5        # for persisting the ping log —
+//        already a transitive dep in this project, promote to direct
 //
 // 2. android/app/src/main/AndroidManifest.xml — inside <manifest>, above
 //    <application>:
@@ -49,6 +51,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Pings are persisted to SharedPreferences, not just held in widget state.
+// Reason: if Android recreates the Activity while backgrounded (common,
+// and separate from whether the foreground SERVICE itself survives), an
+// in-memory-only log resets to blank on reopen — making it impossible to
+// tell "service survived, UI just reset" apart from "service actually
+// died." Persisting removes that ambiguity.
+const String _prefsLogKey = 'gps_spike_log';
+const int _maxPersistedEntries = 300;
 
 // ---------------------------------------------------------------------------
 // Task handler — runs in a background isolate managed by the plugin.
@@ -93,18 +105,36 @@ class GpsSpikeTaskHandler extends TaskHandler {
         notificationText: pingText,
       );
 
+      await _persistLogEntry(pingText);
       FlutterForegroundTask.sendDataToMain(pingText);
     } catch (e) {
-      FlutterForegroundTask.sendDataToMain('ERROR at ${timestamp.toIso8601String()}: $e');
+      final errorText = 'ERROR at ${timestamp.toIso8601String()}: $e';
+      await _persistLogEntry(errorText);
+      FlutterForegroundTask.sendDataToMain(errorText);
     }
   }
 
   @override
   Future<void> onDestroy(DateTime timestamp) async {
-    FlutterForegroundTask.sendDataToMain(
-      'SERVICE DESTROYED at ${timestamp.toIso8601String()} '
-      '— this is the failure mode to document per-OEM',
-    );
+    final destroyText = 'SERVICE DESTROYED at ${timestamp.toIso8601String()} '
+        '— this is the failure mode to document per-OEM';
+    // This is the one entry most worth getting onto disk reliably, since
+    // it's the actual signal the spike exists to catch — but note that
+    // onDestroy isn't guaranteed to run at all if the OEM kills the
+    // process outright rather than stopping the service cleanly. Absence
+    // of this line is itself informative, not just "logging failed."
+    await _persistLogEntry(destroyText);
+    FlutterForegroundTask.sendDataToMain(destroyText);
+  }
+
+  Future<void> _persistLogEntry(String entry) async {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getStringList(_prefsLogKey) ?? [];
+    existing.insert(0, entry);
+    if (existing.length > _maxPersistedEntries) {
+      existing.removeRange(_maxPersistedEntries, existing.length);
+    }
+    await prefs.setStringList(_prefsLogKey, existing);
   }
 
   @override
@@ -135,6 +165,21 @@ class _GpsSpikeScreenState extends State<GpsSpikeScreen> {
     super.initState();
     _initForegroundTask();
     FlutterForegroundTask.addTaskDataCallback(_onReceiveTaskData);
+    _loadPersistedLog();
+  }
+
+  Future<void> _loadPersistedLog() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList(_prefsLogKey) ?? [];
+    if (saved.isNotEmpty) {
+      setState(() => _log.addAll(saved));
+    }
+  }
+
+  Future<void> _clearLog() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_prefsLogKey);
+    setState(() => _log.clear());
   }
 
   @override
@@ -227,7 +272,16 @@ class _GpsSpikeScreenState extends State<GpsSpikeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('GPS Reliability Spike')),
+      appBar: AppBar(
+        title: const Text('GPS Reliability Spike'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            tooltip: 'Clear log (start of a fresh test run)',
+            onPressed: _isRunning ? null : _clearLog,
+          ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(
