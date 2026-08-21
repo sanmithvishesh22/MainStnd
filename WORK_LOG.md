@@ -263,3 +263,37 @@ surfaced anywhere in this account's console UI. Filed a support ticket
   UI for keys — every obvious tab has been checked. Wait for support
   response, or search Mappls community forum for others hitting the
   same 401-despite-valid-config-files issue.
+
+### Ruled out (client-side causes eliminated)
+- Config file placement/naming — correct
+- SDK API usage — matches official docs (developer.mappls.com/documentation/sdk/android/) exactly
+- Missing REST API Key / SDK Key — confirmed NONE is required per official docs
+- Signing certificate SHA-256 mismatch — verified TWO ways: (1) debug
+  keystore fingerprint via keytool, (2) actual built APK's signing cert
+  via apksigner. Both match the dashboard-registered fingerprint exactly
+  (6ACECC2145A619EBFF6F9378E684318A7033ED5DB53F42C1F6A2ABCB83D1163F).
+
+### Conclusion
+Every plausible client-side cause has been eliminated and verified with
+direct evidence, not assumptions. This is a Mappls-side issue — either
+account/app provisioning not yet fully propagated (new account, ~few
+hours old), or a genuine backend problem. Nothing more to debug from
+our end without support's input.
+
+### Next steps
+- Retry the exact same build in a few hours / next day — if it starts
+  working with zero code changes, confirms a propagation delay
+- Otherwise, wait for support ticket response
+
+
+### Considered: switching to Google Maps
+Evaluated as an alternative given the ongoing block. Ruled out for now:
+- Google Maps Platform requires a mandatory billing account (credit card)
+  to generate any API key, regardless of whether usage stays in the free
+  tier — conflicts with the project's zero-budget constraint
+- Free tier terms are ambiguous/contradictory across sources as of Aug 2026,
+  would need direct verification before relying on it
+- Routing/Directions API specifically is metered, not free
+- Mappls was originally chosen for India-specific data quality — switching
+  would reverse that call, not just swap a package
+Decision: keep waiting on Mappls support rather than switch.
