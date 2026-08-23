@@ -107,7 +107,9 @@ class FillUp {
   factory FillUp.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
     if (data == null) {
-      throw StateError('FillUp.fromFirestore called on a non-existent document');
+      throw StateError(
+        'FillUp.fromFirestore called on a non-existent document',
+      );
     }
 
     final rawTimestamp = data['timestamp'];
@@ -128,14 +130,37 @@ class FillUp {
       );
     }
 
+    // firestore.rules do require `litres` and `odometerKm` on every
+    // client write — but the Admin SDK and the Firebase console bypass
+    // rules completely. `firestore-seed/seed.js` bypasses them by
+    // design, and a console-created doc in dev was found spelling this
+    // field `liters`, so "the rules guarantee it" is not a safe basis
+    // for an unguarded cast. These checks refuse the document for the
+    // same reason the timestamp check above does, but they name the
+    // document and the field instead of surfacing an opaque
+    // "Null is not a subtype of num" error from inside the parse.
+    final rawLitres = data['litres'];
+    if (rawLitres is! num) {
+      throw StateError(
+        'FillUp ${doc.id} has a missing or non-numeric "litres" field '
+        '(found ${rawLitres.runtimeType}) — the field is "litres", not '
+        '"liters", and an American-spelled document lands here',
+      );
+    }
+
+    final rawOdometerKm = data['odometerKm'];
+    if (rawOdometerKm is! num) {
+      throw StateError(
+        'FillUp ${doc.id} has a missing or non-numeric "odometerKm" '
+        'field (found ${rawOdometerKm.runtimeType})',
+      );
+    }
+
     return FillUp(
       id: doc.id,
       timestamp: rawTimestamp.toDate(),
-      // Guaranteed present by firestore.rules, so an unguarded cast is
-      // correct here — a doc without it could not have been written by
-      // a client.
-      litres: (data['litres'] as num).toDouble(),
-      odometerKm: (data['odometerKm'] as num).toInt(),
+      litres: rawLitres.toDouble(),
+      odometerKm: rawOdometerKm.toInt(),
       // Defaults to false when absent, which is the fail-safe
       // direction: a record that only *might* be a full tank gets
       // excluded from km/l maths rather than silently producing a
