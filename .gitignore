@@ -67,3 +67,10 @@ node_modules/
 
 # Firebase local emulator debug output
 firestore-debug.log
+
+# Mappls SDK credentials — never commit (credential already leaked once via a
+# concatenated rule on this line; keep each pattern on its own line)
+*.a.olf
+*.a.conf
+android/app/src/debug/assets/mappls-conf.txt
+lib/spikes/mappls_routing_spike.dart
