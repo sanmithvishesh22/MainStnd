@@ -84,7 +84,9 @@ recoverable from the repo.
 ## 2026-08-28 — Sanmith (with Claude) — general (Phase 0 closed)
 
 **Branch:** main
+
 **Did:**
+
 - **Ticked 0h and closed Phase 0.** `DOC/Phases.md` 0h went `[~]` back to `[x]` and the
   Phase 0 header now reads CLOSED, all eight steps. `DOC/Tickets.md` was brought into
   line. This supersedes the "not fully closed" statement in the entry below it, which was
@@ -97,6 +99,7 @@ recoverable from the repo.
   has ever been seen from it.
 
 **Left in this state:**
+
 - **The teammate's clone is the one unevidenced item in Phase 0.** He works on his own
   laptop with his own clone. He has not run `git pull` (needed for `e6402b0`, which
   carries the X1/X2 hook fixes) or `git config core.hooksPath .githooks`. If he has not,
@@ -110,9 +113,11 @@ recoverable from the repo.
 - Phase 1 has not been started.
 
 **Firebase console changes made (if any):**
+
 - None.
 
 **Next person should:**
+
 - Still get `git config --get core.hooksPath` from the teammate's clone when convenient,
   and note it here. The tick does not depend on it any more, but the hook's protection
   does.
