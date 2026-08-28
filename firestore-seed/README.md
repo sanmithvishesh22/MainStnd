@@ -1,4 +1,4 @@
-# MainStnd — Firestore Seed Script (v2, matches Schema v1.0)
+# MainStnd — Firestore Seed Script (v2, seed data matches Schema v1.1)
 
 Populates `vehicles`, `serviceIntervalRules`, `warrantyRules` using
 the Firebase Admin SDK. `costBenchmarks` is intentionally NOT seeded —

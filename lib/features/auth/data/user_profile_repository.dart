@@ -22,7 +22,7 @@ class UserProfileRepository {
   final FirebaseFirestore _firestore;
 
   /// Fields set on creation match the schema in
-  /// mainstnd-firestore-schema-v2.md. This intentionally does NOT
+  /// data-handoff/MainStnd_Firestore_Schema_v1.1.docx. This intentionally does NOT
   /// update an existing profile's fields if the underlying Firebase
   /// Auth user changes later (e.g. display name updated) — account
   /// linking and profile-sync-on-change are both out of v1 scope, see

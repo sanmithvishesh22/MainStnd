@@ -1,4 +1,4 @@
-// MainStnd — Firestore seed script (v2, matches Schema v1.0)
+// MainStnd — Firestore seed script (v2, seed data matches Schema v1.1)
 //
 // Populates the server-authoritative reference collections using the
 // Firebase Admin SDK, which bypasses firestore.rules — this is the
@@ -78,7 +78,7 @@ async function seedWarrantyRules(dataFile) {
 }
 
 async function main() {
-  console.log('Seeding MainStnd reference collections (schema v1.0)...\n');
+  console.log('Seeding MainStnd reference collections (schema v1.1)...\n');
 
   await seedCollectionStrippingId('vehicles', './seed-data/vehicles.json');
   await seedCollectionStrippingId('serviceIntervalRules', './seed-data/serviceIntervalRules.json');

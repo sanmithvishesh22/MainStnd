@@ -72,4 +72,3 @@ firestore-debug.log
 *.a.olf
 *.a.conf
 mappls-conf.txt
-lib/spikes/mappls_routing_spike.dart
