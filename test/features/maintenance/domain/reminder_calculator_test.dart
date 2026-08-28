@@ -1,8 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 
-// TODO: replace 'mainstnd' below with your actual package name from
-// pubspec.yaml (name: field) — not verified against the real project,
-// this file was written without access to pubspec.yaml.
 import 'package:mainstnd/features/maintenance/domain/models/service_interval_rule.dart';
 import 'package:mainstnd/features/maintenance/domain/models/service_record.dart';
 import 'package:mainstnd/features/maintenance/domain/reminder_calculator.dart';

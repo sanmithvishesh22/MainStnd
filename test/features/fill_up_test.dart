@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/features/fuel/domain/models/fill_up.dart';
+// ignore_for_file: subtype_of_sealed_class
 
 /// Minimal stand-in for a Firestore document snapshot.
 ///
@@ -264,8 +265,8 @@ void main() {
     });
 
     test('writes timestamp back as a Timestamp, not a DateTime', () {
-      expect(parse(fullData())['timestamp'], isA<Timestamp>());
-    }, skip: 'FillUp has no operator[]; covered by the round-trip test');
+      expect(parse(fullData()).toFirestore()['timestamp'], isA<Timestamp>());
+    });
 
     test('round-trips through fromFirestore unchanged', () {
       final original = parse(fullData());
