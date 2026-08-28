@@ -81,6 +81,74 @@ recoverable from the repo.
 
 ---
 
+## 2026-08-28 — Sanmith (with Claude) — general (Phase 0 hook fixes + doc reconciliation)
+
+**Branch:** main
+**Did:**
+- **Fixed hook defect X1.** `.githooks/pre-commit` cited `Rules.md Section 10.3` in
+  three places — the module docstring, the `ALLOWLIST` comment, and the refusal
+  message a blocked developer actually reads. That section has never existed;
+  enforcement is Section 8 and Section 10 stops at 10.2. All three now read
+  `Rules.md Section 8`, verified zero remaining occurrences of `10.3`.
+- **Fixed hook defect X2.** An allowlisted cross-feature import shared a bare
+  `continue` with the two benign non-cases, so the one sanctioned exemption in the
+  codebase was invisible — T-001 acceptance criterion 7 ("the hook prints that it
+  skipped it") was unmet. The `ALLOWLIST` test now runs first and appends to
+  `warnings` before continuing; `dst is None` and `dst == src` keep their silent exit
+  deliberately, because they are not exemptions. **Allowlist contents unchanged,
+  security policy unchanged, nothing about Phase 1 added to the hook.**
+- **Both fixes verified by execution, not by reading.** A staged `auth -> maintenance`
+  probe was refused with `pre-commit REFUSED this commit (Rules.md Section 8):` at
+  exit 1; the probe was then removed leaving no staged or working-tree residue. A
+  staged allowlisted import printed `warning: .../maintenance_providers.dart:4
+  allowlisted cross-feature import (maintenance -> auth)` and exited 0 — run by
+  invoking `.githooks/pre-commit` directly rather than committing, because an
+  allowlisted import is *permitted* and a real commit would have committed the probe.
+- **Reconciled two stale current-tip claims.** `DOC/Phases.md` and `DOC/Tickets.md`
+  both stated `main` is at `7b3f50d`. It is not. `7b3f50d` **remains the Phase 0
+  completion boundary** and every historical reference to it was left untouched;
+  `efefa60` (relocation log) and `fb06e40` (removed the stale v2.0 half of
+  `data-handoff/README.md`) advanced `main` afterwards **without reopening Phase 0
+  implementation work**, and `fb06e40` is the current tip. `DOC/Canonical_File_Structure.md`
+  keeps its acceptance criterion "`main` remains at the Phase 0 completion commit"
+  verbatim, with a note added distinguishing those four shas and stating that the
+  criterion means the boundary commit survived the move and is still reachable — not
+  that `main` may never advance.
+- **Corrected the 0h tick in `DOC/Phases.md` from `[x]` to `[~]`.** The requirement
+  itself is unchanged — both machines. The tick was the error: a two-machine
+  requirement satisfied on one machine should not render as fully verified.
+
+**Left in this state:**
+- **Phase 0 is closed on implementation but NOT fully closed, for exactly one
+  reason:** 0h requires `core.hooksPath` set on **both** machines and only Sanmith's
+  is done. Everything else in Phase 0 has been seen passing.
+- **The teammate's hook installation is externally pending and was not marked
+  complete.** It cannot be verified from this machine and no verification has been
+  invented for it. It closes only when his clone reports
+  `git config --get core.hooksPath` returning `.githooks`. Until then his commits are
+  unchecked: cross-feature imports and credential filenames can enter the repository
+  through his clone silently, which is the whole reason the both-machines wording
+  exists.
+- `DOC/` is still outside version control, so the three document edits above exist in
+  one place only, with no revert path. Putting `DOC/` under version control is an
+  open task and is now the largest unbacked asset in the project.
+- **Found and deliberately not fixed:** `Rules.md` Section 8 credits the hook with
+  two checks it does not implement — blocking Firebase imports outside `data/` and
+  `core/`, and warning on a `lib/data/` import. That is a defect in `Rules.md`, not in
+  the hook, and reconciling it was outside an X1/X2-scoped change.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Get the teammate to run `git config core.hooksPath .githooks` in his clone and paste
+  back `git config --get core.hooksPath`. That single line is all that stands between
+  Phase 0 and fully closed.
+- Not start Phase 1 before that, and not treat this entry as Phase 1 work — the hook
+  change is defect repair against a closed phase.
+
+---
+
 ## 2026-08-28 — Sanmith (with Claude) — general (Phase 0 relocation)
 
 **Branch:** main

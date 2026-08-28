@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MainStnd pre-commit check. Enforces Rules.md Section 10.3.
+"""MainStnd pre-commit check. Enforces Rules.md Section 8.
 
 Blocks two things and warns about a third:
   1. Cross-feature imports (features/<a> -> features/<b>, core/ -> features/).
@@ -19,7 +19,7 @@ import sys
 
 PKG = "mainstnd"
 
-# One entry, deliberately. Rules.md Section 10.3: maintenance_providers reaches
+# One entry, deliberately. Rules.md Section 8: maintenance_providers reaches
 # for the signed-in uid; Phase 1 moves maintenance onto the local database and
 # the import should stop existing rather than move to core/.
 # ADDED 2026-08-28 (Phase 0 port). DELETING THIS IS A PHASE 1 EXIT CONDITION.
@@ -129,7 +129,13 @@ def main():
                 continue
 
             dst = owner(target)
-            if dst is None or dst == src or (path, target) in ALLOWLIST:
+            if (path, target) in ALLOWLIST:
+                warnings.append(
+                    "%s:%d allowlisted cross-feature import (%s -> %s)"
+                    % (path, line_no, src, dst)
+                )
+                continue
+            if dst is None or dst == src:
                 continue
             if src == "core" or dst != "core":
                 errors.append("%s:%d imports %s (%s -> %s)" % (path, line_no, target, src, dst))
@@ -137,7 +143,7 @@ def main():
     for w in warnings:
         sys.stderr.write("warning: %s\n" % w)
     if errors:
-        sys.stderr.write("\npre-commit REFUSED this commit (Rules.md Section 10.3):\n")
+        sys.stderr.write("\npre-commit REFUSED this commit (Rules.md Section 8):\n")
         for e in errors:
             sys.stderr.write("  - %s\n" % e)
         sys.stderr.write("\nFix it, or bypass deliberately with --no-verify.\n")
