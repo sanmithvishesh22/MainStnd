@@ -1,20 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'firebase_options.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
+import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
-
   final container = ProviderContainer();
   await container.read(authRepositoryProvider).initialize();
-
   runApp(
     UncontrolledProviderScope(
       container: container,
@@ -25,7 +22,6 @@ Future<void> main() async {
 
 class MainStndApp extends StatelessWidget {
   const MainStndApp({super.key});
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -48,26 +44,17 @@ class MainStndApp extends StatelessWidget {
 /// somewhere near the app root.
 class _AuthGate extends ConsumerWidget {
   const _AuthGate();
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(userProfileBootstrapProvider);
-
     final authState = ref.watch(authStateChangesProvider);
-
     return authState.when(
       data: (user) => Scaffold(
         appBar: AppBar(title: const Text('MainStnd')),
         body: Center(
-          child: Text(
-            user == null
-                ? 'Signed out — auth repository is wired and ready.\n\n'
-                  'Next: build real login UI.'
-                : 'Signed in as ${user.uid}\n\n'
-                  'Check Firestore console — a /users/${user.uid} '
-                  'profile should exist.',
-            textAlign: TextAlign.center,
-          ),
+          child: user == null
+              ? const _TempDebugSignInForm()
+              : _SignedInHome(uid: user.uid),
         ),
       ),
       loading: () => const Scaffold(
@@ -75,6 +62,132 @@ class _AuthGate extends ConsumerWidget {
       ),
       error: (err, stack) => Scaffold(
         body: Center(child: Text('Auth error: $err')),
+      ),
+    );
+  }
+}
+
+/// Signed-in placeholder — was previously just a text summary with no
+/// way to reach anything. Adds a single button to the maintenance
+/// debug screen (TEMP-DEBUG, see maintenance_debug_screen.dart's doc
+/// comment) so nextServiceReminderProvider can be checked against
+/// real Firestore data. Delete the button once real navigation/home
+/// UI exists.
+class _SignedInHome extends StatelessWidget {
+  const _SignedInHome({required this.uid});
+
+  final String uid;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Signed in as $uid\n\n'
+          'Check Firestore console — a /users/$uid profile should exist.',
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 24),
+        ElevatedButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const MaintenanceDebugScreen()),
+          ),
+          child: const Text('[TEMP] Open Maintenance Debug'),
+        ),
+      ],
+    );
+  }
+}
+
+/// TEMP-DEBUG — not real login UI. Delete once the teammate builds
+/// the actual sign-in screen(s) (per mainstnd-auth-requirements.md:
+/// Phone, Google, Email/Password). This only wires email/password,
+/// and only to make it possible to reach a signed-in state for
+/// testing without waiting on that UI work.
+class _TempDebugSignInForm extends ConsumerStatefulWidget {
+  const _TempDebugSignInForm();
+
+  @override
+  ConsumerState<_TempDebugSignInForm> createState() => _TempDebugSignInFormState();
+}
+
+class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final repo = ref.read(authRepositoryProvider);
+      await repo.signInWithEmail(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+      // No further action needed — authStateChangesProvider will pick
+      // up the change and _AuthGate will rebuild automatically.
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Signed out — auth repository is wired and ready.\n\n'
+            '[TEMP-DEBUG] sign in below to test against real data. '
+            'Create a test user first in the Firebase console '
+            '(Authentication tab \u2192 Add user).',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _emailController,
+            decoration: const InputDecoration(labelText: 'Email'),
+            keyboardType: TextInputType.emailAddress,
+          ),
+          TextField(
+            controller: _passwordController,
+            decoration: const InputDecoration(labelText: 'Password'),
+            obscureText: true,
+          ),
+          const SizedBox(height: 16),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(_error!, style: const TextStyle(color: Colors.red)),
+            ),
+          ElevatedButton(
+            onPressed: _busy ? null : _signIn,
+            child: _busy
+                ? const SizedBox(
+                    height: 16, width: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Sign in'),
+          ),
+        ],
       ),
     );
   }
