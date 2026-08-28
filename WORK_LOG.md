@@ -5,9 +5,21 @@ left in. This exists because the project runs on one shared machine —
 it substitutes for the context people on separate machines would get
 for free just by seeing each other work.
 
+> **Corrected 28 August 2026: it does not run on one shared machine.**
+> Sanmith and the teammate each work on their own laptop with their own
+> clone. The log matters *more* for that reason, not less — and it is why
+> `Phases.md` 0h requires `core.hooksPath` to be set once per clone.
+
+**This is the single active work log for the project** (`Rules.md` Section 7:
+one file at the repo root, newest first). `DOC/WORK_LOG-reconciled.md` is a
+**frozen historical reconciliation copy** as of 28 August 2026 — read it for
+pre-closure wording, never write to it.
+
 **Format:** newest entries at the top. One entry per session, even if
 short. Note any Firebase console changes explicitly — those are global
-and won't show up in a git diff.
+and won't show up in a git diff. **The `Branch:` line in the template
+below is historical — the project is single-trunk since Phase 0, so it
+is always `main` (see `Rules.md`).**
 
 ---
 
@@ -81,6 +93,89 @@ recoverable from the repo.
 
 ---
 
+## 2026-08-28 (evening) — Sanmith (with Claude) — general (Phase 0 closure gate passed)
+
+**Branch:** `main` (single trunk)
+
+**Did:**
+
+- Ran the final **read-only** Phase 0 closure audit from the repo root. No file was modified,
+  moved, staged, committed, pushed, reset, amended, stashed or rebased during it; every git
+  command used `--no-optional-locks`.
+- **Verified live, not from earlier reports:** `HEAD` == `origin/main` ==
+  `ad777cfb3ce497b3d9a88797d974f89cfb3cf89a`; tree clean, index empty, no untracked
+  non-ignored files; one local branch; `7b3f50d` still an ancestor and still identifiable as
+  the Phase 0 boundary; all five `archive/*` tags present locally **and on origin**
+  (`phase0-2026-08-27-main` = `6a37490`).
+- **File completeness:** the union of the four archive tags minus `HEAD` is six paths — the
+  three documented exceptions (`map_screen.dart`, `lib/spikes/gps_spike_android.dart`,
+  `costBenchmarks.json`) plus three stale planning `.md` files deleted in the documented 0f
+  commit `0b24c1f` and still recoverable from two tags. The condition holds; the exit test's
+  exception list is one item short in wording only.
+- **Hook:** present, `100755`, worktree blob identical to the committed blob, parses,
+  `core.hooksPath` = `.githooks`, **zero** `Section 10.3` and **exactly three**
+  `Rules.md Section 8` (lines 2/22/146), allowlist still the single `maintenance → auth`
+  pair, no `__pycache__`. **Nine behaviours proven by importing the hook as a module and
+  substituting `staged_paths`/`staged_blob`** — forbidden cross-feature import refused naming
+  Section 8, allowlisted import warning then passing (X2), staged credential refused,
+  `core → feature` refused, `feature → core` and `main.dart → feature` allowed, spike import
+  warned, key-shaped literal refused. Nothing was staged to do this, deliberately.
+- **Structure/security:** 111 tracked files; all nine deferred directories and `lib/spikes/`
+  absent; no repo-root `archive/`; `bike_summary.dart` still at
+  `lib/features/maintenance/data/` where `Architecture.md` decided it stays; no
+  secret-shaped path in the committed tree; all five sensitive paths ignored; both Firebase
+  client configs tracked deliberately; no Mappls/geolocator/foreground-task dependency and no
+  `ACCESS_BACKGROUND_LOCATION` in the manifest.
+- **Regression, actual results:** `dart analyze` **unscoped** clean (exit 0), `dart analyze
+  lib/` clean, `flutter test` **39 passed**, Firestore rules **34 passed** via
+  `firebase emulators:exec --only firestore`, `flutter build apk --debug` built. Tree still
+  clean afterwards — only gitignored `build/` and `firestore-debug.log` were written. Nothing
+  was altered to make any of it pass.
+- **Verdict: PHASE 0 — READY TO CLOSE. No Phase 0 blockers found.** Then closed.
+- **Closure-documentation pass, archive copies taken first** (`archive/Phases-v2.5.md`,
+  `archive/Tickets-v1.5.md`, `archive/WORK_LOG-reconciled-pre-0h-deferral.md`): `Phases.md` 0h
+  → **v2.6** and the T-001 activation note in `Tickets.md` → **v1.6** were amended to match the
+  deferral decision below.
+
+**Decision recorded — teammate hook installation is DEFERRED.**
+`Phases.md` 0h and `Tickets.md` T-001 both required `core.hooksPath` **on both machines**. The
+owner's decision at closure is that the teammate's installation is **intentionally excluded
+from the Phase 0 closure gate** and is a carry-forward operational task. It does not hold
+Phase 0 open and is **not** a reason to re-open it. The consequence, accepted openly: until he
+runs `git pull` (for `e6402b0`) then `git config core.hooksPath .githooks`, the hook protects
+only Sanmith's commits, and a cross-feature import or staged credential arriving through his
+clone is the one symptom that produces — the signal to install it, not to reopen the phase.
+
+**Left in this state:**
+
+- `main` = `origin/main` = `ad777cf`, clean. **The closure-documentation pass produced no
+  commit and none was possible** — `DOC/` is outside the git repository, and the repo itself
+  needed no change.
+- Doc versions after that pass: `Phases.md` **v2.6**, `Tickets.md` **v1.6**, `Rules.md` v2.3,
+  `Security_and_Access.md` v1.3, `Canonical_File_Structure.md` v1.3, `PRD.md` v3.1,
+  `Architecture.md` v2.2, `INDEX.md` matching.
+
+**Firebase console changes made (if any):**
+
+- None. The Firestore emulator was started and stopped by the rules-test run; no live project
+  setting was touched.
+
+**Next person should:**
+
+- Treat Phase 0 as **CLOSED** and Phase 1 (1–7 Sep) as ready to start. **T-101 blocks
+  everything; T-105 is the first thing to hand a coding tool** — it is the only ticket that
+  unblocks the teammate.
+- Settle the three decisions still owed before the window: the `Rules.md` §10.2 review (expires
+  1 Sep), the typed-failure bullet whose `costTier` justification is void, and the **T-110
+  split across Phase 1/2**.
+- Carry forward: rotate the live Mappls REST key in `~/MainStnd-local-only/`; read the
+  free-tier daily SMS cap before T-108; put `DOC/` under version control; delete the legacy
+  `~/Documents/Projects/MainStnd/DOC/` after checking `Design.md`; add `MainStnd_Intro.pptx` to
+  `INDEX.md`; fix the five small doc defects and the `costTier` "four seeded vehicles" example;
+  `Rules.md` §8 still credits the hook with two checks it does not implement.
+
+---
+
 ## 2026-08-28 — Sanmith (with Claude) — general (Phase 0 closed)
 
 **Branch:** main
@@ -106,8 +201,10 @@ recoverable from the repo.
   his commits are unchecked — a cross-feature import or a staged credential file can
   enter the repository through his side in total silence, because an uninstalled hook
   produces no warning, no error and nothing in `git status`.
-- **Re-open `Phases.md` 0h if that symptom ever appears.** It is the only signal
-  available.
+- ~~**Re-open `Phases.md` 0h if that symptom ever appears.** It is the only signal
+  available.~~ **Superseded by the entry above, same day: the teammate's install is deferred
+  by decision and excluded from the closure gate, so that symptom is an install trigger, not
+  a Phase 0 reopen.** It is still the only signal available.
 - **Anyone who re-clones must re-run `git config core.hooksPath .githooks`** — the
   setting lives in `.git/config`, which no clone or pull carries.
 - Phase 1 has not been started.
