@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""MainStnd pre-commit check. Enforces Rules.md Section 10.3.
+
+Blocks two things and warns about a third:
+  1. Cross-feature imports (features/<a> -> features/<b>, core/ -> features/).
+  2. Staged credential files and secret-shaped content.
+  3. WARNS on imports of lib/spikes/ (legitimate during a spike's phase, never after).
+
+Reads the STAGED BLOB, never the working tree: checking disk is how a hook
+passes a commit containing something it would have rejected.
+
+Bypass with `git commit --no-verify`. Doing that routinely defeats the point.
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+PKG = "mainstnd"
+
+# One entry, deliberately. Rules.md Section 10.3: maintenance_providers reaches
+# for the signed-in uid; Phase 1 moves maintenance onto the local database and
+# the import should stop existing rather than move to core/.
+# ADDED 2026-08-28 (Phase 0 port). DELETING THIS IS A PHASE 1 EXIT CONDITION.
+ALLOWLIST = {
+    (
+        "lib/features/maintenance/presentation/providers/maintenance_providers.dart",
+        "lib/features/auth/presentation/providers/auth_providers.dart",
+    ),
+}
+
+# Exempt from the content scans.
+#   The two Firebase config files are committed on purpose: mobile API keys are
+#   public identifiers and the security boundary is firestore.rules. Exempting
+#   them means editing them never trains anyone to reach for --no-verify.
+#   This file is exempt from itself: its own marker list below contains the
+#   string "private_key", so scanning it would block the commit that installs it.
+SCAN_EXEMPT = {
+    "lib/firebase_options.dart",
+    "android/app/google-services.json",
+    ".githooks/pre-commit",
+}
+
+CRED_NAME = re.compile(r"(?:^|/)(?:service-account-key\.json|mappls-conf\.txt)$|\.a\.(?:conf|olf)$")
+SECRET_MARKERS = (
+    "-----BEGIN PRIVATE KEY-----",
+    '"private_key"',
+    '"client_secret"',
+    '"refresh_token"',
+)
+# ponytail: catches the shape of the Mappls REST key that leaked in the routing
+# spike. Alphanumerics only and at least one digit, which is what keeps Firebase
+# Auth error codes ('account-exists-with-different-credential') out of the
+# results — a check that cries wolf is a check people learn to bypass.
+# Tighten to a per-provider prefix list if it ever false-positives again.
+LONG_LITERAL = re.compile(r"""['"](?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{32,}['"]""")
+IMPORT = re.compile(r"""^\s*import\s+['"]([^'"]+)['"]""")
+
+
+def sh(*args):
+    return subprocess.run(args, capture_output=True)
+
+
+def staged_paths():
+    out = sh("git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z").stdout
+    return [p for p in out.decode("utf-8", "replace").split("\0") if p]
+
+
+def staged_blob(path):
+    r = sh("git", "show", ":" + path)
+    # errors="replace" so a staged .docx or .xlsx cannot crash the hook.
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+
+
+def owner(path):
+    m = re.match(r"lib/features/([^/]+)/", path)
+    if m:
+        return m.group(1)
+    return "core" if path.startswith("lib/core/") else None
+
+
+def resolve(importer, target):
+    """Import target -> repo-relative path, or None if not a local file."""
+    prefix = "package:%s/" % PKG
+    if target.startswith(prefix):
+        return "lib/" + target[len(prefix):]
+    if target.startswith(("package:", "dart:")):
+        return None
+    return os.path.normpath(os.path.join(os.path.dirname(importer), target))
+
+
+def main():
+    errors, warnings = [], []
+
+    for path in staged_paths():
+        if CRED_NAME.search(path):
+            errors.append("%s: credential file is staged" % path)
+            continue
+
+        content = staged_blob(path)
+
+        if path not in SCAN_EXEMPT:
+            for marker in SECRET_MARKERS:
+                if marker in content:
+                    errors.append("%s: contains %s" % (path, marker))
+            if path.endswith(".dart"):
+                for m in LONG_LITERAL.finditer(content):
+                    errors.append("%s: key-shaped literal %s..." % (path, m.group(0)[:12]))
+
+        if not path.endswith(".dart") or not path.startswith("lib/"):
+            continue
+
+        src = owner(path)
+        for line_no, line in enumerate(content.splitlines(), 1):
+            m = IMPORT.match(line)
+            if not m:
+                continue
+            target = resolve(path, m.group(1))
+            if not target:
+                continue
+
+            if target.startswith("lib/spikes/"):
+                warnings.append("%s:%d imports a spike (%s)" % (path, line_no, target))
+                continue
+
+            # main.dart is the composition root and may import any feature.
+            if path == "lib/main.dart" or src is None:
+                continue
+
+            dst = owner(target)
+            if dst is None or dst == src or (path, target) in ALLOWLIST:
+                continue
+            if src == "core" or dst != "core":
+                errors.append("%s:%d imports %s (%s -> %s)" % (path, line_no, target, src, dst))
+
+    for w in warnings:
+        sys.stderr.write("warning: %s\n" % w)
+    if errors:
+        sys.stderr.write("\npre-commit REFUSED this commit (Rules.md Section 10.3):\n")
+        for e in errors:
+            sys.stderr.write("  - %s\n" % e)
+        sys.stderr.write("\nFix it, or bypass deliberately with --no-verify.\n")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
