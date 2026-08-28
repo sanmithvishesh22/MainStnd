@@ -32,168 +32,633 @@ and won't show up in a git diff.
 
 ---
 
-## 2026-08-16 — Sanmith — general (pre-log baseline)
+## About this reconciliation — 2026-08-28
 
-**Branch:** none yet — git not initialized as of this entry
+Four divergent copies of this file existed, one per branch, totalling
+1,073 lines. Phase 0e merged them into this single log. Method: every
+entry is preserved **verbatim** from whichever branch wrote it. Nothing
+was reworded or summarised away. Only three things changed:
 
-**Did (this session, summarized):**
-- Renamed bundle ID `com.example.mainstnd` → `com.rgclabs.mainstnd`
-  end-to-end (Android + iOS), verified with real builds
-- Finalized Firestore schema v1.0 (vehicles master catalog, normalized
-  bike references, nested serviceSchedule/warranty conditions,
-  costBenchmarks removed)
-- Deployed `firestore.rules` matching v1.0 schema, verified with 34/34
-  passing tests (`test/firestore_rules.test.js`)
-- Manually seeded real (test) data into Firestore matching the nested
-  v1.0 shape via console
-- Finalized auth requirements spec: Phone/Google/Email for v1, Apple
-  deferred (no paid Developer Program), client-side profile creation
-  (Spark plan, no Cloud Functions)
-- Built `AuthRepository`, `UserProfileRepository`, `AuthFailure`,
-  Riverpod providers — `flutter analyze` clean, both platforms build
-- Accidentally deleted `lib/main.dart` and `lib/firebase_options.dart`
-  mid-session — recovered by regenerating `firebase_options.dart` via
-  `flutterfire configure` and manually rebuilding `main.dart` with the
-  auth wiring included. **No git existed, so this recovery was manual
-  reconstruction, not a restore.**
+1. **Order.** Entries are now strictly newest-first across all
+   branches, so same-day work from different branches sits together.
+2. **The shared prefix was de-duplicated.** Lines 1-88 (header,
+   template, the 16 Aug pre-log baseline) were byte-identical in all
+   four copies and appear once.
+3. **Contradictions are annotated in place, not resolved by deletion.**
+   Where two entries disagree, both stay and a note marked
+   RECONCILED 2026-08-28 says which one the repo state supports.
 
-**Left in this state:**
-- `main.dart` currently has a placeholder `_AuthGate` screen, not real
-  UI
-- Google Sign-In iOS URL scheme **not yet added** — Google Sign-In
-  will fail silently at runtime on iOS until this is done
-  (`GoogleService-Info.plist` → `REVERSED_CLIENT_ID` → Xcode URL Types)
-- No real sign-in has been tested end-to-end yet — only build/analyze
-  success confirmed
-- Seed script (`firestore-seed/seed.js` or wherever it currently
-  lives) is still on the **old flat schema** — was not used for the
-  real seeded data (that was manual console entry instead)
+The four contradictions found, for the record:
 
-**Firebase console changes made this session:**
-- Enabled Phone, Google, Email/Password sign-in providers
-- Registered new Android + iOS apps under `com.rgclabs.mainstnd`
-- Deleted old `com.example.mainstnd` app registrations and unused
-  web/windows entries
-- Deployed `firestore.rules` (multiple revisions — final version has
-  field validation, `vehicleId` immutability, `hasOnly()` allowlisting)
+- **Was git initialized on 16 or 17 August?** The 16 Aug Part 1 entry
+  says it initialized git and made the first commit (`5ac2d7f`); the
+  17 Aug Part 2 setup entry says it "confirmed git was already
+  initialized" and that *it* created both flow branches. The repo
+  supports the 16 Aug entry: `5ac2d7f` is the root commit and is the
+  merge base of both feature branches. The 17 Aug entry was
+  observing, not doing.
+- **Does firestore.rules need a costTier/itemType allowlist?** The
+  17 Aug design entry says yes; the 17 Aug corrections entry, written
+  the same day, says no and shows why (`serviceIntervalRules` has a
+  blanket `allow write: if false`, so there is no `hasOnly()` list to
+  extend). The correction is right.
+- **Was the Mappls credential rotated on 20 August?** The Part 2
+  contamination entry closes with "rotate the Mappls credential —
+  still outstanding"; the Part 3 entry from the same day says it was
+  rotated. Both are true of different things and the Part 3 entry is
+  later. But see the 28 Aug entry: a **second, different** Mappls
+  credential — a REST API key hard-coded in the routing spike — was
+  never rotated and is still live.
+- **Was `*.a.olf` ever gitignored before 20 August?** The 19 Aug entry
+  says it added `*.a.olf`, `*.a.conf` and `mappls-conf.txt` to
+  `.gitignore`. The 20 Aug entry found that the `.olf` rule had been
+  concatenated onto the `firestore-debug.log` line and so matched
+  nothing. The 19 Aug entry's claim was sincere and wrong for a day.
 
-**Next person should:**
-- **Set up git immediately** — this is not optional, see the deletion
-  incident above. First real task in Part 1.
-- Add the iOS Google Sign-In URL scheme before attempting any real
-  sign-in test
-- Confirm which Firestore schema doc is actually canonical — multiple
-  versions were produced this session (v1, v2, and a final v1.0 from
-  the teammate) and it's not resolved which one file should be kept
+**Known gap:** entries for 21-25 August are absent from all four
+copies. Whether nothing happened or it went unlogged is not
+recoverable from the repo.
 
-## 2026-08-16 — Sanmith — Part 1 (git setup)
+---
+
+## 2026-08-28 — Sanmith (with Claude) — general (Phase 0: trunk consolidation)
 
 **Branch:** main
 
-**Did:**
-- Initialized git (`git init`) — this project had no version control
-  before this session, directly motivated by the earlier accidental
-  deletion of `main.dart`/`firebase_options.dart`
-- Fixed `.gitignore` before the first commit — added exclusions for
-  `firebase_options.dart`, `google-services.json`,
-  `GoogleService-Info.plist`, `service-account-key.json` (Firebase
-  Admin SDK key — critical, grants full admin access),
-  `node_modules/`, `.env`
-- Found and deleted a stale root-level `google-services.json` (dated
-  13 Aug, still had the old `com.example.mainstnd` bundle ID and
-  different OAuth client config than the correct
-  `android/app/google-services.json`) — was about to get committed
-  before catching it in a dry run
-- Deleted the redundant `firestore-rules-tests/` folder (duplicate of
-  `test/firestore_rules.test.js`, decided earlier this session to keep
-  only the vitest suite — this cleanup hadn't actually happened yet)
-- First commit made: `5ac2d7f` — 89 files, no secrets included,
-  verified via `git add -A -n` dry run before committing
-- Set proper git identity (was auto-guessed from machine
-  username/hostname)
-- Created private GitHub repo, pushed `main`
-- Created and pushed `flow/maintenance-logbook` (Part 2) and
-  `flow/ride-fuel-maps` (Part 3) branches off clean `main`
+**Did — Phase 0c/0d, the port:**
+- Consolidated three divergent feature branches into `main`. It took
+  **two** merges, not the three Phases.md assumed:
+  `2eaa231` (flow/maintenance-logbook) and `4cca825`
+  (flow/ride-fuel-maps).
+- **`feature/map-routing` was not merged at all.** Its eight
+  maintenance files are byte-identical blobs to
+  flow/maintenance-logbook, it is *missing* the
+  `maintenance_debug_screen.dart` that logbook has, and its only
+  unique `lib/` file was `map_screen.dart` — a 26-line Mappls widget
+  centred on Bangalore, i.e. exactly the in-app route preview that
+  PRD v3.0 removed.
+- Three files were deliberately **not** ported, all recoverable from
+  the `archive/phase0-2026-08-27-*` tags: `map_screen.dart` (above);
+  `lib/spikes/gps_spike_android.dart` plus the five dependencies it
+  and the Mappls spike needed (`mappls_gl`, `http`, `geolocator`,
+  `flutter_foreground_task`, `permission_handler`) and the
+  AndroidManifest's seven permissions and foreground-service entry;
+  and `firestore-seed/seed-data/costBenchmarks.json`, which `main`
+  had already deleted in `281ce58`.
+- The manifest and `flutter_foreground_task` **cannot be separated** —
+  the manifest names
+  `com.pravera.flutter_foreground_task.service.ForegroundService` by
+  class. Chosen: drop both, because `ACCESS_BACKGROUND_LOCATION` is
+  the most heavily scrutinised Play Store permission and ride
+  recording is now the 30 Sep cut. Declaring it in the trunk for the
+  feature least likely to ship was the wrong trade.
+- `dart analyze lib/`: **No issues found!**
+  `flutter build apk --debug`: **built clean.**
 
-**Decision made:** Part 1 work stays directly on `main` rather than
-its own `flow/foundation-identity` branch — since Parts 2/3 need to
-pull Part 1's real provider implementations (replacing their stubs)
-from wherever Part 1 lands, keeping Part 1 on `main` means one less
-merge hop. **Condition:** only commit to `main` when in a genuinely
-clean/working state (`flutter analyze` clean, both platforms build) —
-`main` is a shared dependency for the other two parts now, not just a
-label for "finished work."
+**Did — the finding that mattered most:**
+- `.gitignore` had been used as a general "don't commit" reflex and it
+  produced phantom imports. **`lib/firebase_options.dart` was ignored
+  at `.gitignore:50`, imported by `lib/main.dart:4`, and existed in no
+  commit on any branch or tag — so no fresh clone of this repository
+  had ever been able to build,** and the four archive tags were not
+  complete recovery points. The teammate, who owns all the UI, could
+  not have built this repo.
+- Fixed in `dfc95ad` by committing `lib/firebase_options.dart` and
+  `android/app/google-services.json`. Firebase mobile API keys are
+  public identifiers by Google's own documentation; the security
+  boundary is `firestore.rules`. Both files were scanned first and
+  carry no `private_key`, `client_secret` or `refresh_token`.
+  **Verified by cloning to /tmp and building: clean APK in 22.6s — the
+  first time a clone of this project has ever compiled.**
+- `firestore-seed/service-account-key.json` stays ignored. It is the
+  genuinely secret file: the Admin SDK bypasses every rule.
+- `lib/spikes/mappls_routing_spike.dart` was the other phantom import
+  (ignored at `.gitignore:77`, imported by the rides branch's
+  `main.dart:8`). Backed up outside the repo to
+  `~/MainStnd-local-only/` and deleted. **It holds a live, unrotated
+  Mappls REST API key in plaintext at line 45.**
+
+**Did — Phase 0f cleanup (`d1ab6bd`, `0b24c1f`):**
+- Committed `test/features/fill_up_test.dart` and
+  `firestore-seed/inspect_fillups.js`, both previously untracked.
+- Deleted the dead `.gitignore` line for the removed spike; kept the
+  six Mappls/credential patterns. `mappls-conf.txt` is matched bare,
+  not path-anchored, which is what covers release builds.
+- Deleted `mainstnd-part1/2/3-*.md` — superseded by Tickets.md v1.2,
+  referenced by nothing, and still describing features v3.0 cut.
+- `user_profile_repository.dart` cited `mainstnd-firestore-schema-v2.md`,
+  which exists nowhere; repointed at
+  `data-handoff/MainStnd_Firestore_Schema_v1.1.docx`.
+- `firestore-seed/README.md` and `seed.js` claimed Schema v1.0 while
+  the seed data has been v1.1 since `281ce58`.
+
+**Also settled:** the canonical schema docx **can** be opened — it is
+tracked at `data-handoff/MainStnd_Firestore_Schema_v1.1.docx` and
+reached `main` with the port. An earlier note claiming it was
+unavailable was checked against the wrong branches.
 
 **Left in this state:**
-- `main` is clean, pushed, and safe
-- Two feature branches exist and are ready for Part 2/3 work to begin
-- Interface contract (`mainstnd-part1-contract.md`) is in place —
-  `authStateChangesProvider`, `currentUserProvider`,
-  `userProfileBootstrapProvider` are real and usable now;
-  `vehicleResolverProvider` is stubbed, not yet real
+- `main` at `0b24c1f`, working tree clean, analyze clean, APK builds
+  from a fresh clone. **Not pushed** — `origin/main` is still
+  `6a37490`.
+- Phase 0 remaining: 0g (verify Cloud Storage on the Spark plan for
+  `mainstnd-dev`), 0h (pre-commit hook), then the exit test.
+- Two seed files in `firestore-seed/seed-data/` now cover **two**
+  vehicles (KTM 390 Duke, Bajaj Pulsar NS200) with real manual
+  citations. The four-brand versions in the archive tags were flat
+  placeholder guesses; `281ce58` traded coverage for accuracy
+  deliberately.
 
-**Firebase console changes made this session:** none — this session
-was git/repo hygiene only, no console changes
+**Firebase console changes made:** none this session.
 
 **Next person should:**
-- If continuing Part 1: iOS Google Sign-In URL scheme, real sign-in
-  test, Vehicle Resolver implementation, or seed script update — pick
-  any, none block each other
-- If starting Part 2 or 3: check out the relevant `flow/` branch,
-  read that part's task file, build against the stub resolver where
-  needed
+- **Rotate the Mappls REST API key** — it is in plaintext in the
+  local-only backup and was never covered by the 20 Aug rotation,
+  which handled the `.a.conf`/`.a.olf` SDK config files only.
+- Run 0g: try to provision Cloud Storage on Spark for `mainstnd-dev`.
+  If it cannot be provisioned, the photo model in
+  Security_and_Access.md Section 4.3 changes.
+- Install the 0h pre-commit hook, then re-run the Phase 0 exit test.
+  The hook condition must be **seen** failing on a deliberately
+  staged cross-feature import, not assumed.
+- Fix Security_and_Access.md v1.1, which still says the schema docx
+  cannot be opened.
 
-## 2026-08-17 — Sanmith — Part 2 (design + handoff kit build-out)
+---
+
+## 2026-08-27 — Sanmith (with Claude) — general (PRD v3.0 scope reset)
+
+**Branch:** none — planning docs only, outside the repo
+
+**Did:**
+- Reset scope in `PRD.md` v3.0 and propagated it through
+  `Architecture.md` v2.1, `Phases.md`, and `Tickets.md` v1.2 (46 live
+  tickets, tombstone convention for the cut ones). The MVP was split
+  from the 10 Oct investor demo — they are no longer the same target.
+- **Cut:** in-app route preview, community features, marketplace.
+  **Added:** service reminders, vehicle documents, the handover
+  report. **Demoted:** ride recording, now the 30 Sep cut line.
+- `Architecture.md` v2.1 deleted `lib/data/`, because v3.0 removed the
+  static in-app rupee cost table it existed for.
+- Tagged all four branches `archive/phase0-2026-08-27-*` before any
+  Phase 0 work touched them.
+
+**Left in this state:** four of six planning docs applying v3.0.
+
+**Firebase console changes made:** none.
+
+---
+
+## 2026-08-26 — Sanmith (with Claude) — general (two architecture decisions)
+
+**Branch:** none — planning docs only
+
+**Did:**
+- **Data layer decided: Drift/SQLite is the source of truth, Firestore
+  is sync and backup transport only.** Firestore's own offline
+  persistence is disabled, so there is one offline story rather than
+  two competing ones.
+- **Ride logging decided: silent background recording, no live map
+  view.** Maps are route preview plus handoff to an installed
+  navigation app, **not** in-app turn-by-turn. (The route-preview half
+  of this was cut a day later by v3.0.)
+
+**Firebase console changes made:** none.
+
+---
+
+## 20 Aug 2026 — Mappls SDK Spike (Part 3, Task 1)
+
+### Status: Blocked on Mappls support (credential not found in console)
+
+### What's confirmed working
+- New Mappls account created (previous account's app got stuck in a
+  "Resource already exists" limbo after deletion — see 19 Aug entry).
+- .a.olf/.a.conf config files downloaded and placed at
+  android/app/com.rgclabs.mainstnd.a.olf / .a.conf
+- Confirmed via source inspection (mappls_account_manager.dart in the
+  installed mappls_gl 2.0.6 package): MapplsAccountManager only exposes
+  setRegion/getRegion. No setMapSDKKey or equivalent exists in this
+  version — earlier tutorials referencing it are outdated.
+- MapplsMap widget initializes successfully with config files alone —
+  no crash, Mappls logo renders, onMapCreated fires. Confirms config-file
+  auth is sufficient for SDK init.
+
+### What's blocked
+- Map tiles fail to load: HTTP 401 across every tile source (maplabel,
+  maplayout, asia, sea, world_ocean) — confirmed via device logcat during
+  flutter run, not guessed.
+- Routing REST API call (route.mappls.com/route/direction/route_adv/...)
+  returns 401 "Invalid Token" — same root cause, not a separate bug.
+- Searched entire console (auth.mappls.com) for a REST API Key / Map SDK
+  Key / Client ID / Client Secret: Config Files tab (download only, no
+  key strings), Allocations > SDKs (entitlements only), Allocations >
+  APIs (entitlements only), Settings > Users, Settings > Organisation
+  Profile. No credential displayed anywhere for this app.
+
+### Conclusion
+Config files (.a.olf/.a.conf) authenticate SDK initialization only.
+Tile fetching and REST API calls need a separate credential that isn't
+surfaced anywhere in this account's console UI. Filed a support ticket
+[20 Aug 2026] describing the exact 401s and everywhere already checked.
+
+### Not yet tested
+- Whether this is account-tier-specific (free/individual org vs paid)
+- iOS side of the Mappls SDK entirely untouched
+- Whoever picks this up next: don't spend more time hunting the console
+  UI for keys — every obvious tab has been checked. Wait for support
+  response, or search Mappls community forum for others hitting the
+  same 401-despite-valid-config-files issue.
+
+### Ruled out (client-side causes eliminated)
+- Config file placement/naming — correct
+- SDK API usage — matches official docs (developer.mappls.com/documentation/sdk/android/) exactly
+- Missing REST API Key / SDK Key — confirmed NONE is required per official docs
+- Signing certificate SHA-256 mismatch — verified TWO ways: (1) debug
+  keystore fingerprint via keytool, (2) actual built APK's signing cert
+  via apksigner. Both match the dashboard-registered fingerprint exactly
+  (6ACECC2145A619EBFF6F9378E684318A7033ED5DB53F42C1F6A2ABCB83D1163F).
+
+### Conclusion
+Every plausible client-side cause has been eliminated and verified with
+direct evidence, not assumptions. This is a Mappls-side issue — either
+account/app provisioning not yet fully propagated (new account, ~few
+hours old), or a genuine backend problem. Nothing more to debug from
+our end without support's input.
+
+### Next steps
+- Retry the exact same build in a few hours / next day — if it starts
+  working with zero code changes, confirms a propagation delay
+- Otherwise, wait for support ticket response
+
+
+### Considered: switching to Google Maps
+Evaluated as an alternative given the ongoing block. Ruled out for now:
+- Google Maps Platform requires a mandatory billing account (credit card)
+  to generate any API key, regardless of whether usage stays in the free
+  tier — conflicts with the project's zero-budget constraint
+- Free tier terms are ambiguous/contradictory across sources as of Aug 2026,
+  would need direct verification before relying on it
+- Routing/Directions API specifically is metered, not free
+- Mappls was originally chosen for India-specific data quality — switching
+  would reverse that call, not just swap a package
+Decision: keep waiting on Mappls support rather than switch.
+---
+
+## 2026-08-20 — Sanmith — Mappls credential rotation + .gitignore bug fix
+
+**Branch:** flow/ride-fuel-maps
+
+**Did:**
+- Rotated the Mappls SDK credential (regenerated via Mappls developer
+  console) — closes out the exposure flagged earlier today when a
+  Mappls config file was found committed on flow/maintenance-logbook
+  (see that branch's WORK_LOG entry from earlier).
+- Confirmed via Mappls' own docs (developer.mappls.com) that config
+  files should be named <appId>.a.conf/<appId>.a.olf and placed
+  directly in android/app/ — NOT renamed for "ease of identification"
+  as had been done previously (android/app/com.rgclabs.mainstnd.a.conf).
+  Placed the new files with their original downloaded names.
+- Found and fixed a real .gitignore bug: line 69 was
+  `firestore-debug.log*.a.olf` — two separate intended rules
+  (firestore-debug.log and *.a.olf) that had been concatenated onto
+  one line, likely from a missing newline during an earlier edit. As
+  a glob, that pattern matched essentially nothing, meaning *.a.olf
+  files were NEVER actually gitignored — only *.a.conf was. Split
+  into two correct lines and verified via git status that new .olf
+  files are now properly ignored.
+- Deleted the old, now-rotated com.rgclabs.mainstnd.a.olf file, which
+  had remained tracked in git despite the earlier "untrack exposed
+  Mappls config" cleanup only having caught the .conf file, not this
+  one — meaning old credential material was still sitting in tracked
+  history even after that fix.
+- Confirmed android/app/src/debug/assets/mappls-conf.txt (the other
+  file flagged as exposed earlier) is not referenced anywhere in the
+  codebase (grep across .dart/.gradle/.kt/.java came back empty) and
+  no longer exists in this checkout — appears to have been genuinely
+  unused/stray, already cleaned up.
+
+**Left in this state:**
+- Old Mappls credential is rotated/dead — even though it's still
+  reachable in git history on flow/maintenance-logbook's old commits
+  (258dbab etc.) until/unless that history is ever purged, it's no
+  longer valid, so that exposure is neutralized.
+- .gitignore now correctly excludes both *.a.conf and *.a.olf as
+  separate rules.
+- New credential files are on disk at android/app/ (unrenamed,
+  app<appId> convention) but correctly untracked.
+
+**Firebase console changes made (if any):**
+- None — this was Mappls console, not Firebase.
+
+**Next person should:**
+- Nothing outstanding on this specific issue — fully closed out.
+- Worth a quick glance at the rest of .gitignore for any other
+  merged-line bugs from the same root cause (missing newline during
+  a past edit) — only checked lines 65-72 here, didn't audit the
+  whole file.
+
+
+---
+
+## 2026-08-20 — Sanmith — Part 2 (branch contamination recovery + reminders verified end-to-end)
+
+**Branch:** flow/maintenance-logbook
+
+**Did — branch contamination recovery (the important part):**
+- Discovered flow/maintenance-logbook had two commits (d270682,
+  258dbab) containing Part 3 work that didn't belong here: map
+  feature scaffolding, GPS Reliability Spike code, and — critically —
+  a Mappls SDK config/activation file (android/app/src/debug/assets/mappls-conf.txt,
+  binary, account-linked credential) that had NOT been gitignored and
+  was pushed to origin. The last commit's own message
+  ("unclear origin, check before continuing this branch") suggests
+  this was flagged before but not resolved.
+- Verified before fixing: confirmed only this laptop had touched the
+  branch (safe to rewrite history), confirmed map_screen.dart already
+  had a safe home on feature/map-routing, confirmed the Mappls config
+  was NOT tracked on flow/ride-fuel-maps (already cleaned up there per
+  that branch's own "untrack exposed Mappls config" commit).
+- Found gps_spike_android.dart in the contaminated commit had genuine
+  new content not yet on flow/ride-fuel-maps (resolved package
+  versions, added shared_preferences for ping log persistence) —
+  saved that specifically and committed it properly onto
+  flow/ride-fuel-maps (commit 42209df) before discarding anything.
+- Reset flow/maintenance-logbook --hard back to 3dfe90d (our last
+  clean Part 2 commit) and force-pushed. Confirmed branch tip and
+  lib/main.dart are back to the correct pre-contamination state.
+
+**Still needed, not git-related:** rotate/regenerate the Mappls
+credential via their developer console — removing the file from the
+branch tip doesn't erase it from GitHub's history/objects. Treat the
+old credential as burned.
+
+**Did — reminders verified end-to-end:**
+- Built a TEMP-DEBUG-only screen (maintenance_debug_screen.dart) and
+  minimal wiring in main.dart (temp email/password sign-in form, since
+  no real login UI exists yet; a button to reach the debug screen) —
+  all clearly marked as throwaway, not real Module 3 UI, per the
+  project's role split (teammate owns real UI).
+- Wrote firestore-seed/seed_test_bike.js — one-off ES-module script
+  (matches this project's package.json "type": "module") to create a
+  test users/{uid}/bikes/{bikeId} doc via Admin SDK, looked up by test
+  user email.
+- Seeded a real test bike (vehicleId: ktm_390_duke_399, currentOdometer:
+  550, purchaseDate: 10 days ago) against the real seeded
+  serviceIntervalRules/ktm_390_duke_399 placeholder data (1st Free
+  Service: 500km/30 days).
+- Ran the full app end-to-end: signed in, loaded the debug screen,
+  confirmed the computed reminder exactly matched hand-calculated
+  expectations — "1st Free Service", urgency: due, trigger: mileage,
+  km remaining: -50, days remaining: 19, both maintenance items
+  (engineOil replace, chainTension adjust) rendered correctly.
+- This is the first time nextServiceReminderProvider's full chain
+  (bike -> vehicleId -> serviceIntervalRules + serviceRecords ->
+  calculator -> UI) has been verified against real Firestore data,
+  not just synthetic unit-test data.
+
+**Left in this state:**
+- Reminders logic is now verified working end-to-end, not just unit
+  tested in isolation.
+- TEMP-DEBUG scaffolding (sign-in form, debug screen, switcher logic
+  in main.dart) is still in place — intentionally, so the next person
+  can re-verify or extend testing without re-wiring it. Delete once
+  real login UI and real Module 3 UI exist.
+- Mappls credential rotation still outstanding (see above) — not a
+  Part 2 task per se, but flagging since it was discovered during
+  Part 2 work.
+- Two test bike documents now exist under the test user (from two
+  seed script runs) — harmless, but noting so it's not confusing later.
+
+**Firebase console changes made (if any):**
+- Created one Firebase Auth test user (sanmithvishesh22@gmail.com) —
+  not previously logged.
+- Two test bike documents created via seed_test_bike.js (Admin SDK,
+  not client writes).
+
+**Next person should:**
+- Rotate the Mappls credential — still outstanding.
+
+> **RECONCILED 2026-08-28.** Superseded twice over. The SDK credential
+> (`.a.conf`/`.a.olf`) *was* rotated the same day — see the Part 3
+> rotation entry above, which is the later of the two. But a
+> **different** Mappls credential, a REST API key hard-coded at line 45
+> of `lib/spikes/mappls_routing_spike.dart`, was never covered by that
+> rotation and is **still live**. The spike file was removed from the
+> repo on 28 Aug and backed up to `~/MainStnd-local-only/`; the key
+> itself still needs rotating.
+- Move to warranty-void alerts or the UCN/coupon tracker, following
+  the same pattern established here (domain models + pure calculator
+  + repository + providers + unit tests + debug-screen verification
+  before considering it done).
+- Whoever picks up Part 3 (flow/ride-fuel-maps) should know their
+  branch now has an updated gps_spike_android.dart (commit 42209df)
+  they may not have seen yet.
+---
+
+## 19 Aug 2026 — Mappls key exposure + rotation
+
+- Found android/app/src/debug/assets/mappls-conf.txt (Mappls license
+  config, ~2080 bytes) committed and pushed to origin on commit
+  3e481ed — auto-generated by mappls_gl's Gradle build step before
+  we disabled that dependency. Confirmed it was tied to real
+  com.rgclabs.mainstnd credentials.
+- Deactivated the app in Mappls console to invalidate old
+  credentials. Hit a Mappls bug: package name stays reserved after
+  deletion, app doesn't reappear anywhere in console, re-registration
+  fails with "Resource already exists." Filed a support ticket
+  [date] — Task 1 (Mappls SDK spike) blocked until resolved.
+- Added *.a.olf, *.a.conf, and mappls-conf.txt to .gitignore.
+
+> **RECONCILED 2026-08-28.** This line is wrong, and the 20 Aug entry
+> above found out why: `*.a.olf` was appended onto the existing
+> `firestore-debug.log` line, producing `firestore-debug.log*.a.olf`,
+> which matched nothing. The rule did not take effect until 20 Aug.
+
+- Whoever picks up Part 3 next: don't re-enable mappls_gl in
+  pubspec.yaml until this is resolved and fresh config files are
+  in place.
+---
+
+## 19 Aug 2026 — GPS Reliability Spike (Part 3)
+
+- Chose flutter_foreground_task over flutter_background_geolocation
+(licensing cost) and Tracelet (too new/unproven) — see chat history
+for full reasoning.
+- Result: Vivo 1920 (FuntouchOS, Android 12) kills the foreground
+service in ~3min under default settings; survives 2h39min+ with
+autostart + high background power + app-lock + power-saving off
+all enabled manually. Full writeup: [paste the earlier findings
+block here, or reference where it lives].
+- Not yet tested: Xiaomi, Oppo, iOS significant-location-change.
+
+> **RECONCILED 2026-08-28.** The writeup this entry asks for is the
+> next entry below — the two were separate copies of the same 19 Aug
+> session on different branches. Both are kept because this shorter one
+> carries the package decision (flutter_foreground_task over
+> flutter_background_geolocation and Tracelet) that the longer writeup
+> does not. Note that `flutter_foreground_task` was dropped from the
+> trunk on 28 Aug along with the background-location permissions; the
+> reasoning here still stands for whenever ride recording is picked
+> back up.
+
+
+## GPS Reliability Spike — Vivo 1920 (FuntouchOS, Android 12) — 19 Aug 2026
+
+### Method
+flutter_foreground_task (8.17.0) + geolocator (13.0.4), 15s repeat interval,
+foreground service with persistent notification. Tested via `flutter run`,
+detached (`d`) and cable disconnected for true standalone background
+operation. Verified via notification content + `adb shell dumpsys activity
+services`, not just visual notification presence.
+
+### Result 1 — default OEM settings (no special permissions beyond
+standard Android background-location grant)
+Service killed within ~3 minutes of screen-off/inactivity. Whole app
+process appears to have been killed, not just the service (auth session
+was lost on reopen, requiring re-sign-in).
+
+### Result 2 — with Vivo-specific settings enabled
+After enabling all four of:
+  - Settings → Battery → High background power consumption → ON
+  - Settings → Permission management → Autostart → ON
+  - App locked in Recent Apps (swipe-down/lock icon)
+  - Battery Saver / Super power-saving / Sleep mode all OFF
+
+Service survived 2h39min+ of continuous background operation (09:37 →
+12:16, screen off, no cable, airplane mode). Survived an active "Smart
+Engine — Heavy battery usage reminder" kill-prompt mid-session without
+intervention. Confirmed via `dumpsys`: both ForegroundService and
+GeolocatorLocationService alive with live ServiceRecords, process in
+PROC_STATE_TOP. Ping cadence held steady at 15s throughout.
+
+### Implication
+The risk is real but *solvable on Vivo specifically* — provided the user
+grants four non-default, hard-to-discover OS-level permissions that a
+real user would never find unprompted. This pushes complexity from
+"can we track reliably" to "can we get users to grant the right OEM
+permissions" — likely needs an onboarding flow that detects OEM and
+deep-links to the relevant settings screens, not just a single Android
+permission dialog.
+
+### Not yet tested
+- Xiaomi, Oppo — task doc names these alongside Vivo; results won't
+  necessarily generalize from this one device/OEM
+- iOS significant-location-change tracking — different mechanism
+  entirely, not started
+- Accuracy in realistic outdoor/riding conditions — this test was
+  indoor + airplane mode, both of which degrade GPS accuracy
+  independent of the reliability question (accuracy did improve from
+  ±95m to ±9m over the session, likely just from GPS fix convergence
+  over time while stationary)
+- Real motion (this was a stationary test — accel/motion-triggered
+  detection for ride start/stop, per the hybrid speed+motion approach
+  in the task doc, is untested)
+
+---
+
+## [18-08-2026]
+- flow/maintenance-logbook: committed WIP on map feature scaffolding,
+  main.dart, pubspec changes. Not finished — pick up here next time
+  on this branch.
+
+---
+
+## 2026-08-18 — Sanmith — Part 2 (Module 3: dual-trigger reminders)
 
 **Branch:** flow/maintenance-logbook
 
 **Did:**
-- Finalized the itemType taxonomy for cost-tier benchmarking: 26
-  controlled values (18 replace + 8 adjust), scoped only to those two
-  actions since that's what's actually itemized on a real job sheet.
-- Produced `MainStnd_Firestore_Schema_v1.1.docx` — full merged schema
-  doc (supersedes the v1.0 PDF), with costTier and itemType integrated
-  into Section 4, new Section 4a explaining the design, and updated
-  Appendix A. Flagged an open item: firestore.rules field-validation
-  allowlist needs updating for the two new fields before this is
-  deployed — not done yet.
-- Updated `mainstnd-module3-data-template-v2.xlsx` -> v2.1: added
-  costTier dropdown (Vehicles sheet) and itemType dropdown
-  (MaintenanceItems sheet), matching existing sheet conventions
-  (header/example/fillable styling, ControlledValues reference rows).
-- Fixed a real bug during that work: the itemType dropdown didn't
-  render at first because Excel's inline list validation has a
-  255-character cap and the 26-value list was 318 characters. Fixed
-  by moving the list into ControlledValues!D2:D27 and pointing the
-  validation at that range instead of an inline string.
-- Updated `convert_template_v2.py` to read costTier (Vehicles sheet,
-  merged into serviceIntervalRules.json — not vehicles.json, since
-  that's where it belongs per the schema) and itemType (MaintenanceItems
-  sheet, required only when action is replace/adjust). Tested end-to-end
-  against synthetic data: correct JSON shape, and all three new
-  validation error paths (missing costTier, missing itemType on a
-  replace row, stray itemType on an inspect row) fire correctly.
+- Built the dual-trigger reminders feature end-to-end:
+  domain models (ServiceIntervalRule, ServiceScheduleEntry,
+  MaintenanceItem, ServiceRecord) matching schema v1.1, a pure
+  ReminderCalculator (no Firebase dependency, fully unit tested — 12
+  passing tests covering mileage-only/time-only/both/neither triggers,
+  overdue escalation, and the nextDueEntry service-sequencing logic),
+  repositories for serviceIntervalRules and serviceRecords following
+  the AuthRepository pattern, and Riverpod providers wiring it
+  together (nextServiceReminderProvider as the main entry point).
+- `flutter analyze`: no issues. `flutter test` on the new suite: 12/12
+  passing.
+- Added `serviceDate` to ServiceRecord (not previously used/written
+  anywhere) — required for the time-trigger half of the calculation.
+  Confirmed firestore.rules doesn't restrict extra fields on
+  serviceRecords (no hasOnly() there, unlike bikes), so this needed no
+  rules change. Existing/old records without this field are handled
+  gracefully (falls back to "now"), but any UI writing new service
+  records needs to start populating it.
+- Added a placeholder BikeSummary read-model (lib/features/maintenance/data/bike_summary.dart)
+  since no canonical Bike model exists anywhere in the codebase yet —
+  clearly flagged in its doc comment to be deleted and replaced once
+  Part 1 defines the real one, to avoid two representations drifting
+  apart.
+- Also committed the three part task .md files
+  (mainstnd-part1/2/3-*.md) which were previously untracked at the
+  repo root.
+
+**Key design assumption, flagged for review:** intervalKm/intervalDays
+on serviceSchedule entries are treated as absolute thresholds from
+vehicle purchase (km 0 / day 0), not deltas between consecutive
+services — matches the schema doc's wording ("whichever trigger
+occurs first") but wasn't explicitly confirmed against the real
+dataset. Worth double-checking once real teammate data exists.
 
 **Left in this state:**
-- Schema doc, xlsx template, and converter script all updated and
-  consistent with each other. Real ₹ cost data (78 data points) still
-  needed from teammate — nothing downstream is blocked on it, since
-  the pipeline handles null cost values fine.
-- firestore.rules NOT yet updated for the two new fields — must happen
-  before this schema change is actually deployed to Firestore.
-- Old v1.0 schema PDF and v2.0 xlsx/converter still present in the
-  repo alongside the new versions — not yet deleted, pending review.
+- Reminders logic is real and tested, but nothing renders it yet — no
+  UI screen consumes nextServiceReminderProvider.
+- mainstnd-part1-contract.md still doesn't exist as an actual file
+  (WORK_LOG previously claimed it did) — worked around this by reading
+  auth_providers.dart directly instead. Still worth creating for real,
+  per Part 1's own task list.
+- Warranty-void alerts, UCN/coupon tracker, and cost-tier display
+  (the other three Module 3 pieces) not yet started.
 
 **Firebase console changes made (if any):**
-- None — nothing deployed yet, still in local design/tooling stage.
+- None.
 
 **Next person should:**
-- Review the v1.1 schema doc and confirm before deleting the old PDF.
-- Update firestore.rules to allowlist costTier/itemType.
-- Send the v2.1 template to the teammate for the real dataset pass.
-- Once real data comes back: run convert_template_v2.py, seed
-  Firestore, then start Module 3 app logic (reminders, warranty
-  alerts, UCN tracker, cost-tier display).
+- Build a UI screen consuming nextServiceReminderProvider, or move to
+  the next Module 3 piece (warranty-void alerts, UCN tracker, or
+  cost-tier display).
+- Consider actually writing mainstnd-part1-contract.md for real.
+
+---
+
+## 2026-08-18 — Sanmith — Part 2 (data-handoff kit brought under version control)
+
+**Branch:** flow/maintenance-logbook
+
+**Did:**
+- Discovered the Module 3 data-handoff kit (converter script, v2.1
+  xlsx template, README) was living entirely outside git, in a
+  sibling folder (mainstnd-data-handoff-v2/) next to the actual repo
+  — never tracked, never pushed. Also found a separate, genuinely
+  stale pre-v2 copy in ~/Downloads/mainstnd-data-handoff/ (no "_v2"
+  suffix — an earlier generation).
+- Moved mainstnd-data-handoff-v2/ into the repo as MainStnd/data-handoff/
+  so it's finally version-controlled.
+- Added the missing MainStnd_Firestore_Schema_v1.1.docx into the same
+  folder — it hadn't been saved anywhere on disk before this.
+- Deleted the stale ~/Downloads/mainstnd-data-handoff/ folder entirely.
+
+**Left in this state:**
+- data-handoff/ now contains: convert_template_v2.py (confirmed
+  up-to-date, has costTier/itemType logic), mainstnd-module3-data-template-v2.1.xlsx,
+  README.md, MainStnd_Firestore_Schema_v1.1.docx — all tracked in git
+  for the first time.
+- No more untracked/duplicate copies of any of these files anywhere
+  on the machine.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Send data-handoff/mainstnd-module3-data-template-v2.1.xlsx to the
+  teammate for the real dataset pass.
+- Once real data comes back: run data-handoff/convert_template_v2.py,
+  seed Firestore, then start Module 3 app logic.
+
+---
 
 ## 2026-08-17 — Sanmith (with Claude) — corrections + missing data restored
 
@@ -252,3 +717,231 @@ was git/repo hygiene only, no console changes
 - Clean up old v1.0/v2.0 schema files once v1.1 is confirmed final.
 - firestore.rules and seed script both confirmed correct as of this
   entry — no outstanding work on either.
+---
+
+## 2026-08-17 — Sanmith — Part 2 (design + handoff kit build-out)
+
+**Branch:** flow/maintenance-logbook
+
+**Did:**
+- Finalized the itemType taxonomy for cost-tier benchmarking: 26
+  controlled values (18 replace + 8 adjust), scoped only to those two
+  actions since that's what's actually itemized on a real job sheet.
+- Produced `MainStnd_Firestore_Schema_v1.1.docx` — full merged schema
+  doc (supersedes the v1.0 PDF), with costTier and itemType integrated
+  into Section 4, new Section 4a explaining the design, and updated
+  Appendix A. Flagged an open item: firestore.rules field-validation
+  allowlist needs updating for the two new fields before this is
+  deployed — not done yet.
+- Updated `mainstnd-module3-data-template-v2.xlsx` -> v2.1: added
+  costTier dropdown (Vehicles sheet) and itemType dropdown
+  (MaintenanceItems sheet), matching existing sheet conventions
+  (header/example/fillable styling, ControlledValues reference rows).
+- Fixed a real bug during that work: the itemType dropdown didn't
+  render at first because Excel's inline list validation has a
+  255-character cap and the 26-value list was 318 characters. Fixed
+  by moving the list into ControlledValues!D2:D27 and pointing the
+  validation at that range instead of an inline string.
+- Updated `convert_template_v2.py` to read costTier (Vehicles sheet,
+  merged into serviceIntervalRules.json — not vehicles.json, since
+  that's where it belongs per the schema) and itemType (MaintenanceItems
+  sheet, required only when action is replace/adjust). Tested end-to-end
+  against synthetic data: correct JSON shape, and all three new
+  validation error paths (missing costTier, missing itemType on a
+  replace row, stray itemType on an inspect row) fire correctly.
+
+**Left in this state:**
+- Schema doc, xlsx template, and converter script all updated and
+  consistent with each other. Real ₹ cost data (78 data points) still
+  needed from teammate — nothing downstream is blocked on it, since
+  the pipeline handles null cost values fine.
+- firestore.rules NOT yet updated for the two new fields — must happen
+  before this schema change is actually deployed to Firestore.
+- Old v1.0 schema PDF and v2.0 xlsx/converter still present in the
+  repo alongside the new versions — not yet deleted, pending review.
+
+**Firebase console changes made (if any):**
+- None — nothing deployed yet, still in local design/tooling stage.
+
+**Next person should:**
+- Review the v1.1 schema doc and confirm before deleting the old PDF.
+- Update firestore.rules to allowlist costTier/itemType.
+
+> **RECONCILED 2026-08-28.** This item is void. The corrections entry
+> from later the same day (above) proves it: `serviceIntervalRules` and
+> `warrantyRules` carry a blanket `allow write: if false`, so there is
+> no `hasOnly()` allowlist for the two new fields to be added to.
+> Nothing was ever changed in `firestore.rules` for costTier/itemType,
+> and nothing needs to be.
+- Send the v2.1 template to the teammate for the real dataset pass.
+- Once real data comes back: run convert_template_v2.py, seed
+  Firestore, then start Module 3 app logic (reminders, warranty
+  alerts, UCN tracker, cost-tier display).
+
+---
+
+## 2026-08-17 — Sanmith — Part 2 (setup)
+
+**Branch:** flow/maintenance-logbook
+
+**Did:**
+- Confirmed git was already initialized on `main` and tracked to a
+  GitHub `origin` — contradicts the "git not initialized" note in the
+  2026-08-16 entry above and the complete reference doc's claim that
+  git was "currently nonexistent." Flagging this: trust actual repo
+  state going forward, not that doc.
+- Created and pushed `flow/maintenance-logbook` and `flow/ride-fuel-maps`
+  branches off `main`.
+- Did NOT create a separate `flow/foundation-identity` branch — Part 1
+  work already lives directly on `main`. Branch structure is now
+  `main` (Part 1) + 2 part branches, not 3 siblings off one commit as
+  originally planned.
+- Verified `.gitignore` correctly excludes `firebase_options.dart`,
+  `google-services.json`, `GoogleService-Info.plist`; confirmed via
+  `git ls-files` that none were ever tracked. No secrets exposure, no
+  cleanup needed.
+
+> **RECONCILED 2026-08-28.** Two notes on this entry.
+> (a) The git contradiction it flags resolves in favour of the 16 Aug
+> entry: `5ac2d7f` is the root commit and the merge base of both
+> feature branches, so git was initialized on 16 Aug. This entry
+> observed the branches; it also created them, and the 16 Aug entry's
+> claim to have created them is the wrong half.
+> (b) "No cleanup needed" was wrong, and stayed wrong for eleven days.
+> `firebase_options.dart` is *imported by* `lib/main.dart`, so ignoring
+> it meant no fresh clone could build. Fixed 28 Aug in `dfc95ad`.
+> The lesson is the one this entry itself states: trust repo state —
+> and "is it tracked?" is only half the check, the other half is
+> "does anything import it?"
+
+**Left in this state:**
+- Clean working tree, checked out on `flow/maintenance-logbook`,
+  ready to start real Module 3/4 work.
+- `costBenchmarks` data source decision (flagged in Part 2 task doc)
+  still unresolved — needs to happen before any cost-benchmarking UI
+  is built.
+
+**Firebase console changes made (if any):**
+- None this session.
+
+**Next person should:**
+- Resolve the `costBenchmarks` data source question before touching
+  Module 3 cost-benchmarking UI.
+- If picking up Part 1: still needs the iOS Google Sign-In URL scheme
+  and an end-to-end sign-in test per the 2026-08-16 entry.
+
+---
+
+## 2026-08-16 — Sanmith — Part 1 (git setup)
+
+**Branch:** main
+
+**Did:**
+- Initialized git (`git init`) — this project had no version control
+  before this session, directly motivated by the earlier accidental
+  deletion of `main.dart`/`firebase_options.dart`
+- Fixed `.gitignore` before the first commit — added exclusions for
+  `firebase_options.dart`, `google-services.json`,
+  `GoogleService-Info.plist`, `service-account-key.json` (Firebase
+  Admin SDK key — critical, grants full admin access),
+  `node_modules/`, `.env`
+- Found and deleted a stale root-level `google-services.json` (dated
+  13 Aug, still had the old `com.example.mainstnd` bundle ID and
+  different OAuth client config than the correct
+  `android/app/google-services.json`) — was about to get committed
+  before catching it in a dry run
+- Deleted the redundant `firestore-rules-tests/` folder (duplicate of
+  `test/firestore_rules.test.js`, decided earlier this session to keep
+  only the vitest suite — this cleanup hadn't actually happened yet)
+- First commit made: `5ac2d7f` — 89 files, no secrets included,
+  verified via `git add -A -n` dry run before committing
+- Set proper git identity (was auto-guessed from machine
+  username/hostname)
+- Created private GitHub repo, pushed `main`
+- Created and pushed `flow/maintenance-logbook` (Part 2) and
+  `flow/ride-fuel-maps` (Part 3) branches off clean `main`
+
+**Decision made:** Part 1 work stays directly on `main` rather than
+its own `flow/foundation-identity` branch — since Parts 2/3 need to
+pull Part 1's real provider implementations (replacing their stubs)
+from wherever Part 1 lands, keeping Part 1 on `main` means one less
+merge hop. **Condition:** only commit to `main` when in a genuinely
+clean/working state (`flutter analyze` clean, both platforms build) —
+`main` is a shared dependency for the other two parts now, not just a
+label for "finished work."
+
+**Left in this state:**
+- `main` is clean, pushed, and safe
+- Two feature branches exist and are ready for Part 2/3 work to begin
+- Interface contract (`mainstnd-part1-contract.md`) is in place —
+  `authStateChangesProvider`, `currentUserProvider`,
+  `userProfileBootstrapProvider` are real and usable now;
+  `vehicleResolverProvider` is stubbed, not yet real
+
+**Firebase console changes made this session:** none — this session
+was git/repo hygiene only, no console changes
+
+**Next person should:**
+- If continuing Part 1: iOS Google Sign-In URL scheme, real sign-in
+  test, Vehicle Resolver implementation, or seed script update — pick
+  any, none block each other
+- If starting Part 2 or 3: check out the relevant `flow/` branch,
+  read that part's task file, build against the stub resolver where
+  needed
+
+---
+
+## 2026-08-16 — Sanmith — general (pre-log baseline)
+
+**Branch:** none yet — git not initialized as of this entry
+
+**Did (this session, summarized):**
+- Renamed bundle ID `com.example.mainstnd` → `com.rgclabs.mainstnd`
+  end-to-end (Android + iOS), verified with real builds
+- Finalized Firestore schema v1.0 (vehicles master catalog, normalized
+  bike references, nested serviceSchedule/warranty conditions,
+  costBenchmarks removed)
+- Deployed `firestore.rules` matching v1.0 schema, verified with 34/34
+  passing tests (`test/firestore_rules.test.js`)
+- Manually seeded real (test) data into Firestore matching the nested
+  v1.0 shape via console
+- Finalized auth requirements spec: Phone/Google/Email for v1, Apple
+  deferred (no paid Developer Program), client-side profile creation
+  (Spark plan, no Cloud Functions)
+- Built `AuthRepository`, `UserProfileRepository`, `AuthFailure`,
+  Riverpod providers — `flutter analyze` clean, both platforms build
+- Accidentally deleted `lib/main.dart` and `lib/firebase_options.dart`
+  mid-session — recovered by regenerating `firebase_options.dart` via
+  `flutterfire configure` and manually rebuilding `main.dart` with the
+  auth wiring included. **No git existed, so this recovery was manual
+  reconstruction, not a restore.**
+
+**Left in this state:**
+- `main.dart` currently has a placeholder `_AuthGate` screen, not real
+  UI
+- Google Sign-In iOS URL scheme **not yet added** — Google Sign-In
+  will fail silently at runtime on iOS until this is done
+  (`GoogleService-Info.plist` → `REVERSED_CLIENT_ID` → Xcode URL Types)
+- No real sign-in has been tested end-to-end yet — only build/analyze
+  success confirmed
+- Seed script (`firestore-seed/seed.js` or wherever it currently
+  lives) is still on the **old flat schema** — was not used for the
+  real seeded data (that was manual console entry instead)
+
+**Firebase console changes made this session:**
+- Enabled Phone, Google, Email/Password sign-in providers
+- Registered new Android + iOS apps under `com.rgclabs.mainstnd`
+- Deleted old `com.example.mainstnd` app registrations and unused
+  web/windows entries
+- Deployed `firestore.rules` (multiple revisions — final version has
+  field validation, `vehicleId` immutability, `hasOnly()` allowlisting)
+
+**Next person should:**
+- **Set up git immediately** — this is not optional, see the deletion
+  incident above. First real task in Part 1.
+- Add the iOS Google Sign-In URL scheme before attempting any real
+  sign-in test
+- Confirm which Firestore schema doc is actually canonical — multiple
+  versions were produced this session (v1, v2, and a final v1.0 from
+  the teammate) and it's not resolved which one file should be kept
+
