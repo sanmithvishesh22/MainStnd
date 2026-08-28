@@ -81,6 +81,47 @@ recoverable from the repo.
 
 ---
 
+## 2026-08-28 — Sanmith (with Claude) — general (Phase 0 relocation)
+
+**Branch:** main
+**Did:**
+- Relocated the repository from `~/Documents/Projects/MainStnd/MainStnd` to
+  `~/Documents/MainStnd/MainStnd`, the canonical location defined in
+  `DOC/Canonical_File_Structure.md` v1.1. Same-volume `mv` of the directory as an
+  intact unit, so `.git`, `.githooks`, `.gitignore`, `node_modules/`, `build/` and
+  every ignored local file travelled with it. Nothing inside the repository was
+  created, deleted, renamed or reorganised.
+- Verified from the new location: HEAD still `7b3f50d`, branch `main`, origin
+  unchanged, 31 commits of history, 111 tracked files, working tree clean. All nine
+  deliberately-absent directories and `lib/spikes/` still absent. `core.hooksPath`
+  survived the move because it lives in `.git/config` with a relative value.
+- Physically tested the pre-commit hook from the new location: staged a deliberate
+  `fuel -> auth` cross-feature import, the hook refused it naming the correct file,
+  line and direction, then removed the probe leaving no commit and no residue.
+- Corrected the relocation authority to v1.1 first. Its Section 6 hard-coded a
+  `lib/` tree that contradicted `Architecture.md` v2.2, and followed literally it
+  would have moved five source files between architectural layers during a
+  physical-only migration. Section 6 now defers to `Architecture.md` and draws no tree.
+
+**Left in this state:**
+- **No second copy of the repository exists.** It was moved, not copied, so the old
+  path is gone. Rollback is one `mv` back; origin holds all 31 commits. The stale
+  documentation directory at `~/Documents/Projects/MainStnd/DOC/` is untouched and
+  still awaiting its separate cleanup decision.
+- Two known hook bugs remain, both visible in the refusal output above: it cites
+  "Rules.md Section 10.3", which does not exist — enforcement is Section 8 — and it
+  skips its one allowlisted import silently, which T-001's seventh acceptance
+  criterion forbids.
+
+**Firebase console changes made:** none.
+
+**Next person should:**
+- Fix the two hook bugs in one commit before Phase 1 opens on 1 September.
+- Repoint anything that referenced the old path: IDE project entries, shell aliases,
+  Finder shortcuts. No tracked file referenced it — verified by `git grep`.
+
+---
+
 ## 2026-08-28 — Sanmith (with Claude) — general (Phase 0: trunk consolidation)
 
 **Branch:** main
