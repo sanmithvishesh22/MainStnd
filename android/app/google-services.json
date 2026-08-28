@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "1019439174988",
+    "project_id": "mainstnd-dev",
+    "storage_bucket": "mainstnd-dev.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1019439174988:android:bf064df8640f0c93f5ebe9",
+        "android_client_info": {
+          "package_name": "com.rgclabs.mainstnd"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1019439174988-ddmbf1d4i7uqf9hf20b003hpetl1go0t.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.rgclabs.mainstnd",
+            "certificate_hash": "82371e3f23e5567f62d942977dd274ee62852436"
+          }
+        },
+        {
+          "client_id": "1019439174988-jnabsht1mdmmdvjjf6pli39lp0tkcgm5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD4IbcU0q19p4JmXg2fKw0-nQTZ8NgD45k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1019439174988-jnabsht1mdmmdvjjf6pli39lp0tkcgm5.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "1019439174988-805vv64hokmck7hq1oubqihb1o9u35ba.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.mainstnd"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
