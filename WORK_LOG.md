@@ -81,6 +81,44 @@ recoverable from the repo.
 
 ---
 
+## 2026-08-28 — Sanmith (with Claude) — general (Phase 0 closed)
+
+**Branch:** main
+**Did:**
+- **Ticked 0h and closed Phase 0.** `DOC/Phases.md` 0h went `[~]` back to `[x]` and the
+  Phase 0 header now reads CLOSED, all eight steps. `DOC/Tickets.md` was brought into
+  line. This supersedes the "not fully closed" statement in the entry below it, which was
+  written earlier the same day.
+- **Recorded how the tick was justified, because the two halves differ.** Sanmith's
+  machine: verified by execution — hook installed, `core.hooksPath` confirmed
+  `.githooks`, and both the refusal and the allowlist-reporting behaviours exercised
+  after the X1/X2 fixes. **Teammate's clone: closed on Sanmith's instruction as project
+  owner, not on output from that machine.** No `git config --get core.hooksPath` result
+  has ever been seen from it.
+
+**Left in this state:**
+- **The teammate's clone is the one unevidenced item in Phase 0.** He works on his own
+  laptop with his own clone. He has not run `git pull` (needed for `e6402b0`, which
+  carries the X1/X2 hook fixes) or `git config core.hooksPath .githooks`. If he has not,
+  his commits are unchecked — a cross-feature import or a staged credential file can
+  enter the repository through his side in total silence, because an uninstalled hook
+  produces no warning, no error and nothing in `git status`.
+- **Re-open `Phases.md` 0h if that symptom ever appears.** It is the only signal
+  available.
+- **Anyone who re-clones must re-run `git config core.hooksPath .githooks`** — the
+  setting lives in `.git/config`, which no clone or pull carries.
+- Phase 1 has not been started.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Still get `git config --get core.hooksPath` from the teammate's clone when convenient,
+  and note it here. The tick does not depend on it any more, but the hook's protection
+  does.
+
+---
+
 ## 2026-08-28 — Sanmith (with Claude) — general (Phase 0 hook fixes + doc reconciliation)
 
 **Branch:** main
