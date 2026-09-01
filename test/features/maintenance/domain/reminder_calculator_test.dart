@@ -110,7 +110,7 @@ void main() {
     ];
     final rule = ServiceIntervalRule(
       vehicleId: 'test_vehicle',
-      costTier: 'mid',
+      costTier: 'mid-range',
       serviceSchedule: schedule,
     );
 
@@ -159,7 +159,7 @@ void main() {
     test('returns null for an empty schedule', () {
       final emptyRule = ServiceIntervalRule(
         vehicleId: 'test_vehicle',
-        costTier: 'mid',
+        costTier: 'mid-range',
         serviceSchedule: const [],
       );
       final result = calculator.nextDueEntry(rule: emptyRule, records: []);

@@ -36,7 +36,7 @@
   },
   {
     "id": "bajaj_pulsar_ns200",
-    "costTier": "mid",
+    "costTier": "mid-range",
     "serviceSchedule": [
       {
         "serviceNumber": 1,

@@ -25,7 +25,7 @@ cut from v1.0, then reinstated in a lighter-weight embedded form
 rather than as its own Firestore collection:
 
 - **`costTier`** — new column on the **Vehicles** sheet. One per
-  vehicle: `economy`, `mid`, or `premium`. It's filled in here for
+  vehicle: `economy`, `mid-range`, or `premium`. It's filled in here for
   convenience (alongside the rest of the vehicle row), but it doesn't
   end up in `vehicles.json` — the converter moves it into
   `serviceIntervalRules.json`, since that's where it lives per the

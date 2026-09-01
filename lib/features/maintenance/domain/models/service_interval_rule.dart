@@ -98,7 +98,7 @@ class ServiceIntervalRule {
 
   final String vehicleId;
 
-  /// economy | mid | premium — used for cost-tier benchmarking
+  /// economy | mid-range | premium — used for cost-tier benchmarking
   /// (schema v1.1, Section 4a), not by the reminder calculator.
   final String costTier;
 
