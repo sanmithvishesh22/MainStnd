@@ -116,7 +116,37 @@ is always `main` (see `Rules.md`).**
   daily SMS cap before T-108; put `DOC/` under version control; `Rules.md`
   §4 still lists `mappls_gl` though T-406 was deleted 27 Aug.
 - Teammate: `git pull`, then `git config core.hooksPath .githooks` once.
+**Amended later the same session, after the entry above was committed as
+`7623f9c`:**
 
+- **The first "Next person should" item above is DONE** — both documents are
+  corrected, so ignore it. `PRD.md` → **v3.2**: the Section 8 row now reads
+  "Per-vehicle cost tier shown as a label (`economy` / `mid-range` /
+  `premium`)", struck in place, priority untouched, with a new Appendix A
+  entry. `Tickets.md` → **v1.8**: the false premise struck inside **T-103**
+  ("one generic error covering all four seeded vehicles") and inside
+  **T-102** ("to make existing seed data parse"), plus two decision-log rows.
+- **No ticket changed scope.** T-103 keeps its priority, dependency and all
+  three acceptance criteria; T-102's non-nullable cost-tier rule is
+  explicitly reaffirmed. The tickets lost their *evidence*, not their design
+  — a blanket failure would still make a data problem and a network outage
+  indistinguishable, and T-102's guard matters more now that the symptom it
+  cited turns out never to have existed. Both are built against a
+  deliberately malformed fixture, per `Phases.md` v2.8.
+- Archive copies taken **before** the first edit and verified byte-identical
+  afterwards: `PRD-v3.1.md` (this document's first archive copy since v3.0)
+  and `Tickets-v1.7.md`. Word-level diff on both: **zero words removed.**
+- `INDEX.md` updated. **All seven planning documents now agree** that
+  `costTier` is one document-level field per vehicle, that the set is
+  `economy | mid-range | premium`, that `economy` is defined but not seeded,
+  and that no missing-`costTier` bug exists.
+- Left deliberately: `Rules.md`:83, inside the historical v2.1 banner, still
+  quotes the old phrase "a per-item `costTier`". It is an accurate quote of
+  what Section 2 said at the time — annotating a banner's quotation would
+  falsify the record.
+- Nothing in the repository changed in this amendment; `DOC/` is outside git,
+  so these edits appear in no commit.
+  
 ## About this reconciliation — 2026-08-28
 
 Four divergent copies of this file existed, one per branch, totalling
