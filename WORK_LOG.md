@@ -43,6 +43,79 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-01 — Sanmith (with Claude) — general (three DOC decisions closed + costTier rename)
+
+**Branch:** main
+
+**Did:**
+- **T-110 edit pass verified and closed.** `Phases.md` and `Tickets.md`
+  checked with a word-level diff against their archive copies (line diffs
+  are useless here — inserting `**` and `~~` rewraps lines). Zero words
+  removed from either. Two rewrites had been applied *without* a strike,
+  against the strike-in-place convention; both converted to proper strikes.
+- **`Rules.md` §10.2 reviewed on its own expiry date** — 1 Sep, the day the
+  Phase 1 window opened, so it did not lapse. Four of its five AI rules are
+  now permanent; **"no code until explicitly asked" lifted** — implementation
+  code is in scope, still delivered as text for me to paste and run. Section
+  retitled in place; its "four rules" miscount corrected to five. → v2.5.
+- **Phase 1's typed-failure bullet RESOLVED: stays in the 1–7 Sep window,
+  fixture-only.** New justification: the reference-data deliverable is due
+  in hand 7 Sep, the closing day, so Phase 1 *is* the phase that ingests it
+  — and an error path can't be developed or demonstrated against data that
+  arrives on the last day, so the hand-made bad fixture is needed either
+  way. No window moved, no ticket added or cut, converter scope still the
+  four listed bugs. → `Phases.md` v2.8.
+- **`costTier` tier value renamed `mid` → `mid-range`** (commit `314c666`).
+  Intended set is `economy | mid-range | premium`. Value rename only: no
+  fourth tier, no meaning change, still a required `String` — no enum, no
+  validation added. Six files: seed JSON, the model's doc comment, two test
+  fixtures, `data-handoff/README.md`, and the two binaries — the canonical
+  schema docx (5 spots, incl. the `costTierBenchmarks` map key) and the
+  template xlsx (3 spots, incl. the column Y dropdown list). Binaries done
+  with a one-shot Python script kept **outside** the repo at
+  `~/MainStnd-local-only/rename_cost_tier.py`.
+- **Two `costTier` facts corrected against source**, found by reading the
+  seed file instead of a sibling document: the field is **per vehicle**, one
+  document-level field on `serviceIntervalRules/{vehicleId}`, not per
+  maintenance item; and the seeded values are **`premium` and `mid-range`**,
+  not `premium`/`economy`. `economy` is defined but **not seeded**.
+  → `Rules.md` v2.6 (§2 and §6), `Architecture.md` v2.3 (§8).
+- **Retired a false bug.** Three documents implied a live missing-`costTier`
+  defect across "all four seeded vehicles". There are two seeded vehicles,
+  neither is missing the field, and nothing is owed by the teammate. Struck
+  in place in all three; the typed-failure *rule* is untouched everywhere.
+
+**Left in this state:**
+- `dart analyze` clean, `reminder_calculator_test.dart` 12/12 passing,
+  openpyxl still parses the rewritten template (all 8 sheets, `Y2:Y30`
+  validation reads `"economy,mid-range,premium"`), both rewritten archives
+  pass their CRC test. `.bak` files deleted.
+- **`pubspec.yaml` + `pubspec.lock` are uncommitted** — a `url_launcher:
+  ^6.3.2` addition, authorship unknown, deliberately left out of `314c666`.
+  Whoever added it should commit or revert it.
+- **Phase 1 has NOT been started.** The window is open; no Phase 1 ticket
+  has been touched.
+- DOC now at `PRD` v3.1, `Architecture` v2.3, `Phases` v2.8, `Tickets` v1.7,
+  `Rules` v2.6, `Security_and_Access` v1.3, `Canonical_File_Structure` v1.4.
+  Archive copies for this pass taken **before** the first edit and verified
+  byte-identical afterwards: `Phases-v2.7.md`, `Rules-v2.5.md`,
+  `Architecture-v2.2.md`.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- **Fix two documents still carrying the old `costTier` wording**, each
+  needing its own archive copy first: `PRD.md`:380 says "Per-item cost tier
+  … (economy / mid / premium)" — wrong on both counts — and `Tickets.md`:402
+  still says "all four seeded vehicles".
+- Leave `WORK_LOG.md`:939 (`KTM=premium, Bajaj=mid`) exactly as written. It
+  is history and was correct when written.
+- Carry-forward, unchanged: rotate the Mappls REST key in
+  `~/MainStnd-local-only/mappls_routing_spike.dart:45`; read the free-tier
+  daily SMS cap before T-108; put `DOC/` under version control; `Rules.md`
+  §4 still lists `mappls_gl` though T-406 was deleted 27 Aug.
+- Teammate: `git pull`, then `git config core.hooksPath .githooks` once.
 
 ## About this reconciliation — 2026-08-28
 
