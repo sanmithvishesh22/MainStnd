@@ -146,7 +146,7 @@ is always `main` (see `Rules.md`).**
   falsify the record.
 - Nothing in the repository changed in this amendment; `DOC/` is outside git,
   so these edits appear in no commit.
-  
+
 ## About this reconciliation — 2026-08-28
 
 Four divergent copies of this file existed, one per branch, totalling
