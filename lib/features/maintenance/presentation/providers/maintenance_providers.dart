@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../auth/presentation/providers/auth_providers.dart';
@@ -13,12 +12,19 @@ import '../../domain/reminder_calculator.dart';
 // Repositories
 // ---------------------------------------------------------------
 
-final serviceIntervalRulesRepositoryProvider = Provider<ServiceIntervalRulesRepository>((ref) {
-  return ServiceIntervalRulesRepository();
+final serviceIntervalRulesRepositoryProvider =
+    Provider<ServiceIntervalRulesRepository>((ref) {
+      return ServiceIntervalRulesRepository();
+    });
+
+final serviceRecordsRepositoryProvider = Provider<ServiceRecordsRepository>((
+  ref,
+) {
+  return ServiceRecordsRepository();
 });
 
-final serviceRecordsRepositoryProvider = Provider<ServiceRecordsRepository>((ref) {
-  return ServiceRecordsRepository();
+final bikeSummaryRepositoryProvider = Provider<BikeSummaryRepository>((ref) {
+  return BikeSummaryRepository();
 });
 
 final reminderCalculatorProvider = Provider<ReminderCalculator>((ref) {
@@ -38,18 +44,15 @@ final reminderCalculatorProvider = Provider<ReminderCalculator>((ref) {
 /// handle elsewhere (see userProfileBootstrapProvider's doc comment
 /// in auth_providers.dart for the established pattern of watching
 /// authStateChangesProvider at the app root).
-final bikeSummaryStreamProvider =
-    StreamProvider.family<BikeSummary, String>((ref, bikeId) {
+final bikeSummaryStreamProvider = StreamProvider.family<BikeSummary, String>((
+  ref,
+  bikeId,
+) {
   final user = ref.watch(currentUserProvider);
   if (user == null) return const Stream.empty();
 
-  return FirebaseFirestore.instance
-      .collection('users')
-      .doc(user.uid)
-      .collection('bikes')
-      .doc(bikeId)
-      .snapshots()
-      .map(BikeSummary.fromFirestore);
+  final repo = ref.watch(bikeSummaryRepositoryProvider);
+  return repo.watch(userId: user.uid, bikeId: bikeId);
 });
 
 // ---------------------------------------------------------------
@@ -58,18 +61,18 @@ final bikeSummaryStreamProvider =
 
 final serviceIntervalRuleProvider =
     FutureProvider.family<ServiceIntervalRule, String>((ref, vehicleId) {
-  final repo = ref.watch(serviceIntervalRulesRepositoryProvider);
-  return repo.fetch(vehicleId);
-});
+      final repo = ref.watch(serviceIntervalRulesRepositoryProvider);
+      return repo.fetch(vehicleId);
+    });
 
 final serviceRecordsStreamProvider =
     StreamProvider.family<List<ServiceRecord>, String>((ref, bikeId) {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return const Stream.empty();
+      final user = ref.watch(currentUserProvider);
+      if (user == null) return const Stream.empty();
 
-  final repo = ref.watch(serviceRecordsRepositoryProvider);
-  return repo.watch(userId: user.uid, bikeId: bikeId);
-});
+      final repo = ref.watch(serviceRecordsRepositoryProvider);
+      return repo.watch(userId: user.uid, bikeId: bikeId);
+    });
 
 // ---------------------------------------------------------------
 // Computed reminder
@@ -85,17 +88,21 @@ final serviceRecordsStreamProvider =
 /// extra packages observed there).
 final nextServiceReminderProvider =
     FutureProvider.family<ServiceReminder?, String>((ref, bikeId) async {
-  final bike = await ref.watch(bikeSummaryStreamProvider(bikeId).future);
-  final rule = await ref.watch(serviceIntervalRuleProvider(bike.vehicleId).future);
-  final records = await ref.watch(serviceRecordsStreamProvider(bikeId).future);
+      final bike = await ref.watch(bikeSummaryStreamProvider(bikeId).future);
+      final rule = await ref.watch(
+        serviceIntervalRuleProvider(bike.vehicleId).future,
+      );
+      final records = await ref.watch(
+        serviceRecordsStreamProvider(bikeId).future,
+      );
 
-  final calculator = ref.watch(reminderCalculatorProvider);
-  final entry = calculator.nextDueEntry(rule: rule, records: records);
-  if (entry == null) return null;
+      final calculator = ref.watch(reminderCalculatorProvider);
+      final entry = calculator.nextDueEntry(rule: rule, records: records);
+      if (entry == null) return null;
 
-  return calculator.computeReminder(
-    entry: entry,
-    purchaseDate: bike.purchaseDate,
-    currentOdometerKm: bike.currentOdometerKm,
-  );
-});
+      return calculator.computeReminder(
+        entry: entry,
+        purchaseDate: bike.purchaseDate,
+        currentOdometerKm: bike.currentOdometerKm,
+      );
+    });

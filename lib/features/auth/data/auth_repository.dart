@@ -2,13 +2,17 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../domain/auth_failure.dart';
+import '../domain/auth_user.dart';
 
 /// Wraps FirebaseAuth + Google Sign-In behind a single interface.
 ///
-/// This should be the only place in the app that imports
-/// `firebase_auth` or `google_sign_in` directly — everything else
-/// (including UI) should depend on this repository via the Riverpod
-/// providers in `auth_providers.dart`.
+/// This is the only place in `lib/` that imports `firebase_auth` or
+/// `google_sign_in` — everything else, UI included, depends on this
+/// repository through the Riverpod providers in `auth_providers.dart`.
+/// That was aspirational when first written and is now enforced: the auth
+/// state exposed below is [AuthUser], a plain domain type, so no
+/// presentation-layer file needs the Firebase package even to name it
+/// (T-102, acceptance criterion 4).
 ///
 /// Per mainstnd-auth-requirements.md:
 /// - Login methods: Phone (OTP), Google, Email/Password
@@ -17,11 +21,9 @@ import '../domain/auth_failure.dart';
 /// - `/users/{uid}` profile creation is NOT this repository's job —
 ///   see user_profile_repository.dart
 class AuthRepository {
-  AuthRepository({
-    FirebaseAuth? firebaseAuth,
-    GoogleSignIn? googleSignIn,
-  })  : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance,
-        _googleSignIn = googleSignIn ?? GoogleSignIn.instance;
+  AuthRepository({FirebaseAuth? firebaseAuth, GoogleSignIn? googleSignIn})
+    : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance,
+      _googleSignIn = googleSignIn ?? GoogleSignIn.instance;
 
   final FirebaseAuth _firebaseAuth;
   final GoogleSignIn _googleSignIn;
@@ -56,15 +58,27 @@ class AuthRepository {
   /// Emits the current user whenever sign-in state changes, including
   /// once at app startup if a session was already persisted from a
   /// previous launch (Firebase Auth persistence is on by default).
-  Stream<User?> get authStateChanges => _firebaseAuth.authStateChanges();
+  Stream<AuthUser?> get authStateChanges =>
+      _firebaseAuth.authStateChanges().map(_toAuthUser);
 
-  User? get currentUser => _firebaseAuth.currentUser;
+  AuthUser? get currentUser => _toAuthUser(_firebaseAuth.currentUser);
+
+  /// Firebase's `User` is mutable and the same instance is reused across
+  /// emissions; [AuthUser] is an immutable snapshot of the four fields
+  /// the app actually reads. Private on purpose — it is what stops
+  /// `User` escaping this class.
+  static AuthUser? _toAuthUser(User? user) {
+    if (user == null) return null;
+    return AuthUser(
+      uid: user.uid,
+      displayName: user.displayName,
+      phoneNumber: user.phoneNumber,
+      email: user.email,
+    );
+  }
 
   Future<void> signOut() async {
-    await Future.wait([
-      _firebaseAuth.signOut(),
-      _googleSignIn.signOut(),
-    ]);
+    await Future.wait([_firebaseAuth.signOut(), _googleSignIn.signOut()]);
   }
 
   // ---------------------------------------------------------------
@@ -89,7 +103,9 @@ class AuthRepository {
       forceResendingToken: forceResendingToken,
       verificationCompleted: (PhoneAuthCredential credential) async {
         try {
-          final userCredential = await _firebaseAuth.signInWithCredential(credential);
+          final userCredential = await _firebaseAuth.signInWithCredential(
+            credential,
+          );
           onAutoVerified(userCredential);
         } on FirebaseAuthException catch (e) {
           onFailed(AuthFailure.fromFirebaseCode(e.code));
@@ -146,8 +162,9 @@ class AuthRepository {
       );
     }
     try {
-      final GoogleSignInAccount googleUser =
-          await _googleSignIn.authenticate(scopeHint: ['email']);
+      final GoogleSignInAccount googleUser = await _googleSignIn.authenticate(
+        scopeHint: ['email'],
+      );
 
       final GoogleSignInAuthentication googleAuth = googleUser.authentication;
       final credential = GoogleAuthProvider.credential(

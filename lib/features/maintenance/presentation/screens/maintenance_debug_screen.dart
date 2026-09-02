@@ -17,10 +17,12 @@ class MaintenanceDebugScreen extends ConsumerStatefulWidget {
   const MaintenanceDebugScreen({super.key});
 
   @override
-  ConsumerState<MaintenanceDebugScreen> createState() => _MaintenanceDebugScreenState();
+  ConsumerState<MaintenanceDebugScreen> createState() =>
+      _MaintenanceDebugScreenState();
 }
 
-class _MaintenanceDebugScreenState extends ConsumerState<MaintenanceDebugScreen> {
+class _MaintenanceDebugScreenState
+    extends ConsumerState<MaintenanceDebugScreen> {
   final _bikeIdController = TextEditingController();
   String? _submittedBikeId;
 
@@ -60,7 +62,8 @@ class _MaintenanceDebugScreenState extends ConsumerState<MaintenanceDebugScreen>
               child: const Text('Load reminder'),
             ),
             const SizedBox(height: 24),
-            if (_submittedBikeId != null) _ReminderResult(bikeId: _submittedBikeId!),
+            if (_submittedBikeId != null)
+              _ReminderResult(bikeId: _submittedBikeId!),
           ],
         ),
       ),
@@ -97,8 +100,10 @@ class _ReminderResult extends ConsumerWidget {
           return const Card(
             child: Padding(
               padding: EdgeInsets.all(16),
-              child: Text('No upcoming service found — either every '
-                  'scheduled service is done, or the schedule is empty.'),
+              child: Text(
+                'No upcoming service found — either every '
+                'scheduled service is done, or the schedule is empty.',
+              ),
             ),
           );
         }

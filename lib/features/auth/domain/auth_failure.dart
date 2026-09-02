@@ -13,7 +13,8 @@ class AuthFailure implements Exception {
       case 'invalid-phone-number':
         return const AuthFailure(
           code: 'invalid-phone-number',
-          message: "That phone number doesn't look valid. Double-check the country code.",
+          message:
+              "That phone number doesn't look valid. Double-check the country code.",
         );
       case 'invalid-verification-code':
         return const AuthFailure(
@@ -65,7 +66,8 @@ class AuthFailure implements Exception {
       case 'account-exists-with-different-credential':
         return const AuthFailure(
           code: 'account-exists-with-different-credential',
-          message: 'An account already exists with this email using a different sign-in method.',
+          message:
+              'An account already exists with this email using a different sign-in method.',
         );
       default:
         return AuthFailure(

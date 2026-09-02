@@ -1,40 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/features/fuel/domain/models/fill_up.dart';
-// ignore_for_file: subtype_of_sealed_class
 
-/// Minimal stand-in for a Firestore document snapshot.
-///
-/// Deliberately not `fake_cloud_firestore` or a mocking package.
-/// `FillUp.fromFirestore` touches exactly two members — `id` and `data()`
-/// — so a hand-rolled fake keeps this suite dependency-free and tests the
-/// real production entry point rather than a parallel one.
-///
-/// Declaring `noSuchMethod` is what allows this class to implement the
-/// wide `DocumentSnapshot` interface without stubbing the many members
-/// these tests never call. Anything unexpected throws rather than quietly
-/// returning null, so a future change that starts reading `metadata` or
-/// `reference` fails loudly here instead of passing on a fake default.
-class _FakeSnapshot implements DocumentSnapshot<Map<String, dynamic>> {
-  _FakeSnapshot(this.id, this._data);
-
-  @override
-  final String id;
-
-  final Map<String, dynamic>? _data;
-
-  @override
-  Map<String, dynamic>? data() => _data;
-
-  @override
-  bool get exists => _data != null;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError(
-        '_FakeSnapshot.${invocation.memberName} is not needed by these tests',
-      );
-}
-
+/// `cloud_firestore` is still imported here deliberately. [FillUp.fromMap]
+/// takes a plain map, but in production those maps come out of Firestore
+/// with real `Timestamp` values in them, so the fixtures below keep using
+/// `Timestamp` to prove `asDateTime` handles the shape that actually
+/// arrives. The hand-rolled `DocumentSnapshot` fake this file used to
+/// carry is gone: the model never touches a snapshot now, so there is
+/// nothing left to fake.
 Timestamp tsOf(String iso) => Timestamp.fromDate(DateTime.parse(iso));
 
 void main() {
@@ -43,24 +17,24 @@ void main() {
   /// Every field the model reads, so individual tests can remove one and
   /// assert on that removal alone.
   Map<String, dynamic> fullData() => <String, dynamic>{
-        'timestamp': timestamp,
-        'litres': 5.5,
-        'odometerKm': 1050,
-        'isFullTank': true,
-        'costInr': 600,
-        'ocrConfidence': 0.87,
-        'wasManuallyCorrected': true,
-        'correctedFields': <String>['odometerKm'],
-        'odometerPhotoUrl': 'gs://bucket/odo.jpg',
-        'pumpMeterPhotoUrl': 'gs://bucket/pump.jpg',
-        'odometerOcrRawText': '1050 km',
-        'pumpMeterOcrRawText': '5.50 L  600.00',
-      };
+    'timestamp': timestamp,
+    'litres': 5.5,
+    'odometerKm': 1050,
+    'isFullTank': true,
+    'costInr': 600,
+    'ocrConfidence': 0.87,
+    'wasManuallyCorrected': true,
+    'correctedFields': <String>['odometerKm'],
+    'odometerPhotoUrl': 'gs://bucket/odo.jpg',
+    'pumpMeterPhotoUrl': 'gs://bucket/pump.jpg',
+    'odometerOcrRawText': '1050 km',
+    'pumpMeterOcrRawText': '5.50 L  600.00',
+  };
 
-  FillUp parse(Map<String, dynamic>? data, {String id = 'doc-1'}) =>
-      FillUp.fromFirestore(_FakeSnapshot(id, data));
+  FillUp parse(Map<String, dynamic> data, {String id = 'doc-1'}) =>
+      FillUp.fromMap(id, data);
 
-  group('fromFirestore — happy path', () {
+  group('fromMap — happy path', () {
     test('reads every field', () {
       final fillUp = parse(fullData());
 
@@ -112,6 +86,16 @@ void main() {
       expect(fillUp.litres, isA<double>());
     });
 
+    test('a DateTime timestamp parses as well as a Timestamp', () {
+      // Firestore hands back Timestamp; the local Drift tables hand back
+      // DateTime. Both reach this model once T-102 makes the local
+      // database a read source, so asDateTime accepts either — this is
+      // the case that covers the second branch.
+      final data = fullData()..['timestamp'] = timestamp.toDate();
+
+      expect(parse(data).timestamp, timestamp.toDate());
+    });
+
     test('a fractional odometerKm is truncated, not rejected', () {
       // Documents current behaviour rather than endorsing it: toInt()
       // truncates toward zero, so 1050.9 km reads as 1050.
@@ -121,7 +105,7 @@ void main() {
     });
   });
 
-  group('fromFirestore — absent optional fields', () {
+  group('fromMap — absent optional fields', () {
     test('isFullTank defaults to false', () {
       final data = fullData()..remove('isFullTank');
       // Fail-safe direction: an unknown tank state is excluded from km/l
@@ -164,18 +148,19 @@ void main() {
     });
   });
 
-  group('fromFirestore — refuses bad documents', () {
+  group('fromMap — refuses bad documents', () {
     Matcher stateErrorSaying(List<String> fragments) => throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            allOf(fragments.map(contains).toList()),
-          ),
-        );
+      isA<StateError>().having(
+        (e) => e.message,
+        'message',
+        allOf(fragments.map(contains).toList()),
+      ),
+    );
 
-    test('a non-existent document throws', () {
-      expect(() => parse(null), throwsA(isA<StateError>()));
-    });
+    // The "document does not exist" case left this file along with the
+    // snapshot: fromMap cannot be handed a null map, so absence is caught
+    // one layer up now, where the repository checks doc.data() before it
+    // maps (see ServiceIntervalRulesRepository.fetch).
 
     test('a missing timestamp throws and names the document', () {
       expect(
@@ -238,16 +223,13 @@ void main() {
         isFullTank: true,
       ).toFirestore();
 
-      expect(
-        map.keys.toSet(),
-        <String>{
-          'timestamp',
-          'litres',
-          'odometerKm',
-          'isFullTank',
-          'wasManuallyCorrected',
-        },
-      );
+      expect(map.keys.toSet(), <String>{
+        'timestamp',
+        'litres',
+        'odometerKm',
+        'isFullTank',
+        'wasManuallyCorrected',
+      });
       // `id` is the document id, never a stored field.
       expect(map.containsKey('id'), isFalse);
     });
@@ -264,11 +246,19 @@ void main() {
       expect(map.containsKey('liters'), isFalse);
     });
 
-    test('writes timestamp back as a Timestamp, not a DateTime', () {
-      expect(parse(fullData()).toFirestore()['timestamp'], isA<Timestamp>());
+    test('writes timestamp back as a DateTime, which Firestore converts', () {
+      // This asserted isA<Timestamp>() while the model built the Timestamp
+      // itself. cloud_firestore converts a DateTime to a Firestore
+      // timestamp on write, and handing it the DateTime is exactly what
+      // removes the Firebase import from the model. What must not regress
+      // is the value staying a real date rather than a string.
+      final written = parse(fullData()).toFirestore()['timestamp'];
+
+      expect(written, isA<DateTime>());
+      expect(written, timestamp.toDate());
     });
 
-    test('round-trips through fromFirestore unchanged', () {
+    test('round-trips through fromMap unchanged', () {
       final original = parse(fullData());
       final reparsed = parse(original.toFirestore());
 
@@ -321,7 +311,10 @@ void main() {
     });
 
     test('preserves the document id, which is not a parameter', () {
-      expect(parse(fullData(), id: 'keep-me').copyWith(litres: 9).id, 'keep-me');
+      expect(
+        parse(fullData(), id: 'keep-me').copyWith(litres: 9).id,
+        'keep-me',
+      );
     });
   });
 }

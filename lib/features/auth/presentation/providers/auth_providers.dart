@@ -1,8 +1,8 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/auth_repository.dart';
 import '../../data/user_profile_repository.dart';
+import '../../domain/auth_user.dart';
 
 /// Single shared instance — created once, reused everywhere it's read.
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
@@ -12,7 +12,7 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 /// Reactive auth state. UI (your teammate's side) watches this to
 /// decide whether to show signed-in or signed-out screens, and reacts
 /// automatically when that changes — no manual polling or refresh.
-final authStateChangesProvider = StreamProvider<User?>((ref) {
+final authStateChangesProvider = StreamProvider<AuthUser?>((ref) {
   final repo = ref.watch(authRepositoryProvider);
   return repo.authStateChanges;
 });
@@ -25,7 +25,7 @@ final authStateChangesProvider = StreamProvider<User?>((ref) {
 /// to show a splash/loading screen vs. a real login screen), watch
 /// authStateChangesProvider directly instead and check
 /// `.isLoading`/`.hasValue`.
-final currentUserProvider = Provider<User?>((ref) {
+final currentUserProvider = Provider<AuthUser?>((ref) {
   return ref.watch(authStateChangesProvider).valueOrNull;
 });
 

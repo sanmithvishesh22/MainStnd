@@ -1,4 +1,4 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../../core/firestore/timestamps.dart';
 
 /// `users/{userId}/bikes/{bikeId}/serviceRecords/{recordId}` — an
 /// actual service the user had done, as opposed to
@@ -32,7 +32,7 @@ class ServiceRecord {
   /// serviceType/odometerKm/costInr are validated there), so older
   /// records created before this field existed may not have it; treat
   /// as optional at the storage layer even though the constructor
-  /// requires it — see [ServiceRecord.fromFirestore]'s fallback.
+  /// requires it — see [ServiceRecord.fromMap]'s fallback.
   final DateTime serviceDate;
 
   final num? costInr;
@@ -45,14 +45,9 @@ class ServiceRecord {
   /// ReminderCalculator's doc comment for the full explanation.
   final int? serviceNumber;
 
-  factory ServiceRecord.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data();
-    if (data == null) {
-      throw StateError('ServiceRecord.fromFirestore called on a non-existent document');
-    }
-    final rawDate = data['serviceDate'];
+  factory ServiceRecord.fromMap(String id, Map<String, dynamic> data) {
     return ServiceRecord(
-      id: doc.id,
+      id: id,
       serviceType: data['serviceType'] as String,
       odometerKm: (data['odometerKm'] as num).toInt(),
       costInr: data['costInr'] as num?,
@@ -64,15 +59,19 @@ class ServiceRecord {
       // fall back to "now" rather than throwing — this only affects
       // the time-trigger half of the calculation, and an inaccurate
       // date is far less harmful than crashing the reminders screen.
-      serviceDate: rawDate is Timestamp ? rawDate.toDate() : DateTime.now(),
+      serviceDate: asDateTime(data['serviceDate']) ?? DateTime.now(),
     );
   }
 
+  /// cloud_firestore turns a `DateTime` into a Firestore timestamp on
+  /// write, so [serviceDate] needs no wrapping — which is what lets this
+  /// file drop the Firebase import entirely. The `orderBy('serviceDate')`
+  /// in ServiceRecordsRepository still sorts on a real timestamp.
   Map<String, dynamic> toFirestore() {
     return {
       'serviceType': serviceType,
       'odometerKm': odometerKm,
-      'serviceDate': Timestamp.fromDate(serviceDate),
+      'serviceDate': serviceDate,
       if (costInr != null) 'costInr': costInr,
       if (serviceNumber != null) 'serviceNumber': serviceNumber,
     };

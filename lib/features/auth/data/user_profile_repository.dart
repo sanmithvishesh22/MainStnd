@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+
+import '../domain/auth_user.dart';
 
 /// Creates a Firestore `/users/{uid}` profile document for a signed-in
 /// user if one doesn't already exist. Safe to call on every sign-in
@@ -17,7 +18,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 /// profile by that point).
 class UserProfileRepository {
   UserProfileRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
 
@@ -27,7 +28,7 @@ class UserProfileRepository {
   /// Auth user changes later (e.g. display name updated) — account
   /// linking and profile-sync-on-change are both out of v1 scope, see
   /// the auth requirements doc's "Explicitly deferred" section.
-  Future<void> ensureUserProfileExists(User user) async {
+  Future<void> ensureUserProfileExists(AuthUser user) async {
     final docRef = _firestore.collection('users').doc(user.uid);
 
     await _firestore.runTransaction((transaction) async {

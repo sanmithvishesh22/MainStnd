@@ -1,4 +1,4 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../../core/firestore/timestamps.dart';
 
 /// `users/{userId}/bikes/{bikeId}/fillUps/{fillUpId}` — one refuelling
 /// event, optionally captured by OCR of the pump meter and odometer.
@@ -23,7 +23,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// so the photo and OCR fields below need no rules change to be written
 /// (confirmed against the deployed rules file, Aug 2026). Everything else
 /// here is therefore unvalidated at the storage layer, which is why
-/// [FillUp.fromFirestore] treats several fields as possibly-missing even
+/// [FillUp.fromMap] treats several fields as possibly-missing even
 /// though this constructor requires them.
 class FillUp {
   const FillUp({
@@ -53,7 +53,7 @@ class FillUp {
   ///
   /// Stored as a Firestore number, which means a whole-number fill (say
   /// `5`) comes back as an `int`, not a `double` — hence the
-  /// `as num` + `toDouble()` read in [FillUp.fromFirestore] rather than
+  /// `as num` + `toDouble()` read in [FillUp.fromMap] rather than
   /// a direct `as double` cast, which would throw on exactly that case.
   final double litres;
 
@@ -104,17 +104,10 @@ class FillUp {
   final String? odometerOcrRawText;
   final String? pumpMeterOcrRawText;
 
-  factory FillUp.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data();
-    if (data == null) {
-      throw StateError(
-        'FillUp.fromFirestore called on a non-existent document',
-      );
-    }
-
-    final rawTimestamp = data['timestamp'];
-    if (rawTimestamp is! Timestamp) {
-      // Deliberately stricter than ServiceRecord.fromFirestore, which
+  factory FillUp.fromMap(String id, Map<String, dynamic> data) {
+    final timestamp = asDateTime(data['timestamp']);
+    if (timestamp == null) {
+      // Deliberately stricter than ServiceRecord.fromMap, which
       // falls back to DateTime.now() for a missing date. That fallback
       // is reasonable there — a wrong service date only degrades one
       // half of a reminder calculation. Here it would be actively
@@ -125,7 +118,7 @@ class FillUp {
       // and the repository layer should map this to a typed failure
       // naming the document.
       throw StateError(
-        'FillUp ${doc.id} has a missing or non-Timestamp "timestamp" field; '
+        'FillUp $id has a missing or non-date "timestamp" field; '
         'refusing to guess a date because it would corrupt mileage ordering',
       );
     }
@@ -142,7 +135,7 @@ class FillUp {
     final rawLitres = data['litres'];
     if (rawLitres is! num) {
       throw StateError(
-        'FillUp ${doc.id} has a missing or non-numeric "litres" field '
+        'FillUp $id has a missing or non-numeric "litres" field '
         '(found ${rawLitres.runtimeType}) — the field is "litres", not '
         '"liters", and an American-spelled document lands here',
       );
@@ -151,14 +144,14 @@ class FillUp {
     final rawOdometerKm = data['odometerKm'];
     if (rawOdometerKm is! num) {
       throw StateError(
-        'FillUp ${doc.id} has a missing or non-numeric "odometerKm" '
+        'FillUp $id has a missing or non-numeric "odometerKm" '
         'field (found ${rawOdometerKm.runtimeType})',
       );
     }
 
     return FillUp(
-      id: doc.id,
-      timestamp: rawTimestamp.toDate(),
+      id: id,
+      timestamp: timestamp,
       litres: rawLitres.toDouble(),
       odometerKm: rawOdometerKm.toInt(),
       // Defaults to false when absent, which is the fail-safe
@@ -182,7 +175,7 @@ class FillUp {
 
   Map<String, dynamic> toFirestore() {
     return {
-      'timestamp': Timestamp.fromDate(timestamp),
+      'timestamp': timestamp,
       'litres': litres,
       'odometerKm': odometerKm,
       'isFullTank': isFullTank,

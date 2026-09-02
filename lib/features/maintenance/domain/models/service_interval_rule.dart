@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 /// One `maintenanceItems[]` entry within a `ServiceScheduleEntry`.
 ///
 /// Mirrors serviceIntervalRules/{vehicleId}.serviceSchedule[].maintenanceItems[]
@@ -103,23 +101,23 @@ class ServiceIntervalRule {
   final String costTier;
 
   /// Sorted ascending by serviceNumber — see
-  /// [ServiceIntervalRule.fromFirestore], which sorts on read so
+  /// [ServiceIntervalRule.fromMap], which sorts on read so
   /// callers never have to re-sort.
   final List<ServiceScheduleEntry> serviceSchedule;
 
-  factory ServiceIntervalRule.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data();
-    if (data == null) {
-      throw StateError('ServiceIntervalRule.fromFirestore called on a non-existent document');
-    }
+  /// [id] is the document id, which *is* the vehicleId — schema v1.1 §9
+  /// lists the field duplicating it inside the document as removed, so
+  /// the id is the only place it lives.
+  factory ServiceIntervalRule.fromMap(String id, Map<String, dynamic> data) {
     final scheduleRaw = (data['serviceSchedule'] as List<dynamic>? ?? const []);
-    final schedule = scheduleRaw
-        .map((e) => ServiceScheduleEntry.fromMap(e as Map<String, dynamic>))
-        .toList()
-      ..sort((a, b) => a.serviceNumber.compareTo(b.serviceNumber));
+    final schedule =
+        scheduleRaw
+            .map((e) => ServiceScheduleEntry.fromMap(e as Map<String, dynamic>))
+            .toList()
+          ..sort((a, b) => a.serviceNumber.compareTo(b.serviceNumber));
 
     return ServiceIntervalRule(
-      vehicleId: doc.id,
+      vehicleId: id,
       costTier: data['costTier'] as String,
       serviceSchedule: schedule,
     );

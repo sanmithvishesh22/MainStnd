@@ -9,7 +9,7 @@ import '../domain/models/service_interval_rule.dart';
 /// app that reads this collection directly.
 class ServiceIntervalRulesRepository {
   ServiceIntervalRulesRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
 
@@ -20,11 +20,15 @@ class ServiceIntervalRulesRepository {
   /// return that's easy to forget to check.
   Future<ServiceIntervalRule> fetch(String vehicleId) async {
     try {
-      final doc = await _firestore.collection('serviceIntervalRules').doc(vehicleId).get();
-      if (!doc.exists) {
+      final doc = await _firestore
+          .collection('serviceIntervalRules')
+          .doc(vehicleId)
+          .get();
+      final data = doc.data();
+      if (data == null) {
         throw MaintenanceFailure.noServiceRulesForVehicle(vehicleId);
       }
-      return ServiceIntervalRule.fromFirestore(doc);
+      return ServiceIntervalRule.fromMap(vehicleId, data);
     } on MaintenanceFailure {
       rethrow;
     } catch (e) {

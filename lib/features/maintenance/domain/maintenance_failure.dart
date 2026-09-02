@@ -29,7 +29,8 @@ class MaintenanceFailure implements Exception {
   factory MaintenanceFailure.unknown(Object error) {
     return MaintenanceFailure(
       code: 'unknown',
-      message: 'Something went wrong loading maintenance data. Please try again.',
+      message:
+          'Something went wrong loading maintenance data. Please try again.',
     );
   }
 

@@ -119,8 +119,9 @@ class ReminderCalculator {
   }) {
     final today = now ?? DateTime.now();
 
-    final int? kmRemaining =
-        entry.intervalKm == null ? null : entry.intervalKm! - currentOdometerKm;
+    final int? kmRemaining = entry.intervalKm == null
+        ? null
+        : entry.intervalKm! - currentOdometerKm;
 
     final int? daysRemaining;
     if (entry.intervalDays == null) {
@@ -144,7 +145,10 @@ class ReminderCalculator {
       reason = TriggerReason.none;
     }
 
-    final urgency = _urgencyFor(kmRemaining: kmRemaining, daysRemaining: daysRemaining);
+    final urgency = _urgencyFor(
+      kmRemaining: kmRemaining,
+      daysRemaining: daysRemaining,
+    );
 
     return ServiceReminder(
       scheduleEntry: entry,
@@ -155,9 +159,13 @@ class ReminderCalculator {
     );
   }
 
-  ReminderUrgency _urgencyFor({required int? kmRemaining, required int? daysRemaining}) {
+  ReminderUrgency _urgencyFor({
+    required int? kmRemaining,
+    required int? daysRemaining,
+  }) {
     final kmOverdue = kmRemaining != null && kmRemaining <= -overdueKmBuffer;
-    final daysOverdue = daysRemaining != null && daysRemaining <= -overdueDaysBuffer;
+    final daysOverdue =
+        daysRemaining != null && daysRemaining <= -overdueDaysBuffer;
     if (kmOverdue || daysOverdue) return ReminderUrgency.overdue;
 
     final kmDue = kmRemaining != null && kmRemaining <= 0;
