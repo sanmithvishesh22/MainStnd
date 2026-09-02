@@ -43,6 +43,132 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-03 — Sanmith (with Claude) — Phase 1 (T-102 audited, doc corrections, no code)
+
+**Branch:** main
+
+**Did:**
+- **T-102 audited read-only before any implementation** — 16 findings. Four were hard
+  blockers; two of them dissolved the same day by the freshness decision below.
+- **Reference-data freshness resolved: a `lastVerified` watermark, not a version
+  document.** The canonical schema defines no version or meta path and `firestore.rules`
+  denies unknown paths, so T-102's "the remote version is newer than the stored one" was
+  unimplementable without amending canon. `lastVerified` *is* canonical provenance on all
+  three reference collections, so freshness is `where('lastVerified', '>=', localMax)` per
+  collection — three reads per launch, nothing new stored, **no rules change, no fourth
+  Drift table**, and `schemaVersion` stays 1 so `app_database.dart`'s throwing `onUpgrade`
+  is never reached.
+  - `>=` and not `>`: `lastVerified` is a `YYYY-MM-DD` string, so `>` silently misses a
+    document edited on the same day the device last refreshed — the normal case while the
+    dataset is being built. `>=` re-reads that day's cohort; writes are idempotent upserts.
+  - Known ceiling: a watermark cannot detect a **deleted** document. Accepted while the
+    catalogue only grows before the demo.
+- **Criterion 2 kept inside T-102** rather than split into its own ticket. The split had
+  been provisionally agreed while the version check still implied a canon amendment, a
+  rules change and a migration. It implies none of those, so T-102 closes at its written
+  scope and no new ticket is filed.
+- **`Tickets.md` → v1.9, `Phases.md` → v2.9.** Twelve anchored edits, applied by script
+  with an assert per anchor so a mismatch would have written nothing. T-102's prompt
+  rewritten for the watermark; criterion 1 names the watermark instead of "the version";
+  criterion 2's read count corrected from one to one-per-collection; criterion 4 names the
+  `lib/main.dart` exemption `Rules.md` Section 3 already grants; a sixth criterion requires
+  the hydrate path be tested (`Architecture.md` Section 4, `Rules.md` Section 5); the Check
+  now requires the three failed watermark queries degrade to the local cache with no
+  user-visible error, instead of claiming an offline relaunch makes no network call at all.
+  T-111 gains T-102 as a dependency. Phase 1's database bullet ticked, its reference bullet
+  corrected. `archive/Tickets-v1.8.md` and `archive/Phases-v2.8.md` taken and
+  hash-verified **before** editing.
+- **`60e5bd2` amended to `65913bd` — commit message only.** Its final paragraph credited
+  the pre-commit hook with exempting `main.dart` at line 128. The hook does not check
+  Firebase import locations at all; line 128 is inside the cross-feature import loop. The
+  citation is now `Rules.md` Section 3, and the paragraph says outright that **no hook
+  enforces criterion 4** — it is verified by grep. `git diff 60e5bd2 HEAD` was empty, so
+  the tree is byte-identical and only the message moved.
+
+**Left in this state:**
+- `65913bd` is committed and **not pushed**. `origin/main` is still at `c2f9bbe`.
+- **No T-102 feature code exists.** `AppDatabase.forApp()` still has no caller anywhere in
+  `lib/`, so T-101's database remains unreachable from the running app.
+- Two Phase 1 contradictions found and deliberately **left open**:
+  - Phase 1's "the allowlist is empty" exit condition is unsatisfiable as scoped.
+    `maintenance_providers.dart:51` and `:70` need the uid for owner-tier reads that stay
+    on Firestore until Phase 2, and T-111 forbids solving it with a shared session
+    provider. `Architecture.md` pairs the fix with a `core/bikes/` move no ticket owns.
+  - Phase 1's exit test wants a warranty window on screen, but no Phase 1 ticket builds a
+    warranty repository or model, and T-306's proposed `vehicleId` key contradicts the
+    canonical `warrantyRules/{brand}`.
+- `app_database.dart:85` types `productionFrom` as integer against the canonical
+  "number/date". Holds while the data is plain years — recorded so it is not rediscovered
+  as a bug.
+- `DOC/Canonical_File_Structure.md` lines 14 and 468 still name `ad777cf` as the `main`
+  tip. Now three commits stale.
+
+**Firebase console changes made:** none.
+
+**Next person should:**
+- Build T-102 in this order: expose `AppDatabase` through a provider with
+  `ref.onDispose(db.close)`; hydrate plus watermark in `core/sync/`; repoint
+  `ServiceIntervalRulesRepository.fetch` at Drift; and put
+  `Settings(persistenceEnabled: false)` in `core/firebase/` **last** — until the Drift read
+  path is live, it is Firestore's own cache that passes the airplane-mode Check, so
+  disabling it early regresses the ticket's own Check.
+- Coerce every number through `num`: `(map['engineDisplacement'] as num).toDouble()`. Both
+  seeded displacements are non-whole (398.63, 199.5), so a bare `as double` passes today
+  and throws the first time the real dataset carries a round `400`.
+- Have hydrate insert **raw Firestore maps, not domain models** — `source` and
+  `lastVerified` are NOT NULL in all three tables and `ServiceIntervalRule` carries
+  neither.
+
+---
+## 2026-09-02 — Sanmith (with Claude) — Phase 1 (T-101 closed, Firebase boundary refactor)
+
+**Branch:** main
+
+**Did:**
+- **T-101 closed — `c2f9bbe`, pushed.** `lib/core/database/app_database.dart` (184 lines),
+  `app_database.g.dart` (generated, deliberately tracked so no codegen is needed after a
+  pull), `test/core/database/app_database_test.dart` (3 tests), `pubspec.yaml` and
+  `pubspec.lock`. Gates: unscoped `dart analyze` clean, `flutter test` 42 (was 39).
+  **`lib/core/` exists for the first time.**
+  - Nullability taken from the canonical schema, never from seed data —
+    `vehicles.variant`, `warrantyRules.warrantyPeriodMonths` and
+    `warrantyRules.paidServiceWindowDays` are nullable in the schema while both seeded rows
+    populate them. Inferring from seed data would have rejected valid data on 7 Sep.
+  - Document ID is the primary key, never duplicated as a field. `warrantyRules` keeps both
+    `brandId` (slug `ktm`) and `brand` (display `KTM`) deliberately.
+  - `costTier` is non-nullable with **no** CHECK constraint, so T-103's malformed fixture
+    reaches the parse layer instead of being rejected by the database.
+  - Provenance (`source`, `lastVerified`) landed in schema v1 rather than deferring to
+    T-112, which needs them non-nullable and ships the same phase.
+  - `onUpgrade` throws `StateError` — unreachable at v1 and loud on purpose.
+  - `drift_flutter` chosen over `drift` + `sqlite3_flutter_libs` + `path_provider`: it
+    wraps all three, so two direct packages replace four.
+  - Test constraints worth knowing before touching that file: `package:drift/drift.dart`
+    exports its own `isNull` and collides with matcher's, so it needs
+    `import ... hide isNull;`. `AppDatabase.forApp()` cannot run under `flutter test`
+    (path_provider has no plugin), which is why `AppDatabase` takes its executor.
+- **Firebase boundary refactor — `60e5bd2`**, later amended to `65913bd`. T-102 criterion 4,
+  landed separately because it is pure restructuring with no behaviour change, which makes
+  the existing 42 tests the safety net. Five files moved off Firebase types:
+  `fromFirestore(DocumentSnapshot)` became `fromMap(String id, Map<String, dynamic>)` on
+  `FillUp`, `ServiceRecord` and `ServiceIntervalRule`; new `core/firestore/timestamps.dart`
+  owns the single `is Timestamp` check and also accepts a `DateTime`, which is what lets
+  those models later be fed from Drift; new `AuthUser` domain type leaves `AuthRepository`
+  as the only file importing `firebase_auth`; `BikeSummaryRepository` moved the inline bike
+  query out of `maintenance_providers.dart`. 17 files, test count held at 42.
+
+**Left in this state:**
+- `60e5bd2` committed but not pushed, and its message carried a misattributed pre-commit
+  hook citation — corrected on 3 Sep.
+- T-101's database has no caller in `lib/`.
+
+**Firebase console changes made:** none.
+
+**Next person should:**
+- Audit T-102 against canon before implementing it — its version-document premise had not
+  been checked against the canonical schema at this point.
+
+---
 ## 2026-09-01 — Sanmith (with Claude) — general (three DOC decisions closed + costTier rename)
 
 **Branch:** main
