@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/database/database_provider.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/bike_summary.dart';
 import '../../data/service_interval_rules_repository.dart';
@@ -14,7 +15,7 @@ import '../../domain/reminder_calculator.dart';
 
 final serviceIntervalRulesRepositoryProvider =
     Provider<ServiceIntervalRulesRepository>((ref) {
-      return ServiceIntervalRulesRepository();
+      return ServiceIntervalRulesRepository(ref.watch(appDatabaseProvider));
     });
 
 final serviceRecordsRepositoryProvider = Provider<ServiceRecordsRepository>((

@@ -1,34 +1,45 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+// T-102 -- repointed from Firestore at the local database.
+//
+// Rules.md Section 3: every screen reads SQLite, no screen reads Firestore.
+// The rules still originate in Firestore, but core/sync hydrates them into
+// this table once per launch and this repository sits downstream of that. The
+// signature and both typed failures are unchanged, so the reminder calculator
+// and every caller are untouched by the move.
 
+import '../../../core/database/app_database.dart';
 import '../domain/maintenance_failure.dart';
 import '../domain/models/service_interval_rule.dart';
 
-/// Reads `serviceIntervalRules/{vehicleId}` — server-authoritative,
-/// read-only for clients (see firestore.rules: `allow write: if
-/// false` on this collection). This should be the only place in the
-/// app that reads this collection directly.
+/// Reads the local `service_interval_rules` table. This should be the only
+/// place in the app that reads it.
 class ServiceIntervalRulesRepository {
-  ServiceIntervalRulesRepository({FirebaseFirestore? firestore})
-    : _firestore = firestore ?? FirebaseFirestore.instance;
+  ServiceIntervalRulesRepository(this._db);
 
-  final FirebaseFirestore _firestore;
+  final AppDatabase _db;
 
-  /// Throws [MaintenanceFailure.noServiceRulesForVehicle] if no
-  /// document exists for [vehicleId] — this is an expected,
-  /// UI-relevant case (vehicle not yet in the catalog), not an
-  /// exceptional one, so it's a typed failure rather than a null
-  /// return that's easy to forget to check.
+  /// Throws [MaintenanceFailure.noServiceRulesForVehicle] if no row exists for
+  /// [vehicleId]. That is an expected, UI-relevant case -- the vehicle is not
+  /// in the catalogue yet, or reference data has not hydrated yet -- rather
+  /// than an exceptional one, so it stays a typed failure instead of a null
+  /// return that is easy to forget to check.
   Future<ServiceIntervalRule> fetch(String vehicleId) async {
     try {
-      final doc = await _firestore
-          .collection('serviceIntervalRules')
-          .doc(vehicleId)
-          .get();
-      final data = doc.data();
-      if (data == null) {
+      final ServiceIntervalRuleRow? row =
+          await (_db.select(_db.serviceIntervalRules)
+                ..where((t) => t.vehicleId.equals(vehicleId)))
+              .getSingleOrNull();
+      if (row == null) {
         throw MaintenanceFailure.noServiceRulesForVehicle(vehicleId);
       }
-      return ServiceIntervalRule.fromMap(vehicleId, data);
+
+      // The JSON converter has already decoded serviceSchedule, so this hands
+      // fromMap the same shape Firestore used to. Deliberately not a separate
+      // fromRow constructor: one parse path means the ascending sort and the
+      // nested maintenanceItems parsing cannot drift between two sources.
+      return ServiceIntervalRule.fromMap(vehicleId, <String, dynamic>{
+        'costTier': row.costTier,
+        'serviceSchedule': row.serviceSchedule,
+      });
     } on MaintenanceFailure {
       rethrow;
     } catch (e) {
