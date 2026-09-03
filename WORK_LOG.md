@@ -43,7 +43,7 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
-## 2026-09-03 — Sanmith (with Claude) — Phase 1 (T-102 audited, doc corrections, no code)
+## 2026-09-03 — Sanmith (with Claude) — Phase 1 (T-102 audited, then built and pushed)
 
 **Branch:** main
 
@@ -84,11 +84,59 @@ is always `main` (see `Rules.md`).**
   citation is now `Rules.md` Section 3, and the paragraph says outright that **no hook
   enforces criterion 4** — it is verified by grep. `git diff 60e5bd2 HEAD` was empty, so
   the tree is byte-identical and only the message moved.
+- **T-102 then implemented in full and pushed — six commits, `65913bd`..`1cc12e5`.**
+  `dart analyze` clean and `flutter test` green at every one; 42 tests → 48. One commit per
+  stage, in the audited order:
+  - `7a99943` `core/database/database_provider.dart` — the single `AppDatabase.forApp()`
+    caller, with `ref.onDispose(db.close)`. Two instances over one file is a locking problem
+    rather than a performance one, so there is deliberately exactly one.
+  - `b91f2bd` `core/sync/reference_data_hydrator.dart` + its test. **Hydrate and refresh are
+    one function**: a fresh install has no watermark, `MAX(last_verified)` over an empty
+    table returns one NULL row, so the query goes unbounded and reads everything. Two
+    functions would have been free to diverge on the exact path `Rules.md` Section 5 calls
+    the one most likely to be quietly broken. Fetches sit **outside** the Drift transaction
+    so a network call never holds the write lock, and the catch is `on Exception` so a
+    `FirebaseException` degrades to the cache while a `TypeError` from a bad cast still
+    escapes rather than leaving the tables half-filled and looking healthy.
+  - `471f18b` `main.dart` wires the refresh into `_AuthGate`'s `data:` callback when
+    `user != null`. **Not** into `core/sync/`: the pre-commit hook makes any `core/` →
+    `features/` import a hard error, so `core/` cannot watch auth state for itself and the
+    composition root does the wiring — which is what `main.dart`'s exemption is for.
+  - `b57949b` `ServiceIntervalRulesRepository` repointed Firestore → Drift, plus its
+    first-ever test. It had none before because reading Firestore is not testable under
+    `flutter test`; moving it to Drift is what made the typed no-rules failure verifiable at
+    all, and an empty table is also the un-hydrated first-launch state. Reuses
+    `ServiceIntervalRule.fromMap` rather than adding a `fromRow`, so the ascending sort and
+    the nested `maintenanceItems` parsing cannot drift between two sources. **This is the
+    commit where "every screen reads SQLite, no screen reads Firestore" became true for
+    service interval rules.**
+  - `f335d5b` `core/firebase/firestore_config.dart` turns Firestore's own cache off. It is
+    enabled by default on Android, so the app had been running two caches over the same rows
+    since T-101 landed. Sequenced last on purpose.
+  - `1cc12e5` corrects `f335d5b`, whose message wrongly asserts canon names no folder for
+    this. It had moved the file to `core/firestore/` on the strength of a grep for
+    `core/firebase` that found nothing — but `Architecture.md`'s Section 9 tree lists `core/`
+    children **indented without the `core/` prefix**, so line 367 reads
+    `firebase/  initialisation and instance access` and that grep could not have matched
+    whatever the tree said. **Search the bare child name.**
+    `core/firestore/timestamps.dart` stays where it is: line 367's slot is initialisation and
+    instance access, which a timestamp converter is not.
+- **No new dependency for the hydrate test.** A `ReferenceFetcher` typedef is injected and
+  the stub filters its fixture by `since` exactly as the real query does, so the watermark
+  arithmetic and the NOT NULL column mapping are both covered without `fake_cloud_firestore`.
 
 **Left in this state:**
-- `65913bd` is committed and **not pushed**. `origin/main` is still at `c2f9bbe`.
-- **No T-102 feature code exists.** `AppDatabase.forApp()` still has no caller anywhere in
-  `lib/`, so T-101's database remains unreachable from the running app.
+- **Everything is pushed.** `main` == `origin/main` == `1cc12e5`, working tree clean.
+- **T-102's code is complete; the ticket is not closed.** Its on-device Check has not been
+  run — launch signed in with network so the tables fill, then airplane mode and relaunch:
+  reference data still readable, and the three failed watermark queries producing no
+  user-visible error. `Reference refresh skipped, keeping local cache:` in the log is that
+  degradation working, not a fault.
+- **Accepted regression, recorded so it is not rediscovered as a bug:** owner-tier reads
+  still on Firestore — the `users/{uid}/bikes` summary stream and service records — no longer
+  read offline now that Firestore's own cache is off. Phase 2 moves them to the local
+  database. Until then they need a live connection, and if Phase 2 slips that is a demo-day
+  risk on 10 Oct.
 - Two Phase 1 contradictions found and deliberately **left open**:
   - Phase 1's "the allowlist is empty" exit condition is unsatisfiable as scoped.
     `maintenance_providers.dart:51` and `:70` need the uid for owner-tier reads that stay
@@ -101,23 +149,17 @@ is always `main` (see `Rules.md`).**
   "number/date". Holds while the data is plain years — recorded so it is not rediscovered
   as a bug.
 - `DOC/Canonical_File_Structure.md` lines 14 and 468 still name `ad777cf` as the `main`
-  tip. Now three commits stale.
+  tip, which now predates the whole of T-101 and T-102. Needs archive-before-edit.
 
 **Firebase console changes made:** none.
 
 **Next person should:**
-- Build T-102 in this order: expose `AppDatabase` through a provider with
-  `ref.onDispose(db.close)`; hydrate plus watermark in `core/sync/`; repoint
-  `ServiceIntervalRulesRepository.fetch` at Drift; and put
-  `Settings(persistenceEnabled: false)` in `core/firebase/` **last** — until the Drift read
-  path is live, it is Firestore's own cache that passes the airplane-mode Check, so
-  disabling it early regresses the ticket's own Check.
-- Coerce every number through `num`: `(map['engineDisplacement'] as num).toDouble()`. Both
-  seeded displacements are non-whole (398.63, 199.5), so a bare `as double` passes today
-  and throws the first time the real dataset carries a round `400`.
-- Have hydrate insert **raw Firestore maps, not domain models** — `source` and
-  `lastVerified` are NOT NULL in all three tables and `ServiceIntervalRule` carries
-  neither.
+- Run T-102's on-device Check described above, then close the ticket.
+- Then T-103, while `ServiceIntervalRulesRepository` is still fresh — it is the
+  parse-failure ticket and that repository is the file it tests.
+- Before trusting a refresh, know the watermark's two limits: it cannot see a **deleted**
+  document at all, and because the compare is `>=` on a date-only string the current day's
+  cohort is re-read on every launch. Both are deliberate; the upserts are idempotent.
 
 ---
 ## 2026-09-02 — Sanmith (with Claude) — Phase 1 (T-101 closed, Firebase boundary refactor)
