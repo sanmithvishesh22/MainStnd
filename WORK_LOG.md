@@ -43,6 +43,73 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-03 — Sanmith (with Claude) — Phase 1 (T-103 closed; docs to v1.10/v2.10, then v2.11)
+
+**Branch:** main
+
+**Did:**
+- **`Tickets.md` → v1.10, `Phases.md` → v2.10 before any code was written.** T-103's
+  acceptance criteria and its Check were rewritten against the architecture T-102 actually
+  shipped: after T-102 the repository reads local rows, so "a repository's blanket
+  unknown-failure on malformed reference data" named a layer that no longer sees a document.
+  The typed failure is raised where the rule is parsed. The malformed input is an **invalid
+  `costTier` value** — `medium` or `Premium` — not an absent field. **T-113 was created** for
+  the absent-or-null required-field case, which lives in the hydrator and is explicitly
+  outside T-103. Criterion 2 no longer requires a network failure *type*, because T-102
+  swallows and logs a refresh failure and its own test proves it. `archive/Tickets-v1.9.md`
+  and `archive/Phases-v2.9.md` were taken before that edit.
+- **T-103 implemented and committed — `593ce96`, four files, 223 insertions, 5 deletions.**
+  `dart analyze` clean, `flutter test` 48 → 55, the two T-103 test files 9/9, `dart format`
+  and `git diff --check` both clean.
+  - `economy`, `mid-range` and `premium` parse unchanged.
+  - `medium` and `Premium` each throw `MalformedReferenceDataFailure`, carrying `field`,
+    `vehicleId` and `offendingValue` on typed members — the tests read those members rather
+    than matching message text.
+  - The rider-facing message carries none of it: not the offending value, not the field name,
+    not the document id, and no `TypeError`/`Exception`/`subtype` text. A `debugPrint` capture
+    proves the logged line contains the field, the value and the `vehicleId` in full.
+- **The repository was not touched — a zero-line diff.** `on MaintenanceFailure { rethrow; }`
+  already catches subtypes and sits one line above the flattening
+  `catch (e) => MaintenanceFailure.unknown(e)`, so a subclass escapes unflattened by
+  construction. The repository-path test inserts a `cost_tier = 'medium'` row and asserts the
+  type survives `fetch`, which is the only place that can be shown end to end.
+- **No sealed hierarchy, and no new `code` string used for discrimination.** Sealing
+  `MaintenanceFailure` would have forced all five existing throw sites through new variants,
+  two of them owner-tier, and broken the existing `.code` assertion the no-rules test makes.
+- **`failures/` was deliberately not created.** The instruction named
+  `domain/failures/maintenance_failure.dart`; that directory does not exist, and creating it
+  would have moved the file and edited three importers, one of them the owner-tier
+  `service_records_repository.dart`. The class stays in the existing
+  `lib/features/maintenance/domain/maintenance_failure.dart`.
+- **T-102's regression stayed green and untouched.** `reference_data_hydrator_test.dart` 4/4
+  with `Reference refresh skipped, keeping local cache:` still printed, and the file
+  byte-identical — a dead network still produces no failure value while a bad document
+  produces a typed one, which is what keeps the two distinguishable.
+- **T-103's Check was fully discharged without a device.** Every clause of it is
+  parser-level, unlike T-102's airplane-mode relaunch. `Phases.md` → **v2.11**, ticking the
+  Phase 1 typed-failure bullet; `archive/Phases-v2.10.md` and `archive/Tickets-v1.10.md`
+  were taken and hash-verified before that edit.
+
+**Left in this state:**
+- **`593ce96` is local and has not been pushed.** `main` is one commit ahead of `origin/main`
+  (`d33c617`); working tree otherwise clean.
+- **T-102's on-device Check is still outstanding**, so T-102 is not closed and its two Phase 1
+  bullets stay unticked.
+- **T-113 remains separate and unscheduled.** A missing or null `costTier` at hydration is
+  **not** closed by T-103 — the parser guard rejects a null rather than raising a `TypeError`,
+  but the hydrator's absent-field path is untouched and still owns that case.
+- **`Tickets.md` was deliberately left at v1.10.** The optional T-103 decision-log row was not
+  added; the rationale is in the source comments and did not warrant a version bump.
+
+**Firebase console changes made:** none.
+
+**Next person should:**
+- Push `593ce96`.
+- Run T-102's on-device Check described in the entry below, then close T-102. **T-103 is
+  complete — implementation, tests and Check are all done; do not re-implement it.**
+- Leave T-113 unscheduled unless it is deliberately pulled into a phase.
+
+---
 ## 2026-09-03 — Sanmith (with Claude) — Phase 1 (T-102 audited, then built and pushed)
 
 **Branch:** main
