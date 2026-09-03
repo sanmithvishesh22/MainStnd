@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'firebase_options.dart';
+import 'core/firestore/firestore_config.dart';
 import 'core/sync/reference_data_hydrator.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
@@ -11,6 +12,9 @@ Future<void> main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  // Before anything reads or writes Firestore. See the function's own doc
+  // comment for why the cache is off (T-102 criterion 3).
+  configureFirestore();
   final container = ProviderContainer();
   await container.read(authRepositoryProvider).initialize();
   runApp(
