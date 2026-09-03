@@ -1,11 +1,11 @@
 // T-102 -- Firestore initialisation.
 //
-// Lives beside timestamps.dart because both are Firestore adapter code and one
-// concern does not want two folders. Architecture.md names no subfolder for
-// this -- Section 9 requires only that core/ get named subfolders with nothing
-// loose at its root, and that Firebase imports stay inside data/ repositories
-// and core/. A file rather than a line in main() so the reason the cache is off
-// lives next to the call that turns it off.
+// Architecture.md's tree gives core/firebase/ "initialisation and instance
+// access" (Section 9, line 367), which is what this is. core/firestore/ next
+// door holds timestamps.dart and stays separate on purpose: a type converter is
+// not initialisation, and canon's tree has no slot for it. A file rather than a
+// line in main() so the reason the cache is off lives next to the call that
+// turns it off.
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 

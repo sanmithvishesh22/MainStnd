@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'firebase_options.dart';
-import 'core/firestore/firestore_config.dart';
+import 'core/firebase/firestore_config.dart';
 import 'core/sync/reference_data_hydrator.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
