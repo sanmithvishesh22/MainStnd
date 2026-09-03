@@ -1,3 +1,5 @@
+import '../maintenance_failure.dart';
+
 /// One `maintenanceItems[]` entry within a `ServiceScheduleEntry`.
 ///
 /// Mirrors serviceIntervalRules/{vehicleId}.serviceSchedule[].maintenanceItems[]
@@ -105,10 +107,45 @@ class ServiceIntervalRule {
   /// callers never have to re-sort.
   final List<ServiceScheduleEntry> serviceSchedule;
 
+  /// The only values `costTier` may hold, per schema v1.1 Section 4a.
+  ///
+  /// Here rather than as a CHECK constraint on the column: T-101 left that
+  /// constraint off deliberately — see the `costTier` column comment in
+  /// app_database.dart — because a CHECK aborts T-102's whole hydration
+  /// transaction with an opaque Drift exception, whereas the parser can raise
+  /// a typed, rider-safe failure that names the document.
+  static const Set<String> _costTiers = <String>{
+    'economy',
+    'mid-range',
+    'premium',
+  };
+
   /// [id] is the document id, which *is* the vehicleId — schema v1.1 §9
   /// lists the field duplicating it inside the document as removed, so
   /// the id is the only place it lives.
+  ///
+  /// Throws [MalformedReferenceDataFailure] when `costTier` holds anything
+  /// outside [_costTiers] — T-103. Read as `Object?` and type-tested rather
+  /// than cast, which is the shape FillUp.fromMap already uses and for the
+  /// reason it already gives: a bare cast surfaces an opaque "Null is not a
+  /// subtype of String" from inside the parse, with no field name and no
+  /// document id in it.
+  ///
+  /// An absent or null `costTier` cannot reach here in production — `cost_tier`
+  /// is NOT NULL and the hydrator casts before the write — so this is not
+  /// T-113. T-113 owns that case, one layer earlier, in the hydrator.
   factory ServiceIntervalRule.fromMap(String id, Map<String, dynamic> data) {
+    // Before the schedule parse: a bad tier is cheaper to reject than a
+    // schedule is to walk, and the failure names the document either way.
+    final Object? tier = data['costTier'];
+    if (tier is! String || !_costTiers.contains(tier)) {
+      throw MalformedReferenceDataFailure(
+        field: 'costTier',
+        vehicleId: id,
+        offendingValue: tier,
+      );
+    }
+
     final scheduleRaw = (data['serviceSchedule'] as List<dynamic>? ?? const []);
     final schedule =
         scheduleRaw
@@ -118,7 +155,7 @@ class ServiceIntervalRule {
 
     return ServiceIntervalRule(
       vehicleId: id,
-      costTier: data['costTier'] as String,
+      costTier: tier,
       serviceSchedule: schedule,
     );
   }

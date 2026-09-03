@@ -73,10 +73,10 @@ void main() {
 
     expect(rule.vehicleId, 'ktm_390_duke_399');
     expect(rule.costTier, 'premium');
-    expect(
-      rule.serviceSchedule.map((e) => e.serviceNumber).toList(),
-      <int>[1, 2],
-    );
+    expect(rule.serviceSchedule.map((e) => e.serviceNumber).toList(), <int>[
+      1,
+      2,
+    ]);
     expect(rule.serviceSchedule.first.intervalDays, 30);
     expect(rule.serviceSchedule.last.intervalDays, null);
     expect(
@@ -98,5 +98,44 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('a bad cost tier survives the repository as its own type', () async {
+    // T-103's second criterion in the only place it can be shown end to end.
+    // `catch (e) => MaintenanceFailure.unknown(e)` sits one line below the
+    // `on MaintenanceFailure { rethrow; }`, so nothing but a real subtype
+    // relationship keeps this failure from being flattened on the way out.
+    //
+    // The row inserts because T-101 deliberately left `cost_tier` without a
+    // CHECK constraint, for exactly this test.
+    await db
+        .into(db.serviceIntervalRules)
+        .insert(
+          ServiceIntervalRulesCompanion.insert(
+            vehicleId: 'ktm_390_duke_399',
+            costTier: 'medium',
+            serviceSchedule: const <dynamic>[],
+            source: const <String, dynamic>{
+              'sourceUrl': 'https://www.ktm.com/en-in',
+            },
+            lastVerified: '2026-08-17',
+          ),
+        );
+
+    Object? thrown;
+    try {
+      await repo.fetch('ktm_390_duke_399');
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown, isA<MalformedReferenceDataFailure>());
+    final failure = thrown as MalformedReferenceDataFailure;
+    expect(failure.field, 'costTier');
+    expect(failure.vehicleId, 'ktm_390_duke_399');
+    expect(failure.offendingValue, 'medium');
+
+    // Not flattened — `unknown` is what an untyped throw would have become.
+    expect(failure.code, isNot('unknown'));
   });
 }
