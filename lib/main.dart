@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'firebase_options.dart';
+import 'core/sync/reference_data_hydrator.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
 
@@ -49,14 +50,29 @@ class _AuthGate extends ConsumerWidget {
     ref.watch(userProfileBootstrapProvider);
     final authState = ref.watch(authStateChangesProvider);
     return authState.when(
-      data: (user) => Scaffold(
-        appBar: AppBar(title: const Text('MainStnd')),
-        body: Center(
-          child: user == null
-              ? const _TempDebugSignInForm()
-              : _SignedInHome(uid: user.uid),
-        ),
-      ),
+      data: (user) {
+        // Reference data is refreshed from here, not from main(): every one of
+        // the three collections is gated on an authenticated request by
+        // firestore.rules, so this must not fire before sign-in -- hence
+        // inside the signed-in branch rather than at the top of build like
+        // userProfileBootstrapProvider above, which tolerates running signed
+        // out. core/sync cannot watch auth state for itself either, because
+        // the pre-commit hook makes any core/ -> features/ import an error,
+        // so the composition root does the wiring. It is a plain
+        // FutureProvider, so it runs once per launch however often this
+        // rebuilds.
+        if (user != null) {
+          ref.watch(referenceDataRefreshProvider);
+        }
+        return Scaffold(
+          appBar: AppBar(title: const Text('MainStnd')),
+          body: Center(
+            child: user == null
+                ? const _TempDebugSignInForm()
+                : _SignedInHome(uid: user.uid),
+          ),
+        );
+      },
       loading: () => const Scaffold(
         body: Center(child: CircularProgressIndicator()),
       ),
