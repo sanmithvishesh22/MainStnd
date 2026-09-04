@@ -28,6 +28,28 @@ otherwise. Actual ₹ cost ranges are NOT part of this pipeline — they're
 bundled as a static constant in the Flutter app, not stored in
 Firestore. See the schema addendum for the full design.
 
+T-105 (4 Sep 2026) — five defects fixed, all of them ways this script
+could lose or misreport data while still exiting 0:
+
+  1. A maintenance-item row whose serviceNumber matched no schedule row
+     was collected and then never read back — silently dropped.
+  2. The sheet reader stopped at the first blank row, so one separator
+     row truncated everything below it. It now skips blanks and legend
+     prose and reads to the end of the sheet.
+  3. Every int() was unguarded, so one typo in a numeric column raised
+     a raw traceback naming no sheet, row or column.
+  4. The warranty cross-check compared the display `brand` field while
+     the document is stored under a slug id, so it never checked the
+     identifier anything looks up by.
+  5. A run producing zero rows wrote three empty JSON arrays, exit 0.
+
+costTier is also validated against the controlled vocabulary now
+(economy / mid-range / premium, exactly as spelled) instead of being
+passed straight through to Firestore.
+
+Reported row numbers are always the row Excel shows, never a position
+in a filtered list.
+
 Usage:
     pip install openpyxl --break-system-packages   # if not already installed
     python3 convert_template_v2.py mainstnd-module3-data-template-v2.1.xlsx
@@ -46,6 +68,12 @@ import openpyxl
 
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
+# The controlled cost-tier vocabulary, matching the workbook's ControlledValues
+# sheet (row 12) and Appendix A of the schema doc. Compared exactly: 'mid',
+# 'Mid-Range' and 'Premium' are all rejected rather than corrected, because a
+# wrong tier silently changes every cost estimate the app shows.
+COST_TIERS = ("economy", "mid-range", "premium")
+
 
 def is_blank(v):
     return v is None or (isinstance(v, str) and v.strip() == "")
@@ -57,15 +85,75 @@ def as_date_str(v):
     return str(v).strip() if v is not None else None
 
 
+def parse_int(value, column, label, errors):
+    """Whole-number cast that reports where the bad cell is instead of raising.
+
+    Returns None and records a controlled error on failure, so the operator gets
+    `MaintenanceItems row 17, column 'serviceNumber': 'two' is not a whole
+    number` rather than a traceback that names nothing.
+    """
+    if isinstance(value, bool):
+        # openpyxl returns real bools for TRUE/FALSE cells; int(True) == 1 is
+        # never what a numeric column meant.
+        pass
+    elif isinstance(value, int):
+        return value
+    elif isinstance(value, float):
+        if value.is_integer():
+            return int(value)
+    else:
+        try:
+            return int(str(value).strip())
+        except (TypeError, ValueError):
+            pass
+    errors.append(
+        f"{label}, column '{column}': {value!r} is not a whole number — "
+        f"correct the cell in the spreadsheet, or leave it blank if it does not apply"
+    )
+    return None
+
+
+def parse_optional_int(value, column, label, errors):
+    """None for a blank cell, otherwise the guarded cast above."""
+    return None if is_blank(value) else parse_int(value, column, label, errors)
+
+
+def brand_doc_id(brand):
+    """The warrantyRules/{docId} slug a brand name is stored under.
+
+    Kept in one place so the cross-check in main() compares the identifier the
+    app actually looks up by, not the display `brand` field beside it.
+    """
+    return str(brand).strip().lower().replace(" ", "_")
+
+
 def read_sheet_rows(ws):
-    """Read data rows starting at row 2, stopping at the first fully
-    blank row (the buffer row before the legend notes)."""
+    """Return [(excel_row_number, {header: value}), ...] for every data row.
+
+    Blank rows are skipped, never treated as the end of the sheet: a single
+    separator row used to truncate everything below it, so real data after it
+    vanished with no warning. Scanning continues to the last row.
+
+    A row whose only populated cell is column A, once a blank separator has been
+    passed, is the legend/instruction prose every sheet in this template carries
+    at the bottom — that is skipped. Anything with two or more populated cells
+    below the separator is data and is processed like any other row, so a
+    malformed one fails the conversion instead of disappearing.
+
+    The row number comes from the worksheet before any filtering, so an error
+    always names the row Excel shows.
+    """
     headers = [str(c.value).strip() if c.value else "" for c in ws[1]]
     rows = []
-    for row in ws.iter_rows(min_row=2, values_only=True):
-        if all(is_blank(v) for v in row):
-            break
-        rows.append(dict(zip(headers, row)))
+    past_separator = False
+    for excel_row, values in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        populated = [i for i, v in enumerate(values) if not is_blank(v)]
+        if not populated:
+            past_separator = True
+            continue
+        if past_separator and populated == [0]:
+            continue
+        rows.append((excel_row, dict(zip(headers, values))))
     return rows
 
 
@@ -93,7 +181,7 @@ def convert_vehicles(ws, errors):
     out = []
     cost_tiers = {}  # vehicleId -> costTier, handed off to serviceIntervalRules (see Section 4a, schema v1.1)
     seen_ids = set()
-    for i, row in enumerate(read_sheet_rows(ws), start=2):
+    for i, row in read_sheet_rows(ws):
         label = f"Vehicles row {i}"
         vid = row.get("vehicleId*")
         if is_blank(vid):
@@ -128,6 +216,12 @@ def convert_vehicles(ws, errors):
         cost_tier = row.get("costTier*")
         if is_blank(cost_tier):
             errors.append(f"{label}: costTier is required")
+            ok = False
+        elif str(cost_tier).strip() not in COST_TIERS:
+            errors.append(
+                f"{label}, column 'costTier': {str(cost_tier).strip()!r} is not a valid cost tier "
+                f"(expected exactly one of: {', '.join(COST_TIERS)} — lower case, spelled as shown)"
+            )
             ok = False
         else:
             cost_tiers[vid] = str(cost_tier).strip()
@@ -181,7 +275,8 @@ ADJUST_ITEM_TYPES = {
 def convert_service_interval_rules(schedule_ws, items_ws, source_ws, cost_tiers, errors):
     # 1. Read maintenance items, grouped by (vehicleId, serviceNumber)
     items_by_service = defaultdict(list)
-    for i, row in enumerate(read_sheet_rows(items_ws), start=2):
+    item_rows_by_service = defaultdict(list)  # same key -> [excel row, ...], for orphan reporting
+    for i, row in read_sheet_rows(items_ws):
         label = f"MaintenanceItems row {i}"
         vid = row.get("vehicleId*")
         snum = row.get("serviceNumber*")
@@ -224,7 +319,12 @@ def convert_service_interval_rules(schedule_ws, items_ws, source_ws, cost_tiers,
                 continue
             item_type_val = None
 
-        items_by_service[(str(vid).strip(), int(snum))].append({
+        snum_val = parse_int(snum, "serviceNumber", label, errors)
+        if snum_val is None:
+            continue
+        item_key = (str(vid).strip(), snum_val)
+        item_rows_by_service[item_key].append(i)
+        items_by_service[item_key].append({
             "item": str(item).strip(),
             "action": action_str,
             "itemType": item_type_val,
@@ -234,7 +334,8 @@ def convert_service_interval_rules(schedule_ws, items_ws, source_ws, cost_tiers,
 
     # 2. Read service schedule rows, grouped by vehicleId
     schedule_by_vehicle = defaultdict(list)
-    for i, row in enumerate(read_sheet_rows(schedule_ws), start=2):
+    scheduled_keys = set()  # (vehicleId, serviceNumber) pairs a schedule row exists for
+    for i, row in read_sheet_rows(schedule_ws):
         label = f"ServiceSchedule row {i}"
         vid = row.get("vehicleId*")
         if vid == "ktm_390_duke_399" and i in (2, 3):
@@ -248,22 +349,42 @@ def convert_service_interval_rules(schedule_ws, items_ws, source_ws, cost_tiers,
         if is_blank(snum) or is_blank(label_txt):
             errors.append(f"{label}: serviceNumber and serviceLabel are required")
             continue
+        snum_val = parse_int(snum, "serviceNumber", label, errors)
+        if snum_val is None:
+            continue
+        # Claimed as soon as the key is known, so a schedule row that fails a
+        # later check does not also make its items look orphaned.
+        scheduled_keys.add((vid, snum_val))
         interval_km = row.get("intervalKm")
         interval_days = row.get("intervalDays")
         if is_blank(interval_km) and is_blank(interval_days):
             errors.append(f"{label}: at least one of intervalKm or intervalDays must be filled in")
             continue
         schedule_by_vehicle[vid].append({
-            "serviceNumber": int(snum),
+            "serviceNumber": snum_val,
             "serviceLabel": str(label_txt).strip(),
-            "intervalKm": int(interval_km) if not is_blank(interval_km) else None,
-            "intervalDays": int(interval_days) if not is_blank(interval_days) else None,
-            "maintenanceItems": items_by_service.get((vid, int(snum)), []),
+            "intervalKm": parse_optional_int(interval_km, "intervalKm", label, errors),
+            "intervalDays": parse_optional_int(interval_days, "intervalDays", label, errors),
+            "maintenanceItems": items_by_service.get((vid, snum_val), []),
         })
+
+    # 2a. The severe defect: items collected above whose (vehicleId, serviceNumber)
+    # matched no schedule row were never read back, so they left the pipeline
+    # silently and the run still exited 0.
+    for orphan_key in sorted(item_rows_by_service):
+        if orphan_key in scheduled_keys:
+            continue
+        orphan_vid, orphan_snum = orphan_key
+        for orphan_row in item_rows_by_service[orphan_key]:
+            errors.append(
+                f"MaintenanceItems row {orphan_row}: serviceNumber {orphan_snum} for vehicleId "
+                f"'{orphan_vid}' has no matching row in ServiceSchedule — this item would be "
+                f"dropped, so add the missing service row or correct the serviceNumber"
+            )
 
     # 3. Read source metadata, one row per vehicleId
     out = []
-    for i, row in enumerate(read_sheet_rows(source_ws), start=2):
+    for i, row in read_sheet_rows(source_ws):
         label = f"ServiceRulesSource row {i}"
         vid = row.get("vehicleId*")
         if vid == "ktm_390_duke_399" and i == 2:
@@ -324,7 +445,7 @@ def convert_service_interval_rules(schedule_ws, items_ws, source_ws, cost_tiers,
 
 def convert_warranty_rules(rules_ws, conditions_ws, errors):
     conditions_by_brand = defaultdict(list)
-    for i, row in enumerate(read_sheet_rows(conditions_ws), start=2):
+    for i, row in read_sheet_rows(conditions_ws):
         label = f"WarrantyConditions row {i}"
         brand = row.get("brand*")
         if brand == "KTM" and i in (2, 3):
@@ -345,7 +466,7 @@ def convert_warranty_rules(rules_ws, conditions_ws, errors):
         })
 
     out = []
-    for i, row in enumerate(read_sheet_rows(rules_ws), start=2):
+    for i, row in read_sheet_rows(rules_ws):
         label = f"WarrantyRules row {i}"
         brand = row.get("brand*")
         if brand == "KTM" and i == 2:
@@ -379,11 +500,11 @@ def convert_warranty_rules(rules_ws, conditions_ws, errors):
         source_pages = row.get("sourcePages")
 
         out.append({
-            "id": brand.lower().replace(" ", "_"),
+            "id": brand_doc_id(brand),
             "brand": brand,
-            "warrantyPeriodMonths": int(months) if not is_blank(months) else None,
-            "warrantyPeriodKm": int(km) if not is_blank(km) else None,
-            "paidServiceWindowDays": int(paid_window) if not is_blank(paid_window) else None,
+            "warrantyPeriodMonths": parse_optional_int(months, "warrantyPeriodMonths", label, errors),
+            "warrantyPeriodKm": parse_optional_int(km, "warrantyPeriodKm", label, errors),
+            "paidServiceWindowDays": parse_optional_int(paid_window, "paidServiceWindowDays", label, errors),
             "disclaimerNote": str(disclaimer).strip(),
             "conditions": conditions_by_brand.get(brand, []),
             "source": {
@@ -432,13 +553,22 @@ def main():
     print("Converting WarrantyRules (WarrantyRules + WarrantyConditions)...")
     warranty_rules = convert_warranty_rules(wb["WarrantyRules"], wb["WarrantyConditions"], errors)
     print(f"  {len(warranty_rules)} valid warranty-rule documents")
-    known_brands = {v["brand"] for v in vehicles}
+    # Compared on the document id, not the display `brand` field: the document is
+    # stored under the slug, so that is the only value a lookup can miss on.
+    known_brand_ids = {brand_doc_id(v["brand"]) for v in vehicles}
     for doc in warranty_rules:
-        if known_brands and doc["brand"] not in known_brands:
+        if known_brand_ids and doc["id"] not in known_brand_ids:
             errors.append(
-                f"warrantyRules for brand '{doc['brand']}' has no matching vehicle in the Vehicles sheet — "
-                f"double check the spelling matches exactly"
+                f"warrantyRules document id '{doc['id']}' (brand '{doc['brand']}') has no matching "
+                f"vehicle in the Vehicles sheet — double check the spelling matches exactly"
             )
+
+    if len(vehicles) + len(service_rules) + len(warranty_rules) == 0:
+        errors.append(
+            "the run produced zero output rows — no vehicles, no service-interval rules and no "
+            "warranty rules. An empty conversion is a failure, not a success: writing three empty "
+            "JSON files would let an empty workbook be seeded without anyone noticing"
+        )
 
     if errors:
         print(f"\n{len(errors)} problem(s) found — fix these in the spreadsheet and re-run:\n")
