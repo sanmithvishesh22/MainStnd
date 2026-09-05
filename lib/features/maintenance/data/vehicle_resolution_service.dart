@@ -1,5 +1,5 @@
 // T-104 Section 11 -- the caller that records the capture.
-//
+// ignore_for_file: prefer_initializing_formals
 // The resolver is pure and knows nothing about the database; the repositories
 // are dumb and decide nothing. This is the one place that joins them, which is
 // also the only place a capture is ever created, and it is where the clock
