@@ -25,7 +25,12 @@ import '../providers/maintenance_providers.dart';
 /// Delete this file (and its wiring in main.dart) once that's
 /// confirmed working, or once real UI work starts on Module 3.
 class MaintenanceDebugScreen extends ConsumerStatefulWidget {
-  const MaintenanceDebugScreen({super.key});
+  const MaintenanceDebugScreen({super.key, required this.uid});
+
+  /// The signed-in rider's uid, passed down from `main.dart` rather than
+  /// read from the auth feature — see T-111 and the doc comment on
+  /// [bikeSummaryStreamProvider].
+  final String uid;
 
   @override
   ConsumerState<MaintenanceDebugScreen> createState() =>
@@ -76,7 +81,7 @@ class _MaintenanceDebugScreenState
             ),
             const SizedBox(height: 24),
             if (_submittedBikeId != null)
-              _ReminderResult(bikeId: _submittedBikeId!),
+              _ReminderResult(uid: widget.uid, bikeId: _submittedBikeId!),
             const Divider(height: 40),
             const _ResolverSection(),
           ],
@@ -93,13 +98,16 @@ class _MaintenanceDebugScreenState
 }
 
 class _ReminderResult extends ConsumerWidget {
-  const _ReminderResult({required this.bikeId});
+  const _ReminderResult({required this.uid, required this.bikeId});
 
+  final String uid;
   final String bikeId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final reminderAsync = ref.watch(nextServiceReminderProvider(bikeId));
+    final reminderAsync = ref.watch(
+      nextServiceReminderProvider((uid: uid, bikeId: bikeId)),
+    );
 
     return reminderAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),

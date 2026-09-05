@@ -93,6 +93,11 @@ class _AuthGate extends ConsumerWidget {
 /// comment) so nextServiceReminderProvider can be checked against
 /// real Firestore data. Delete the button once real navigation/home
 /// UI exists.
+///
+/// This is also where the signed-in uid crosses from auth into
+/// maintenance (T-111). The composition root is the one place allowed to
+/// know both features, so maintenance takes the uid as an argument
+/// instead of importing `auth_providers.dart` for it.
 class _SignedInHome extends StatelessWidget {
   const _SignedInHome({required this.uid});
 
@@ -111,7 +116,9 @@ class _SignedInHome extends StatelessWidget {
         const SizedBox(height: 24),
         ElevatedButton(
           onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const MaintenanceDebugScreen()),
+            MaterialPageRoute(
+              builder: (_) => MaintenanceDebugScreen(uid: uid),
+            ),
           ),
           child: const Text('[TEMP] Open Maintenance Debug'),
         ),

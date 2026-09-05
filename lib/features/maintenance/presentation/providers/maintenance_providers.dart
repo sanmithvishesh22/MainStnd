@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/database_provider.dart';
-import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/bike_summary.dart';
 import '../../data/service_interval_rules_repository.dart';
 import '../../data/service_records_repository.dart';
@@ -53,25 +52,23 @@ final vehicleResolverProvider = Provider<VehicleResolver>((ref) {
 // Bike (placeholder — see BikeSummary's doc comment)
 // ---------------------------------------------------------------
 
-/// Streams `users/{uid}/bikes/{bikeId}`, keyed by bikeId.
+/// Streams `users/{uid}/bikes/{bikeId}`, keyed by both.
 ///
-/// Depends on [currentUserProvider] for the uid rather than taking it
-/// as a parameter — if there's no signed-in user, this yields an
-/// empty stream (no events) rather than throwing, since "not signed
-/// in" isn't a per-bike error, it's a whole-app state UI should
-/// handle elsewhere (see userProfileBootstrapProvider's doc comment
-/// in auth_providers.dart for the established pattern of watching
-/// authStateChangesProvider at the app root).
-final bikeSummaryStreamProvider = StreamProvider.family<BikeSummary, String>((
-  ref,
-  bikeId,
-) {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return const Stream.empty();
-
-  final repo = ref.watch(bikeSummaryRepositoryProvider);
-  return repo.watch(userId: user.uid, bikeId: bikeId);
-});
+/// T-111: the uid arrives as part of the family key instead of being read
+/// out of the auth feature. A signed-in uid is the caller's fact, and the
+/// caller is `main.dart` — the composition root, and the only file allowed
+/// to touch two features — so maintenance no longer imports
+/// `auth_providers.dart` and the pre-commit allowlist entry that permitted
+/// it is gone with it. There is no null case left to handle: a caller with
+/// no uid has nothing to ask for.
+final bikeSummaryStreamProvider =
+    StreamProvider.family<BikeSummary, ({String uid, String bikeId})>((
+      ref,
+      key,
+    ) {
+      final repo = ref.watch(bikeSummaryRepositoryProvider);
+      return repo.watch(userId: key.uid, bikeId: key.bikeId);
+    });
 
 // ---------------------------------------------------------------
 // Service data
@@ -84,12 +81,12 @@ final serviceIntervalRuleProvider =
     });
 
 final serviceRecordsStreamProvider =
-    StreamProvider.family<List<ServiceRecord>, String>((ref, bikeId) {
-      final user = ref.watch(currentUserProvider);
-      if (user == null) return const Stream.empty();
-
+    StreamProvider.family<List<ServiceRecord>, ({String uid, String bikeId})>((
+      ref,
+      key,
+    ) {
       final repo = ref.watch(serviceRecordsRepositoryProvider);
-      return repo.watch(userId: user.uid, bikeId: bikeId);
+      return repo.watch(userId: key.uid, bikeId: key.bikeId);
     });
 
 // ---------------------------------------------------------------
@@ -102,17 +99,21 @@ final serviceRecordsStreamProvider =
 /// Combines three async sources (bike, service rules, service
 /// records) — written as nested `.when()` rather than a
 /// multi-provider combinator package, matching the plain-Riverpod
-/// style already established in auth_providers.dart (no codegen /
-/// extra packages observed there).
+/// style already established elsewhere in the app (no codegen /
+/// extra packages in use).
+///
+/// Shares its family key shape with the two providers it composes, so the
+/// key passes straight through rather than being unpacked and rebuilt.
 final nextServiceReminderProvider =
-    FutureProvider.family<ServiceReminder?, String>((ref, bikeId) async {
-      final bike = await ref.watch(bikeSummaryStreamProvider(bikeId).future);
+    FutureProvider.family<ServiceReminder?, ({String uid, String bikeId})>((
+      ref,
+      key,
+    ) async {
+      final bike = await ref.watch(bikeSummaryStreamProvider(key).future);
       final rule = await ref.watch(
         serviceIntervalRuleProvider(bike.vehicleId).future,
       );
-      final records = await ref.watch(
-        serviceRecordsStreamProvider(bikeId).future,
-      );
+      final records = await ref.watch(serviceRecordsStreamProvider(key).future);
 
       final calculator = ref.watch(reminderCalculatorProvider);
       final entry = calculator.nextDueEntry(rule: rule, records: records);

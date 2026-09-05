@@ -19,16 +19,7 @@ import sys
 
 PKG = "mainstnd"
 
-# One entry, deliberately. Rules.md Section 8: maintenance_providers reaches
-# for the signed-in uid; Phase 1 moves maintenance onto the local database and
-# the import should stop existing rather than move to core/.
-# ADDED 2026-08-28 (Phase 0 port). DELETING THIS IS A PHASE 1 EXIT CONDITION.
-ALLOWLIST = {
-    (
-        "lib/features/maintenance/presentation/providers/maintenance_providers.dart",
-        "lib/features/auth/presentation/providers/auth_providers.dart",
-    ),
-}
+ALLOWLIST = set()
 
 # Exempt from the content scans.
 #   The two Firebase config files are committed on purpose: mobile API keys are
