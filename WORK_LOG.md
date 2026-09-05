@@ -43,6 +43,87 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-05 — Sanmith (with Claude) — Phase 1 (T-111 CLOSED — the maintenance→auth import and its hook allowlist entry, both removed)
+
+**Branch:** main
+
+**Did:**
+- **Closed T-111 in `586fa79`** ("Remove the maintenance-to-auth import (T-111)"), 4 files changed,
+  53 insertions, 46 deletions. Both halves in the one commit, which is the whole point of the
+  ticket: an allowlist entry that outlives the import it excused is a hole in the check.
+- **The import stopped existing rather than moving.** `bikeSummaryStreamProvider`,
+  `serviceRecordsStreamProvider` and `nextServiceReminderProvider` are now keyed on
+  `({String uid, String bikeId})` instead of reading the uid out of `auth_providers.dart`. Three
+  provider families, not the two a reading of the ticket suggests — `nextServiceReminderProvider`
+  composes the other two, so it takes the same key shape and passes it straight through. The
+  signed-in uid now crosses from auth into maintenance in `main.dart`, the composition root, which
+  `.githooks/pre-commit` exempts by design; `MaintenanceDebugScreen` takes it as a constructor
+  argument. **Nothing was relocated into `core/` and no shared session provider was built** — the
+  ticket ruled both out in advance, because such a provider would itself be deleted once the sync
+  layer owns the identifier.
+- **Both null-uid guards deleted with the import.** A caller without a uid has nothing to ask for,
+  so no reachable case was left to handle.
+- **`ALLOWLIST` is now `set()`** at `.githooks/pre-commit:22`, the dated `ADDED 2026-08-28` comment
+  deleted alongside the entry per the ticket's second criterion as corrected in `Tickets.md`.
+  Nothing else in the hook changed — no rule added, no marker list touched. Verified with
+  `ast.parse` that the hook still compiles and that the value is an empty **`set`**, not an
+  accidental empty dict.
+- **Criterion 1 verified against the working tree, not the index.** A grep across all of
+  `lib/features/maintenance/` for an import line naming auth returns zero matches. That is stronger
+  than the hook's own result, because the hook reads staged blobs — an unstaged violation would
+  escape it entirely.
+- **Criterion 3 verified in both directions, with a disposable probe.** With the four files staged
+  the hook was silent at exit 0. A throwaway `lib/features/maintenance/_t111_hook_probe.dart`
+  importing `auth_providers.dart` twice — once relatively, once as `package:mainstnd/…` — was then
+  staged, and the hook printed `pre-commit REFUSED this commit (Rules.md Section 8):` with one
+  `(maintenance -> auth)` line per import, exit 1. **So both of the import forms criterion 1 names
+  are actually caught**, not only the relative one. The probe was unstaged path-scoped — never a
+  bare `git reset`, which would have dropped the four staged files — then deleted; the index
+  returned to exactly the four files and the hook to exit 0. `core.hooksPath` is `.githooks`, so the
+  commit itself was gated by a third run of the same check.
+- **`flutter test` — 144 passing**, no test added or changed. No test referenced any of the three
+  providers, and this change removes a branch rather than adding one, so the compiler and the hook
+  are the behavioural check here.
+- **DOC closeout, archive-first as always.** `Tickets.md` → **v1.14** (T-111 evidence paragraphs
+  appended, tally unchanged at 45 live), `Phases.md` → **v2.16** (Phase 1 bullet ticked, change-log
+  row added), `INDEX.md` (version cells, archive provenance, count 50 → 53). The three archive
+  copies — `Tickets-v1.13.md`, `Phases-v2.15.md`, `INDEX-pre-2026-09-05-t111-closure.md` — were
+  confirmed free rather than assumed free, then proved byte-identical to their pre-edit files
+  (`cmp` clean, sha256 and byte count agreeing on both sides) **before a single live line changed**.
+
+**Left in this state:**
+- `main` at `586fa79`, tree clean, **4 ahead of `origin/main`** — `94addd6`, `572b45e`, `25d859e`
+  and `586fa79` are all local. Nothing pushed.
+- **Phase 1's exit test does not pass yet, and T-111 is not the reason.** Unscoped `dart analyze`
+  reports **four `info` diagnostics, all `prefer_initializing_formals`**, at
+  `lib/features/maintenance/data/vehicle_resolution_service.dart:45-48`. That is T-104's file and it
+  is **not in this commit**, so they are pre-existing rather than caused by this work — but the exit
+  test demands *no issues*, so they block it all the same. **The lint cannot be satisfied the way it
+  suggests:** the constructor's parameters are named, and a named parameter may not begin with an
+  underscore, so `required this._vehicles` will not compile. Ruled today — suppress the rule in that
+  one file with `// ignore_for_file:`, in its own commit, rather than disabling it project-wide or
+  rewording the exit test. **Not done.**
+- **Phase 1's remaining work:** T-112 (provenance pass-through — ruled today to go on the
+  service-interval and warranty rule models **only**, not on `VehicleCandidate`, since putting it on
+  the candidate would reopen the T-104 contract locked yesterday), then the Phase 1 half of T-110
+  (sign-out plus the narrow refusal), then T-107. T-108 and T-109 are the first to cut if the window
+  tightens. The window closes **7 September 2026**.
+- `INDEX.md` now records one thing the T-106 pass got wrong: that pass's blanket "every edit was
+  insert-only" holds for `Tickets.md` and `Phases.md` but was never true of `INDEX.md`, whose version
+  cells and archive count are overwritten every time. Narrowed in the new paragraph; the old one is
+  left as written rather than rewritten.
+- This pass's `Phases.md` edit is also **not** purely insert-only, and says so: ticking a checkbox
+  changes a line. Two lines changed, both named in `INDEX.md`, no wording removed.
+
+**Firebase console changes made:** none. The console was not opened.
+
+**Next person should:**
+- Decide whether to push — four commits are local.
+- Take the `prefer_initializing_formals` suppression as its own commit if Phase 1's exit test is to
+  pass as written: one `// ignore_for_file:` line in `vehicle_resolution_service.dart`.
+- Then T-112, on the rule models only.
+
+---
 ## 2026-09-05 — Sanmith (with Claude) — Phase 1 (T-106 CLOSED — reference-zone security rules, deployed-rule verification)
 
 **Branch:** main
