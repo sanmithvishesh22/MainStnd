@@ -2144,6 +2144,643 @@ class WarrantyRulesCompanion extends UpdateCompanion<WarrantyRuleRow> {
   }
 }
 
+class $UnresolvedBikeCapturesTable extends UnresolvedBikeCaptures
+    with TableInfo<$UnresolvedBikeCapturesTable, UnresolvedBikeCaptureRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $UnresolvedBikeCapturesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _brandMeta = const VerificationMeta('brand');
+  @override
+  late final GeneratedColumn<String> brand = GeneratedColumn<String>(
+    'brand',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modelMeta = const VerificationMeta('model');
+  @override
+  late final GeneratedColumn<String> model = GeneratedColumn<String>(
+    'model',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _variantMeta = const VerificationMeta(
+    'variant',
+  );
+  @override
+  late final GeneratedColumn<String> variant = GeneratedColumn<String>(
+    'variant',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _requestedVariantMeta = const VerificationMeta(
+    'requestedVariant',
+  );
+  @override
+  late final GeneratedColumn<String> requestedVariant = GeneratedColumn<String>(
+    'requested_variant',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _selectedYearMeta = const VerificationMeta(
+    'selectedYear',
+  );
+  @override
+  late final GeneratedColumn<int> selectedYear = GeneratedColumn<int>(
+    'selected_year',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _displacementMeta = const VerificationMeta(
+    'displacement',
+  );
+  @override
+  late final GeneratedColumn<double> displacement = GeneratedColumn<double>(
+    'displacement',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _vehicleIdMeta = const VerificationMeta(
+    'vehicleId',
+  );
+  @override
+  late final GeneratedColumn<String> vehicleId = GeneratedColumn<String>(
+    'vehicle_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _resolvedAtMeta = const VerificationMeta(
+    'resolvedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> resolvedAt = GeneratedColumn<DateTime>(
+    'resolved_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    brand,
+    model,
+    variant,
+    requestedVariant,
+    selectedYear,
+    displacement,
+    status,
+    vehicleId,
+    resolvedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'unresolved_bike_captures';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<UnresolvedBikeCaptureRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('brand')) {
+      context.handle(
+        _brandMeta,
+        brand.isAcceptableOrUnknown(data['brand']!, _brandMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_brandMeta);
+    }
+    if (data.containsKey('model')) {
+      context.handle(
+        _modelMeta,
+        model.isAcceptableOrUnknown(data['model']!, _modelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_modelMeta);
+    }
+    if (data.containsKey('variant')) {
+      context.handle(
+        _variantMeta,
+        variant.isAcceptableOrUnknown(data['variant']!, _variantMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_variantMeta);
+    }
+    if (data.containsKey('requested_variant')) {
+      context.handle(
+        _requestedVariantMeta,
+        requestedVariant.isAcceptableOrUnknown(
+          data['requested_variant']!,
+          _requestedVariantMeta,
+        ),
+      );
+    }
+    if (data.containsKey('selected_year')) {
+      context.handle(
+        _selectedYearMeta,
+        selectedYear.isAcceptableOrUnknown(
+          data['selected_year']!,
+          _selectedYearMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_selectedYearMeta);
+    }
+    if (data.containsKey('displacement')) {
+      context.handle(
+        _displacementMeta,
+        displacement.isAcceptableOrUnknown(
+          data['displacement']!,
+          _displacementMeta,
+        ),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('vehicle_id')) {
+      context.handle(
+        _vehicleIdMeta,
+        vehicleId.isAcceptableOrUnknown(data['vehicle_id']!, _vehicleIdMeta),
+      );
+    }
+    if (data.containsKey('resolved_at')) {
+      context.handle(
+        _resolvedAtMeta,
+        resolvedAt.isAcceptableOrUnknown(data['resolved_at']!, _resolvedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  UnresolvedBikeCaptureRow map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return UnresolvedBikeCaptureRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      brand: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}brand'],
+      )!,
+      model: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model'],
+      )!,
+      variant: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}variant'],
+      )!,
+      requestedVariant: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}requested_variant'],
+      ),
+      selectedYear: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}selected_year'],
+      )!,
+      displacement: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}displacement'],
+      ),
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      vehicleId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}vehicle_id'],
+      ),
+      resolvedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}resolved_at'],
+      ),
+    );
+  }
+
+  @override
+  $UnresolvedBikeCapturesTable createAlias(String alias) {
+    return $UnresolvedBikeCapturesTable(attachedDatabase, alias);
+  }
+}
+
+class UnresolvedBikeCaptureRow extends DataClass
+    implements Insertable<UnresolvedBikeCaptureRow> {
+  final int id;
+
+  /// Exactly what the rider supplied, preserved even when the catalog has no
+  /// such brand or model. Never replaced with null.
+  final String brand;
+  final String model;
+
+  /// The effective, canonical variant -- `Standard` when Section 2's fallback
+  /// fired.
+  final String variant;
+
+  /// The rider's original non-Standard variant, set only when the fallback
+  /// fired, null otherwise.
+  final String? requestedVariant;
+  final int selectedYear;
+
+  /// The canonical catalog displacement, or null for "I don't know".
+  final double? displacement;
+  final String status;
+
+  /// Null while unresolved, and the real resolved id afterwards. Never a
+  /// fabricated value -- the CHECK below is what makes that a database rule
+  /// rather than a convention.
+  final String? vehicleId;
+  final DateTime? resolvedAt;
+  const UnresolvedBikeCaptureRow({
+    required this.id,
+    required this.brand,
+    required this.model,
+    required this.variant,
+    this.requestedVariant,
+    required this.selectedYear,
+    this.displacement,
+    required this.status,
+    this.vehicleId,
+    this.resolvedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['brand'] = Variable<String>(brand);
+    map['model'] = Variable<String>(model);
+    map['variant'] = Variable<String>(variant);
+    if (!nullToAbsent || requestedVariant != null) {
+      map['requested_variant'] = Variable<String>(requestedVariant);
+    }
+    map['selected_year'] = Variable<int>(selectedYear);
+    if (!nullToAbsent || displacement != null) {
+      map['displacement'] = Variable<double>(displacement);
+    }
+    map['status'] = Variable<String>(status);
+    if (!nullToAbsent || vehicleId != null) {
+      map['vehicle_id'] = Variable<String>(vehicleId);
+    }
+    if (!nullToAbsent || resolvedAt != null) {
+      map['resolved_at'] = Variable<DateTime>(resolvedAt);
+    }
+    return map;
+  }
+
+  UnresolvedBikeCapturesCompanion toCompanion(bool nullToAbsent) {
+    return UnresolvedBikeCapturesCompanion(
+      id: Value(id),
+      brand: Value(brand),
+      model: Value(model),
+      variant: Value(variant),
+      requestedVariant: requestedVariant == null && nullToAbsent
+          ? const Value.absent()
+          : Value(requestedVariant),
+      selectedYear: Value(selectedYear),
+      displacement: displacement == null && nullToAbsent
+          ? const Value.absent()
+          : Value(displacement),
+      status: Value(status),
+      vehicleId: vehicleId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(vehicleId),
+      resolvedAt: resolvedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resolvedAt),
+    );
+  }
+
+  factory UnresolvedBikeCaptureRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return UnresolvedBikeCaptureRow(
+      id: serializer.fromJson<int>(json['id']),
+      brand: serializer.fromJson<String>(json['brand']),
+      model: serializer.fromJson<String>(json['model']),
+      variant: serializer.fromJson<String>(json['variant']),
+      requestedVariant: serializer.fromJson<String?>(json['requestedVariant']),
+      selectedYear: serializer.fromJson<int>(json['selectedYear']),
+      displacement: serializer.fromJson<double?>(json['displacement']),
+      status: serializer.fromJson<String>(json['status']),
+      vehicleId: serializer.fromJson<String?>(json['vehicleId']),
+      resolvedAt: serializer.fromJson<DateTime?>(json['resolvedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'brand': serializer.toJson<String>(brand),
+      'model': serializer.toJson<String>(model),
+      'variant': serializer.toJson<String>(variant),
+      'requestedVariant': serializer.toJson<String?>(requestedVariant),
+      'selectedYear': serializer.toJson<int>(selectedYear),
+      'displacement': serializer.toJson<double?>(displacement),
+      'status': serializer.toJson<String>(status),
+      'vehicleId': serializer.toJson<String?>(vehicleId),
+      'resolvedAt': serializer.toJson<DateTime?>(resolvedAt),
+    };
+  }
+
+  UnresolvedBikeCaptureRow copyWith({
+    int? id,
+    String? brand,
+    String? model,
+    String? variant,
+    Value<String?> requestedVariant = const Value.absent(),
+    int? selectedYear,
+    Value<double?> displacement = const Value.absent(),
+    String? status,
+    Value<String?> vehicleId = const Value.absent(),
+    Value<DateTime?> resolvedAt = const Value.absent(),
+  }) => UnresolvedBikeCaptureRow(
+    id: id ?? this.id,
+    brand: brand ?? this.brand,
+    model: model ?? this.model,
+    variant: variant ?? this.variant,
+    requestedVariant: requestedVariant.present
+        ? requestedVariant.value
+        : this.requestedVariant,
+    selectedYear: selectedYear ?? this.selectedYear,
+    displacement: displacement.present ? displacement.value : this.displacement,
+    status: status ?? this.status,
+    vehicleId: vehicleId.present ? vehicleId.value : this.vehicleId,
+    resolvedAt: resolvedAt.present ? resolvedAt.value : this.resolvedAt,
+  );
+  UnresolvedBikeCaptureRow copyWithCompanion(
+    UnresolvedBikeCapturesCompanion data,
+  ) {
+    return UnresolvedBikeCaptureRow(
+      id: data.id.present ? data.id.value : this.id,
+      brand: data.brand.present ? data.brand.value : this.brand,
+      model: data.model.present ? data.model.value : this.model,
+      variant: data.variant.present ? data.variant.value : this.variant,
+      requestedVariant: data.requestedVariant.present
+          ? data.requestedVariant.value
+          : this.requestedVariant,
+      selectedYear: data.selectedYear.present
+          ? data.selectedYear.value
+          : this.selectedYear,
+      displacement: data.displacement.present
+          ? data.displacement.value
+          : this.displacement,
+      status: data.status.present ? data.status.value : this.status,
+      vehicleId: data.vehicleId.present ? data.vehicleId.value : this.vehicleId,
+      resolvedAt: data.resolvedAt.present
+          ? data.resolvedAt.value
+          : this.resolvedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UnresolvedBikeCaptureRow(')
+          ..write('id: $id, ')
+          ..write('brand: $brand, ')
+          ..write('model: $model, ')
+          ..write('variant: $variant, ')
+          ..write('requestedVariant: $requestedVariant, ')
+          ..write('selectedYear: $selectedYear, ')
+          ..write('displacement: $displacement, ')
+          ..write('status: $status, ')
+          ..write('vehicleId: $vehicleId, ')
+          ..write('resolvedAt: $resolvedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    brand,
+    model,
+    variant,
+    requestedVariant,
+    selectedYear,
+    displacement,
+    status,
+    vehicleId,
+    resolvedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is UnresolvedBikeCaptureRow &&
+          other.id == this.id &&
+          other.brand == this.brand &&
+          other.model == this.model &&
+          other.variant == this.variant &&
+          other.requestedVariant == this.requestedVariant &&
+          other.selectedYear == this.selectedYear &&
+          other.displacement == this.displacement &&
+          other.status == this.status &&
+          other.vehicleId == this.vehicleId &&
+          other.resolvedAt == this.resolvedAt);
+}
+
+class UnresolvedBikeCapturesCompanion
+    extends UpdateCompanion<UnresolvedBikeCaptureRow> {
+  final Value<int> id;
+  final Value<String> brand;
+  final Value<String> model;
+  final Value<String> variant;
+  final Value<String?> requestedVariant;
+  final Value<int> selectedYear;
+  final Value<double?> displacement;
+  final Value<String> status;
+  final Value<String?> vehicleId;
+  final Value<DateTime?> resolvedAt;
+  const UnresolvedBikeCapturesCompanion({
+    this.id = const Value.absent(),
+    this.brand = const Value.absent(),
+    this.model = const Value.absent(),
+    this.variant = const Value.absent(),
+    this.requestedVariant = const Value.absent(),
+    this.selectedYear = const Value.absent(),
+    this.displacement = const Value.absent(),
+    this.status = const Value.absent(),
+    this.vehicleId = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+  });
+  UnresolvedBikeCapturesCompanion.insert({
+    this.id = const Value.absent(),
+    required String brand,
+    required String model,
+    required String variant,
+    this.requestedVariant = const Value.absent(),
+    required int selectedYear,
+    this.displacement = const Value.absent(),
+    required String status,
+    this.vehicleId = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+  }) : brand = Value(brand),
+       model = Value(model),
+       variant = Value(variant),
+       selectedYear = Value(selectedYear),
+       status = Value(status);
+  static Insertable<UnresolvedBikeCaptureRow> custom({
+    Expression<int>? id,
+    Expression<String>? brand,
+    Expression<String>? model,
+    Expression<String>? variant,
+    Expression<String>? requestedVariant,
+    Expression<int>? selectedYear,
+    Expression<double>? displacement,
+    Expression<String>? status,
+    Expression<String>? vehicleId,
+    Expression<DateTime>? resolvedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (brand != null) 'brand': brand,
+      if (model != null) 'model': model,
+      if (variant != null) 'variant': variant,
+      if (requestedVariant != null) 'requested_variant': requestedVariant,
+      if (selectedYear != null) 'selected_year': selectedYear,
+      if (displacement != null) 'displacement': displacement,
+      if (status != null) 'status': status,
+      if (vehicleId != null) 'vehicle_id': vehicleId,
+      if (resolvedAt != null) 'resolved_at': resolvedAt,
+    });
+  }
+
+  UnresolvedBikeCapturesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? brand,
+    Value<String>? model,
+    Value<String>? variant,
+    Value<String?>? requestedVariant,
+    Value<int>? selectedYear,
+    Value<double?>? displacement,
+    Value<String>? status,
+    Value<String?>? vehicleId,
+    Value<DateTime?>? resolvedAt,
+  }) {
+    return UnresolvedBikeCapturesCompanion(
+      id: id ?? this.id,
+      brand: brand ?? this.brand,
+      model: model ?? this.model,
+      variant: variant ?? this.variant,
+      requestedVariant: requestedVariant ?? this.requestedVariant,
+      selectedYear: selectedYear ?? this.selectedYear,
+      displacement: displacement ?? this.displacement,
+      status: status ?? this.status,
+      vehicleId: vehicleId ?? this.vehicleId,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (brand.present) {
+      map['brand'] = Variable<String>(brand.value);
+    }
+    if (model.present) {
+      map['model'] = Variable<String>(model.value);
+    }
+    if (variant.present) {
+      map['variant'] = Variable<String>(variant.value);
+    }
+    if (requestedVariant.present) {
+      map['requested_variant'] = Variable<String>(requestedVariant.value);
+    }
+    if (selectedYear.present) {
+      map['selected_year'] = Variable<int>(selectedYear.value);
+    }
+    if (displacement.present) {
+      map['displacement'] = Variable<double>(displacement.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (vehicleId.present) {
+      map['vehicle_id'] = Variable<String>(vehicleId.value);
+    }
+    if (resolvedAt.present) {
+      map['resolved_at'] = Variable<DateTime>(resolvedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UnresolvedBikeCapturesCompanion(')
+          ..write('id: $id, ')
+          ..write('brand: $brand, ')
+          ..write('model: $model, ')
+          ..write('variant: $variant, ')
+          ..write('requestedVariant: $requestedVariant, ')
+          ..write('selectedYear: $selectedYear, ')
+          ..write('displacement: $displacement, ')
+          ..write('status: $status, ')
+          ..write('vehicleId: $vehicleId, ')
+          ..write('resolvedAt: $resolvedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2151,6 +2788,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ServiceIntervalRulesTable serviceIntervalRules =
       $ServiceIntervalRulesTable(this);
   late final $WarrantyRulesTable warrantyRules = $WarrantyRulesTable(this);
+  late final $UnresolvedBikeCapturesTable unresolvedBikeCaptures =
+      $UnresolvedBikeCapturesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2159,6 +2798,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     vehicles,
     serviceIntervalRules,
     warrantyRules,
+    unresolvedBikeCaptures,
   ];
 }
 
@@ -3170,6 +3810,322 @@ typedef $$WarrantyRulesTableProcessedTableManager =
       WarrantyRuleRow,
       PrefetchHooks Function()
     >;
+typedef $$UnresolvedBikeCapturesTableCreateCompanionBuilder =
+    UnresolvedBikeCapturesCompanion Function({
+      Value<int> id,
+      required String brand,
+      required String model,
+      required String variant,
+      Value<String?> requestedVariant,
+      required int selectedYear,
+      Value<double?> displacement,
+      required String status,
+      Value<String?> vehicleId,
+      Value<DateTime?> resolvedAt,
+    });
+typedef $$UnresolvedBikeCapturesTableUpdateCompanionBuilder =
+    UnresolvedBikeCapturesCompanion Function({
+      Value<int> id,
+      Value<String> brand,
+      Value<String> model,
+      Value<String> variant,
+      Value<String?> requestedVariant,
+      Value<int> selectedYear,
+      Value<double?> displacement,
+      Value<String> status,
+      Value<String?> vehicleId,
+      Value<DateTime?> resolvedAt,
+    });
+
+class $$UnresolvedBikeCapturesTableFilterComposer
+    extends Composer<_$AppDatabase, $UnresolvedBikeCapturesTable> {
+  $$UnresolvedBikeCapturesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get brand => $composableBuilder(
+    column: $table.brand,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get model => $composableBuilder(
+    column: $table.model,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get variant => $composableBuilder(
+    column: $table.variant,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get requestedVariant => $composableBuilder(
+    column: $table.requestedVariant,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get selectedYear => $composableBuilder(
+    column: $table.selectedYear,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get displacement => $composableBuilder(
+    column: $table.displacement,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get vehicleId => $composableBuilder(
+    column: $table.vehicleId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$UnresolvedBikeCapturesTableOrderingComposer
+    extends Composer<_$AppDatabase, $UnresolvedBikeCapturesTable> {
+  $$UnresolvedBikeCapturesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get brand => $composableBuilder(
+    column: $table.brand,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get model => $composableBuilder(
+    column: $table.model,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get variant => $composableBuilder(
+    column: $table.variant,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get requestedVariant => $composableBuilder(
+    column: $table.requestedVariant,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get selectedYear => $composableBuilder(
+    column: $table.selectedYear,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get displacement => $composableBuilder(
+    column: $table.displacement,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get vehicleId => $composableBuilder(
+    column: $table.vehicleId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$UnresolvedBikeCapturesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $UnresolvedBikeCapturesTable> {
+  $$UnresolvedBikeCapturesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get brand =>
+      $composableBuilder(column: $table.brand, builder: (column) => column);
+
+  GeneratedColumn<String> get model =>
+      $composableBuilder(column: $table.model, builder: (column) => column);
+
+  GeneratedColumn<String> get variant =>
+      $composableBuilder(column: $table.variant, builder: (column) => column);
+
+  GeneratedColumn<String> get requestedVariant => $composableBuilder(
+    column: $table.requestedVariant,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get selectedYear => $composableBuilder(
+    column: $table.selectedYear,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get displacement => $composableBuilder(
+    column: $table.displacement,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get vehicleId =>
+      $composableBuilder(column: $table.vehicleId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$UnresolvedBikeCapturesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $UnresolvedBikeCapturesTable,
+          UnresolvedBikeCaptureRow,
+          $$UnresolvedBikeCapturesTableFilterComposer,
+          $$UnresolvedBikeCapturesTableOrderingComposer,
+          $$UnresolvedBikeCapturesTableAnnotationComposer,
+          $$UnresolvedBikeCapturesTableCreateCompanionBuilder,
+          $$UnresolvedBikeCapturesTableUpdateCompanionBuilder,
+          (
+            UnresolvedBikeCaptureRow,
+            BaseReferences<
+              _$AppDatabase,
+              $UnresolvedBikeCapturesTable,
+              UnresolvedBikeCaptureRow
+            >,
+          ),
+          UnresolvedBikeCaptureRow,
+          PrefetchHooks Function()
+        > {
+  $$UnresolvedBikeCapturesTableTableManager(
+    _$AppDatabase db,
+    $UnresolvedBikeCapturesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$UnresolvedBikeCapturesTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$UnresolvedBikeCapturesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$UnresolvedBikeCapturesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> brand = const Value.absent(),
+                Value<String> model = const Value.absent(),
+                Value<String> variant = const Value.absent(),
+                Value<String?> requestedVariant = const Value.absent(),
+                Value<int> selectedYear = const Value.absent(),
+                Value<double?> displacement = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> vehicleId = const Value.absent(),
+                Value<DateTime?> resolvedAt = const Value.absent(),
+              }) => UnresolvedBikeCapturesCompanion(
+                id: id,
+                brand: brand,
+                model: model,
+                variant: variant,
+                requestedVariant: requestedVariant,
+                selectedYear: selectedYear,
+                displacement: displacement,
+                status: status,
+                vehicleId: vehicleId,
+                resolvedAt: resolvedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String brand,
+                required String model,
+                required String variant,
+                Value<String?> requestedVariant = const Value.absent(),
+                required int selectedYear,
+                Value<double?> displacement = const Value.absent(),
+                required String status,
+                Value<String?> vehicleId = const Value.absent(),
+                Value<DateTime?> resolvedAt = const Value.absent(),
+              }) => UnresolvedBikeCapturesCompanion.insert(
+                id: id,
+                brand: brand,
+                model: model,
+                variant: variant,
+                requestedVariant: requestedVariant,
+                selectedYear: selectedYear,
+                displacement: displacement,
+                status: status,
+                vehicleId: vehicleId,
+                resolvedAt: resolvedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$UnresolvedBikeCapturesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $UnresolvedBikeCapturesTable,
+      UnresolvedBikeCaptureRow,
+      $$UnresolvedBikeCapturesTableFilterComposer,
+      $$UnresolvedBikeCapturesTableOrderingComposer,
+      $$UnresolvedBikeCapturesTableAnnotationComposer,
+      $$UnresolvedBikeCapturesTableCreateCompanionBuilder,
+      $$UnresolvedBikeCapturesTableUpdateCompanionBuilder,
+      (
+        UnresolvedBikeCaptureRow,
+        BaseReferences<
+          _$AppDatabase,
+          $UnresolvedBikeCapturesTable,
+          UnresolvedBikeCaptureRow
+        >,
+      ),
+      UnresolvedBikeCaptureRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -3180,4 +4136,9 @@ class $AppDatabaseManager {
       $$ServiceIntervalRulesTableTableManager(_db, _db.serviceIntervalRules);
   $$WarrantyRulesTableTableManager get warrantyRules =>
       $$WarrantyRulesTableTableManager(_db, _db.warrantyRules);
+  $$UnresolvedBikeCapturesTableTableManager get unresolvedBikeCaptures =>
+      $$UnresolvedBikeCapturesTableTableManager(
+        _db,
+        _db.unresolvedBikeCaptures,
+      );
 }

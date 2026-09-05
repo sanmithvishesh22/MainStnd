@@ -1,5 +1,10 @@
 // T-101 — the local reference schema.
 //
+// T-104 later added the one non-reference table here, `unresolved_bike_captures`
+// (schema v2). It lives in core rather than in the Maintenance feature for the
+// same reason the three reference tables do: this is where the database is
+// defined, and core still imports nothing from any feature.
+//
 // The local database is the source of truth for this app; Firestore is
 // transport only (Architecture.md Section 4). This is therefore the primary
 // store, not a mirror of the cloud.
@@ -156,7 +161,75 @@ class WarrantyRules extends Table {
   Set<Column<Object>> get primaryKey => {brandId};
 }
 
-@DriftDatabase(tables: [Vehicles, ServiceIntervalRules, WarrantyRules])
+/// The two capture states. Nothing else is legal: T-104's result type is
+/// closed, and `dataIntegrityFailure` never reaches this table at all.
+const String captureStatusUnresolved = 'unresolved';
+const String captureStatusResolved = 'resolved';
+
+/// The local record of a bike the rider selected legitimately but that the
+/// current catalog cannot resolve (T-104 Section 11).
+///
+/// Local only, and deliberately so: firestore.rules requires a non-empty
+/// `vehicleId` on every bike create and freezes it on update, so there is no
+/// legal cloud representation for a capture. It never leaves the device.
+///
+/// The field set is Section 11 plus Section 12's mutations and nothing else.
+/// No reference-data version, no hydration watermark, no `lastVerified`
+/// provenance -- Section 12 forbids all three, which is also why there is no
+/// `capturedAt`: nothing in the ticket reads one.
+@DataClassName('UnresolvedBikeCaptureRow')
+class UnresolvedBikeCaptures extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// Exactly what the rider supplied, preserved even when the catalog has no
+  /// such brand or model. Never replaced with null.
+  TextColumn get brand => text()();
+  TextColumn get model => text()();
+
+  /// The effective, canonical variant -- `Standard` when Section 2's fallback
+  /// fired.
+  TextColumn get variant => text()();
+
+  /// The rider's original non-Standard variant, set only when the fallback
+  /// fired, null otherwise.
+  TextColumn get requestedVariant => text().nullable()();
+
+  IntColumn get selectedYear => integer()();
+
+  /// The canonical catalog displacement, or null for "I don't know".
+  RealColumn get displacement => real().nullable()();
+
+  TextColumn get status => text()();
+
+  /// Null while unresolved, and the real resolved id afterwards. Never a
+  /// fabricated value -- the CHECK below is what makes that a database rule
+  /// rather than a convention.
+  TextColumn get vehicleId => text().nullable()();
+
+  DateTimeColumn get resolvedAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => <String>[
+    // Spelled out rather than interpolated from the two consts above:
+    // drift_dev can only statically verify a custom constraint given as a
+    // constant string literal. The consts stay the repository-side source of
+    // truth, and UnresolvedCaptureRepository's positive paths run them against
+    // this CHECK on every write -- create() inserts captureStatusUnresolved
+    // with a null vehicleId, markResolved() updates to captureStatusResolved
+    // with a real one -- so a const that drifted from this literal would fail
+    // those writes rather than pass unnoticed.
+    "CHECK ((status = 'unresolved' AND vehicle_id IS NULL) OR (status = 'resolved' AND vehicle_id IS NOT NULL))",
+  ];
+}
+
+@DriftDatabase(
+  tables: [
+    Vehicles,
+    ServiceIntervalRules,
+    WarrantyRules,
+    UnresolvedBikeCaptures,
+  ],
+)
 class AppDatabase extends _$AppDatabase {
   /// Takes its executor so tests can hand it a temporary file and the app can
   /// hand it the real one.
@@ -165,8 +238,10 @@ class AppDatabase extends _$AppDatabase {
   /// The app's database: a file in the platform's documents directory.
   AppDatabase.forApp() : super(driftDatabase(name: 'mainstnd'));
 
+  /// v2 adds `unresolved_bike_captures` (T-104). The three reference tables
+  /// are untouched by that step.
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -174,11 +249,14 @@ class AppDatabase extends _$AppDatabase {
       await m.createAll();
     },
     onUpgrade: (Migrator m, int from, int to) async {
-      // Unreachable at schema v1 and deliberately loud. When v2 arrives,
-      // add a step here rather than editing the table definitions alone:
-      // an installed app upgrades through this path and never through
-      // onCreate, so a silent no-op would ship a stale schema.
-      throw StateError('No migration defined from schema v$from to v$to');
+      // Guarded steps, one per version, and no trailing throw. An installed
+      // app upgrades through this path and never through onCreate, so every
+      // future version adds its own `if (from < n)` step here rather than
+      // editing the table definitions alone -- a silent no-op would ship a
+      // stale schema to exactly the devices that already have data.
+      if (from < 2) {
+        await m.createTable(unresolvedBikeCaptures);
+      }
     },
   );
 }

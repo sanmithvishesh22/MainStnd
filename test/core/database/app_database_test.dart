@@ -7,6 +7,10 @@
 // The seeded values are copied verbatim from firestore-seed/seed-data/, so
 // the round-trip test also checks the schema accepts the real dataset rather
 // than only values invented to fit it.
+//
+// The last two tests belong to T-104: they are the v1-to-v2 migration, the
+// only tests here that need a file both written and reopened at two different
+// schema versions.
 
 import 'dart:io';
 
@@ -32,7 +36,7 @@ void main() {
 
   AppDatabase openDatabase() => AppDatabase(NativeDatabase(dbFile));
 
-  test('the v1 migration creates all three reference tables', () async {
+  test('a fresh database creates all four tables', () async {
     final AppDatabase db = openDatabase();
     addTearDown(db.close);
 
@@ -40,7 +44,7 @@ void main() {
     // than on construction. This is what triggers it.
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 1);
+    expect(db.schemaVersion, 2);
 
     final List<QueryRow> rows = await db
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -55,6 +59,7 @@ void main() {
         'vehicles',
         'service_interval_rules',
         'warranty_rules',
+        'unresolved_bike_captures',
       ]),
     );
   });
@@ -239,5 +244,116 @@ void main() {
     expect(warranty.warrantyPeriodMonths, 24);
     expect(warranty.warrantyPeriodKm, isNull);
     expect(warranty.paidServiceWindowDays, 90);
+  });
+
+  test('the v2 migration adds the capture table and keeps the data', () async {
+    // T-104 Section 14. A v1 file, built the one way that cannot drift out of
+    // step with the generated schema: open the current one and take away the
+    // only thing v2 added. v1 is exactly v2 without this table.
+    final AppDatabase v1 = openDatabase();
+    await v1
+        .into(v1.vehicles)
+        .insert(
+          VehiclesCompanion.insert(
+            vehicleId: 'ktm_390_duke_399',
+            brand: 'KTM',
+            model: '390 Duke',
+            variant: const Value('Standard'),
+            category: 'motorcycle',
+            engineDisplacement: 398.63,
+            fuelType: 'petrol',
+            emissionStandard: 'BS6_PHASE_2',
+            buildType: 'CKD',
+            generation: '399cc Generation',
+            productionFrom: 2024,
+            market: 'India',
+            status: 'current',
+            verificationStatus: 'needs_review',
+            source: const <String, dynamic>{'sourceType': 'owner_manual'},
+            lastVerified: '2026-08-16',
+          ),
+        );
+    await v1.customStatement('DROP TABLE unresolved_bike_captures');
+    await v1.customStatement('PRAGMA user_version = 1');
+    await v1.close();
+
+    // Reopening runs onUpgrade: the file says 1, the code says 2.
+    final AppDatabase upgraded = openDatabase();
+    addTearDown(upgraded.close);
+
+    final vehicle = await (upgraded.select(
+      upgraded.vehicles,
+    )..where((t) => t.vehicleId.equals('ktm_390_duke_399'))).getSingle();
+    expect(vehicle.brand, 'KTM');
+    expect(vehicle.model, '390 Duke');
+    expect(vehicle.variant, 'Standard');
+    expect(vehicle.engineDisplacement, 398.63);
+    expect(vehicle.productionFrom, 2024);
+    expect(vehicle.source['sourceType'], 'owner_manual');
+
+    // The table the migration was for, present and empty.
+    final captures = await upgraded
+        .select(upgraded.unresolvedBikeCaptures)
+        .get();
+    expect(captures, isEmpty);
+
+    final QueryRow version = await upgraded
+        .customSelect('PRAGMA user_version')
+        .getSingle();
+    expect(version.read<int>('user_version'), 2);
+  });
+
+  test('the migrated capture table enforces the CHECK constraint', () async {
+    // The two raw-SQL CHECK tests in unresolved_capture_repository_test.dart
+    // run against a table built by onCreate/createAll. This one proves the same
+    // invariant on the table Migrator.createTable builds during the upgrade,
+    // which is the only path an already-installed app takes. Same v1 file
+    // technique as the test above, without the reference data: what is under
+    // test here is the constraint, not the survival of the three other tables.
+    final AppDatabase v1 = openDatabase();
+    await v1.customSelect('SELECT 1').get();
+    await v1.customStatement('DROP TABLE unresolved_bike_captures');
+    await v1.customStatement('PRAGMA user_version = 1');
+    await v1.close();
+
+    final AppDatabase upgraded = openDatabase();
+    addTearDown(upgraded.close);
+
+    // An unresolved capture must not carry a vehicleId.
+    await expectLater(
+      upgraded.customStatement(
+        'INSERT INTO unresolved_bike_captures '
+        '(brand, model, variant, selected_year, status, vehicle_id) '
+        "VALUES ('KTM', 'Adventure 390', 'Standard', 2024, "
+        "'$captureStatusUnresolved', 'ktm_adventure_390')",
+      ),
+      throwsA(
+        isA<Exception>().having(
+          (Exception e) => e.toString(),
+          'message',
+          contains('CHECK constraint failed'),
+        ),
+      ),
+    );
+
+    // A resolved capture must carry one.
+    await expectLater(
+      upgraded.customStatement(
+        'INSERT INTO unresolved_bike_captures '
+        '(brand, model, variant, selected_year, status) '
+        "VALUES ('KTM', 'Adventure 390', 'Standard', 2024, "
+        "'$captureStatusResolved')",
+      ),
+      throwsA(
+        isA<Exception>().having(
+          (Exception e) => e.toString(),
+          'message',
+          contains('CHECK constraint failed'),
+        ),
+      ),
+    );
+
+    final rows = await upgraded.select(upgraded.unresolvedBikeCaptures).get();
+    expect(rows, isEmpty);
   });
 }

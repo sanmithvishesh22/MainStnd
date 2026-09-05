@@ -43,6 +43,532 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-05 — Sanmith (with Claude) — Phase 1 (T-104 device-accepted — Vehicle Resolver + locked model token-order rule, uncommitted)
+
+**Branch:** main
+
+**Did:**
+- **T-104 implemented, verified and device-accepted.** Status: **completed / acceptance-tested,
+  ready for formal ticket closure.** The implementation is **not committed** — see *Left in this
+  state*.
+- **A deterministic local Vehicle Resolver over the Drift `vehicles` catalog.** Core identity is
+  **Brand + Model + Variant + Year**. Model matching is case-insensitive and whitespace-trimmed,
+  and model tokens are now accepted **in any order**. Proven on device: the input
+  `KTM / duke 390 / blank variant / 2026 / blank displacement` resolved to `ktm_390_duke_399`.
+- **The repository path had to change as well as the resolver, and that is the load-bearing part.**
+  Model token-order matching now happens **after** the SQL narrowing, which is brand-only:
+  `VehiclesRepository.candidatesFor` reads the brand's slice and matches the model in Dart. A
+  resolver-only change would have turned every resolver test green while leaving the device path
+  broken, because `duke 390` returned zero rows from SQLite and the resolver never saw `390 Duke`.
+  Widening the query to the brand does not widen the answer — the Dart-side token match still
+  rejects every other model, and a repository test pins that.
+- **Everything else follows the locked D1–D70 decisions unchanged**: variant rules, production-year
+  boundaries, displacement grouping and its tolerance, the unresolved capture lifecycle, and the
+  closed result statuses. Brand and variant remain **whole-string** comparisons; only the model is
+  compared by tokens.
+- `dataIntegrityFailure` is **structured and side-effect free** — it carries the reason and writes
+  nothing.
+- **Unresolved captures preserve the rider's original selection verbatim and persist locally.**
+- **No network is required for resolution itself.** Resolution reads the local SQLite catalog only.
+  The device acceptance run reached that catalog through the **normal authenticated Firestore
+  reference-data hydration path** — `firestore.rules` gates all three reference collections on
+  `isAuthenticated()`, and `referenceDataRefreshProvider` runs once per launch inside the signed-in
+  branch of `_AuthGate`. So a **clean install's first launch must be online and signed in** for
+  hydration to populate the catalog; every resolution after that is local and offline-capable, which
+  is what the offline `KTM 390 Duke` test demonstrates.
+
+- **The model token-order rule, as locked and as implemented.**
+  - `Duke 390` matches catalog `390 Duke`; `390 duke` also matches `Duke 390`.
+  - `390 Adventure` matches catalog `Adventure 390`.
+  - `Adventure390` does **not** match `Adventure 390` — token boundaries still carry meaning.
+  - A **missing**, **extra** or **substituted** token does not match: `390 Duke` matches none of
+    `Duke`, `390 Duke R`, `Duke 390 GT` or `390 Adventure`.
+  - **Repeated tokens count as an extra token — multiset semantics**, so `390 390 Duke` does not
+    match `390 Duke`. The locked rule's "same set of tokens" and its "no token may be removed" read
+    differently on repeats; the stricter reading was taken deliberately, because a false match
+    fabricates a `vehicleId` and an unresolved result does not.
+  - No fuzzy distance matching, no substring matching, no alias table. The comparison is one pure
+    helper in the maintenance domain — deterministic, side-effect free, no new dependency, and no
+    Flutter import pulled into the domain layer.
+
+- **Verification, all of it passing.**
+  - Vehicle resolver targeted tests — **59/59 passed**.
+  - Vehicles repository targeted tests — **6/6 passed**.
+  - Full Flutter test suite — **144/144 passed**.
+  - `dart analyze` — **0 errors, 0 warnings**, and the **4 pre-existing informational
+    `prefer_initializing_formals` findings** in `vehicle_resolution_service.dart`, unchanged by this
+    work.
+  - `git diff --check` — clean.
+  - The hydrator's offline log line
+    `Reference refresh skipped, keeping local cache: Exception: network unavailable` was observed
+    during the offline test and is the **expected degrade path, not a test failure** — the same line
+    the T-102 and T-103 entries describe.
+
+- **Device acceptance evidence, as actually observed.**
+  - An unresolved **KTM Adventure 390** capture was written locally.
+  - **Retry did not create a duplicate capture.**
+  - **Two unresolved captures survived force-stop and reopen.**
+  - **KTM 390 Duke resolved from the local catalog while offline.**
+  - An invalid year — `000` — returned `dataIntegrityFailure` with **no capture written**.
+  - An invalid displacement — `-5` — returned `dataIntegrityFailure` with **no capture written**.
+  - **No fabricated `vehicleId` was produced for any unresolved input.**
+  - The final token-order device test used **Brand `KTM`, Model `duke 390`, Variant blank, Year
+    `2026`, Displacement blank** and produced **status `resolved`**, **`vehicleId`
+    `ktm_390_duke_399`**, **capture written: no**, **displacement option `398.63 cc`**.
+
+- **Scope held.** No Firebase or network dependency was introduced into the resolver or anywhere
+  else in the maintenance domain. **No production Add Bike flow was created** — T-104 was exercised
+  through the temporary maintenance debug screen, and the real UI stays with T-304. No unrelated
+  cleanup, no dependency change, no repository-wide formatting, no code generation, and no DOC file
+  was touched by this session's closeout.
+
+**Left in this state:**
+- **The T-104 implementation is uncommitted.** Untracked: `vehicle_resolver.dart`,
+  `models/vehicle_candidate.dart`, `vehicles_repository.dart`, `vehicle_resolution_service.dart`,
+  `unresolved_capture_repository.dart` and their four test files. Modified and tracked:
+  `app_database.dart`, `app_database.g.dart`, `maintenance_providers.dart`,
+  `maintenance_debug_screen.dart`, `app_database_test.dart`. Nothing is staged.
+- **The branch itself is 0 ahead / 0 behind `origin/main`** — verified, not assumed. `git rev-parse
+  HEAD` and `git rev-parse origin/main` both give `eb89bdebf37f2f3f463deb2f74e058dc082636d5`, and
+  `git rev-list --left-right --count origin/main...HEAD` reports `0` behind and `0` ahead;
+  `593ce96`, `e6a8cde` and `eb89bde` are all contained in `origin/main`. **What is unpushed is not a
+  commit — it is the uncommitted T-104 working tree above**, which has to be committed before there
+  is anything to push. Working-tree changes are not commits ahead of origin.
+- `WORK_LOG.md` is modified — this entry, on top of the earlier uncommitted backfill. The insert is
+  **insert-only**: no historical entry was deleted, reordered, reworded or reformatted.
+- **T-104 is not yet closed in the documents.** `DOC/Phases.md` lines 432–433 are unticked and
+  `Tickets.md` still carries T-104 as open. **No DOC file was modified during this task**, by
+  instruction.
+- **The model token-order rule is not written into any DOC file yet.** It lives only in the code, its
+  tests and this entry, and it needs a home in `Rules.md` or the T-104 ticket text.
+- **Doc contradictions found earlier and still open — none of them fixed here.** `Tickets.md` 590–591 and its
+  acceptance criterion at 596 both describe an ambiguous result carrying both candidates, which
+  contradicts the locked Sections 8/9 — criterion 2 is unpassable as written. `Tickets.md` 1620
+  (T-315) says reminders are checked on the reference-data version check, contradicting Section 12.
+  `INDEX.md` 17 says `Phases.md` v2.12 · 3 Sep against the live v2.13 · 4 Sep, ~~and 18 says 45
+  live tickets against 46.~~ **Corrected 5 September 2026 — that second claim was false. The
+  T-104 reconciliation audit confirmed `INDEX.md` and `Tickets.md` agree on 45 live tickets;
+  `Tickets.md` states 45 live in three places. Line 18 was never stale, only line 17 was.**
+- **One resolver question is deliberately unresolved:** a catalog *read error* throws
+  `MaintenanceFailure.unknown` rather than returning `dataIntegrityFailure`. That needs a ruling
+  before T-104 is formally closed.
+
+**Firebase console changes made:** none
+
+**Next person should:**
+- Commit the T-104 source and tests, then this work-log entry, and push that commit — nothing else is
+  outstanding to push, since `origin/main` already carries `eb89bde`.
+- Close T-104 in `DOC/Tickets.md` and tick `DOC/Phases.md` 432–433, archive copy taken and verified
+  first.
+- Decide where the model token-order rule is documented, and fix the two `Tickets.md` contradictions
+  and the ~~two stale `INDEX.md` lines~~ **one stale `INDEX.md` line — 17, per the correction
+  above** while in there.
+- Rule on the catalog-read-error question above.
+- Pick up the next Phase 1 ticket — T-106 is next, with T-108 gated on the free tier's SMS cap.
+- Leave the teammate hook discrepancy and the UI git duplication until after the 7 September data
+  handover, as agreed.
+
+---
+## 2026-09-04 (afternoon) — Sanmith (with Claude) — Phase 1 (T-105 CLOSED — converter bug fixes committed, `Phases.md` to v2.13)
+
+**Branch:** main
+
+**Did:**
+- **T-105 implemented, verified and committed.** `eb89bde` · "Fix reference-data converter
+  validation and row handling (T-105)". The commit contains **exactly two files and nothing else** —
+  `data-handoff/convert_template_v2.py` (modified) and `data-handoff/test_convert_template_v2.py`
+  (added) — 535 insertions and 25 deletions.
+- **Implementation scope, exactly as the D1–D4 decisions in the previous entry set it.**
+  - Separator handling no longer silently truncates the sheet: a row below the separator carrying
+    two or more populated cells is data, is processed, and fails the run loudly if malformed.
+  - True Excel row numbers are preserved through the reader, so a reported row is the row the
+    spreadsheet shows rather than a position derived after blank rows were filtered.
+  - Numeric conversion is controlled — a non-numeric or fractional value in a whole-number column
+    names the sheet, the row and the column instead of throwing a raw traceback.
+  - Orphaned maintenance items are detected: an item whose `serviceNumber` has no matching
+    `ServiceSchedule` row now fails with that row identified, where it was silently dropped with
+    exit 0.
+  - The cross-check compares the **document identifier** used for lookup rather than the display
+    field, so a brand whose slug differs from its display text is actually tested.
+  - A run producing zero output rows exits non-zero instead of writing three empty JSON arrays.
+  - `costTier` is validated against the exact vocabulary — `economy`, `mid-range`, `premium` — and
+    an invalid value is rejected, never normalised into a valid tier.
+
+- **D3's broken-workbook Check was performed against a workbook generated into a temporary
+  directory at run time — no binary `.xlsx` fixture was committed.** The converter runs as a
+  subprocess with its working directory inside that temporary directory, so the exit code is the one
+  an operator would see and no `output/` folder ever lands in the repository. The directory is
+  removed afterwards and its removal is asserted.
+- **Verification, all of it passing before the commit was made.** Targeted converter tests
+  **10/10 passed**. The canonical workbook conversion passed, proved on a *filled* copy of the
+  shipped template rather than the unfilled one. Every invalid `costTier` case was rejected with a
+  non-zero exit and nothing written. The zero-output case failed non-zero as intended.
+  `dart analyze` — **No issues found!** `git diff --check` — clean.
+- **The committed artifact was then re-verified independently of the working tree.**
+  `git archive HEAD data-handoff` was extracted into a temporary directory and the committed test
+  file run from that clean checkout: **10/10 passed**. The commit is therefore self-contained and
+  depends on nothing that is still uncommitted.
+- **Nothing outside those two `data-handoff/` files was touched.** No Dart or application code, no
+  Firestore call, no rules, schema, resolver, provider or repository change; no binary `.xlsx`
+  fixture added; no generated artifact left behind. **`WORK_LOG.md` was deliberately excluded from
+  the T-105 commit** — its modification is documentation work and remains uncommitted.
+- **`Phases.md` closed T-105 and moved to v2.13.** The archive copy `archive/Phases-v2.12.md` was
+  taken and proved byte-identical *before* the edit — `cmp` clean, both sides sha256
+  `1eb3a57a349abef3…`, 74626 bytes. `Tickets.md` stays at **v1.11**, deliberately unchanged, and
+  `INDEX.md` was not touched.
+- **Deliberate follow-ups, recorded here rather than acted on.**
+  - The dead `is_example_row` helper and the positional example-row guards remain untouched — both
+    sit outside T-105's scope.
+  - The two secondary messages an invalid `costTier` also produces are **pre-existing and were
+    deliberately not changed**: a *blank* `costTier` produced byte-identical wording before T-105,
+    on code this ticket never touched. A test assertion now pins the actionable message as the
+    first error an operator reads, so it can never be buried beneath its own consequences.
+  - The zero-output gate is **total-zero only** — a partially empty run still passes.
+  - `output/` is still written relative to the converter's working directory.
+
+**Left in this state:**
+- **T-105 is closed.** **Phase 1 as a whole is not complete** — the Vehicle Resolver, provenance
+  pass-through, the `maintenance → auth` import removal and sign-out all remain open, and the
+  phase's own exit test is unchanged.
+- `main` is **3 ahead of `origin/main`** (`593ce96`, `e6a8cde`, `eb89bde`) and **all three are still
+  unpushed**. Nothing is staged.
+- `WORK_LOG.md` is the only repo-tracked modified file, and this entry is insert-only on top of the
+  pre-existing content: no historical entry was deleted, reordered or reworded. `git diff --check`
+  exits 0.
+- The outstanding DOC edits stay uncommitted and outside git: `Tickets.md` v1.11, `Phases.md` v2.13
+  and the earlier `INDEX.md` refresh.
+- **The `INDEX.md` discrepancy is a separate matter from T-105 and was deliberately not fixed here.**
+  Its archive count and its `fill_up_test-BROKEN-pre-0c.dart` entry belong to the DOC integrity task
+  that follows, not to this closeout.
+
+**Firebase console changes made:** none. No Firestore read or write of any kind occurred this
+session, and the project stays on Spark.
+
+**Next person should:**
+- Push `593ce96`, `e6a8cde` and `eb89bde`, then commit the outstanding work-log entries.
+- Handle the `DOC/INDEX.md` integrity correction as its own task, archive copy first.
+- Pick up the next Phase 1 ticket — T-104, the Vehicle Resolver, is the one the rest of the phase
+  leans on.
+- Decide F10 and F13, and the disposition of `DOC/MainStnd_Intro.pptx`, all still open.
+- Leave the teammate hook discrepancy and the UI git duplication until after the 7 September data
+  handover, as agreed.
+
+---
+## 2026-09-04 — Sanmith (with Claude) — DOC cleanup and INDEX refresh (documentation maintenance only, no T-105 implementation)
+
+**Branch:** main
+
+**Did:**
+- **DOC maintenance only. T-105 implementation was not started, by intent.** This session executed
+  the cleanup that yesterday's read-only audit had proposed, and nothing else. **The cleanup was
+  performed only after that audit** — no file was removed on the strength of its name, its age or
+  its absence from `INDEX.md`. Nothing was written to `lib/`, `test/`, `firestore-seed/`,
+  `data-handoff/` or `seed-data/`, and no Firestore call of any kind was made. Inside `DOC/`, the
+  only file edited was `INDEX.md`; `PRD.md`, `Architecture.md`, `Phases.md`, `Tickets.md`,
+  `Rules.md`, `Security_and_Access.md`, `Canonical_File_Structure.md` and `WORK_LOG-reconciled.md`
+  were not touched, and `Phases.md` and `Tickets.md` stay at **v2.12** and **v1.11**.
+- **Exactly three files were deleted, and only these three.**
+  - `DOC/.DS_Store` — macOS Finder metadata. No project content, zero references, regenerates on
+    its own.
+  - `DOC/archive/WORK_LOG-repo-backup-2026-08-28-pre-consolidation.md` — byte-identical to
+    `WORK_LOG.md` at commit `ad777cf`. Redundant because the tracked repository history is the
+    authoritative recovery mechanism for that file.
+  - `DOC/archive/pre-commit-DUPLICATE-of-githooks.sh` — byte-identical to `.githooks/pre-commit` at
+    commit `fbe03a06`. A redundant historical copy whose filename had also become misleading
+    against the current hook.
+- **The real filename is recorded here deliberately.** The approval list named the work-log backup
+  `…-pre-condition.md`; the file on disk was `…-pre-consolidation.md`, and the filesystem was
+  treated as authoritative. Both archive deletions were hash-matched against the audit's recorded
+  values before removal.
+- **Historical archives were not mass-deleted.** Redundancy against a *tracked* git blob was the
+  only accepted evidence for deletion, and it applied to two files. `DOC/` remains outside version
+  control, so every other archive copy is still the only copy of the version it holds and was left
+  in place.
+- **`INDEX.md` was archived before it was modified.** `DOC/INDEX.md` carries no version banner, so
+  the pre-edit copy follows the existing descriptive pre-event convention already used for the
+  unversioned DOC artefacts: `DOC/archive/INDEX-pre-2026-09-04-refresh.md`, sha256
+  `b3cfa08c59773ea8955e7a2df6ce18bc55e597d9c4de84331d3713d740af2fc6`. The target was confirmed not
+  to pre-exist, the copy was verified byte-identical to the pre-edit file, and only then was the
+  live file edited. **`INDEX.md` remains unversioned — no version number was introduced.**
+- **What the refresh corrected**, and nothing beyond it: the `Phases.md` row from v2.8 to
+  **v2.12** and the `Tickets.md` row from v1.8 to **v1.11**; the stale claim about
+  `WORK_LOG-reconciled.md`'s content having been carried forward, which the audit disproved; the
+  archive log, so that **all 42 current archive files are represented — 42 of 42**, verified by
+  iterating every filename in `archive/` against the index; the naming-convention wording, so it
+  covers descriptive copies of the unversioned files as well as versioned ones; and the unique
+  historical status of `fill_up_test-BROKEN-pre-0c.dart`. The two deleted files were retained in the
+  log as dated cleanup notes rather than erased from the record.
+- **Historical evidence preserved deliberately.**
+  - `DOC/archive/fill_up_test-BROKEN-pre-0c.dart` — unique historical evidence, present in none of
+    the 428 git objects examined. **It must not be deleted.**
+  - `DOC/archive/Phases-v2.2-INVALID-see-banner.md` and
+    `DOC/archive/Tickets-v1.2-INVALID-see-banner.md` — legitimate records of a hybrid state for
+    which no clean archive copy exists. Their filenames correctly identify them as INVALID and were
+    left exactly as they are.
+  - All legitimate versioned archives, all remaining `WORK_LOG` reconciliation backups, and all
+    three files in `reports/` — `Doc_Audit_2026-08-28.md`, `Phase_1_Readiness_2026-08-28.md` and
+    `Teammate_Brief_2026-08-28.md`, each still load-bearing.
+- **`DOC/MainStnd_Intro.pptx` remains a human-decision item.** Not moved, not renamed, not
+  modified, not deleted, and not added to `INDEX.md`.
+- **Final DOC state: 55 files** — 2 directories (`archive/` and `reports/`), 10 top-level files, 42
+  archive files, 3 report files. The arithmetic is 57 − 3 deleted + 1 new INDEX archive = 55. The
+  cleanup caused no source, test, seed or Firestore change.
+**Left in this state:**
+- **`WORK_LOG.md` is being modified now only because this task is documenting the completed
+  cleanup.** The cleanup itself did not touch it: `git diff --numstat` read `222 0` both before and
+  after the DOC work, and this entry is insert-only on top of that pre-existing content. No
+  historical entry was deleted or rewritten.
+- **Repo safety state unchanged by the cleanup.** `main` remains **2 ahead of `origin/main`**
+  (`593ce96`, `e6a8cde`), both still unpushed; `git diff --check` exits 0; `WORK_LOG.md` is the only
+  repo-tracked modified file. Nothing was staged, nothing was committed, nothing was pushed, and no
+  source, test or seed file differs from HEAD.
+- **No DOC file other than `INDEX.md` and its new archive copy was changed.** The DOC edits still
+  outstanding and uncommitted are yesterday's `Tickets.md` v1.11 and `Phases.md` v2.12 plus today's
+  `INDEX.md` refresh, and `DOC/` sits outside git either way.
+- **Deliberate non-actions.** `Tickets.md`'s own "45 live" figure was left as it stands and the index
+  still carries the count the document itself states — that number lives in `Tickets.md`, which was
+  out of scope here. No unrelated cleanup was performed anywhere in `DOC/`.
+- **T-105 implementation remains untouched and ready to begin.** The four decisions recorded in the
+  previous entry stand as written and were not revisited this session.
+
+**Firebase console changes made:** none. **No Firestore read or write of any kind occurred during
+this cleanup session**, and no console change was made — the previous entry's `npm run seed` remains
+the last live-data change, and the project stays on Spark.
+
+**Next person should:**
+- **Begin T-105 implementation.** The next step is the ticket, not more cleanup — `DOC/` is now in
+  the state the audit recommended.
+- Push `593ce96` and `e6a8cde`, then commit the outstanding DOC edits and the work-log entries.
+- Decide the disposition of `DOC/MainStnd_Intro.pptx`, still the one DOC file awaiting a human
+  decision.
+- Decide F10 and F13, still open from the earlier entries.
+- Leave the teammate hook discrepancy and the UI git duplication until after the 7 September data
+  handover, as agreed.
+
+---
+
+## 2026-09-03 — Sanmith (with Claude) — Phase 1 (T-105 pre-work — readiness audit only, no implementation)
+
+**Branch:** main
+
+**Did:**
+- **T-105 pre-work only. No implementation, by intent.** This session was a readiness gate:
+  establish that the repository, the canonical documents and the tooling dependencies are ready
+  for T-105, and stop there. **T-105 implementation begins tomorrow.** Nothing was written to
+  `lib/`, `test/`, `firestore-seed/`, `data-handoff/` or any DOC file, and no Firestore call of
+  any kind was made — the audit read the live workbook and schema through `openpyxl` and
+  `zipfile` only.
+- **Ticket-identity correction, recorded because it changed the shape of the audit.** The live
+  ticket in `Tickets.md` v1.11 is **`T-105 · Reference-data converter: four bug fixes`** — module
+  `tooling`, *Depends on* the Phase 0 gate, *Blocks* the teammate's dataset delivery. It touches
+  **no Dart**. The vehicle-identity and resolver questions that framed the original request
+  belong to **`T-104 · Vehicle Resolver, including the no-match path`**, which is a separate open
+  Phase 1 ticket. **No T-104 work was performed or begun.** T-104's questions were answered
+  read-only, as findings, and are recorded below as such.
+- **Baseline verified before anything was read in anger.** `Phases.md` at **v2.12**, `Tickets.md`
+  at **v1.11**, **T-102 remains closed**, and the uncommitted T-102 closure entry already at the
+  top of this file was left byte-for-byte intact — verified by `git diff --numstat` reading
+  `81 0` before this session's edit, i.e. insert-only with zero deletions. `main` is **2 ahead of
+  `origin/main`** (`593ce96`, `e6a8cde`), `git diff --check` exits 0, and `WORK_LOG.md` was the
+  only modified file on entry as well as on exit.
+- **The converter is the only tracked Python implementation in the repository.**
+  `data-handoff/convert_template_v2.py`, 467 lines. `data-handoff/` carries nothing untracked, so
+  there is no second or partial converter to reconcile. No resolver exists anywhere in `lib/`
+  either — relevant to T-104, not to this ticket.
+- **Both canonical inputs are present and tracked**: the workbook
+  `data-handoff/mainstnd-module3-data-template-v2.1.xlsx` (8 sheets) and the schema
+  `data-handoff/MainStnd_Firestore_Schema_v1.1.docx`. The schema's Appendix A supplies every
+  controlled vocabulary the converter needs.
+- **Required-provenance enforcement already exists and needs nothing.** `Rules.md` Section 9's
+  demand that "the converter must fail rather than default when provenance is absent" is
+  discharged today: every asterisked source field is checked and errors on blank at lines
+  114-149 and 276-282.
+- **The identifier contract is clean end to end and was verified at every hop**, so T-105 must
+  not disturb it: the converter emits `{"id": vid}` (`:110`, `:299`); `seed.js:46-54`
+  destructures `const { id, ...fields }` so the identifier is never duplicated inside the
+  document; the hydrator re-injects it as `{'id': doc.id, ...doc.data()}`
+  (`reference_data_hydrator.dart:71`) and reads `row['id']` at `:127`, `:159`, `:173`. Schema §2
+  and §9 are honoured deliberately at each hop.
+- **The converter does not enforce the canonical `costTier` vocabulary.** `:128-133` accepts any
+  non-blank string and `:300` passes it straight through. The canonical set is fixed in two
+  places already — the workbook's `ControlledValues` sheet row 12 and schema Appendix A — as
+  `economy`, `mid-range`, `premium`. Since T-103 landed in `593ce96`, an out-of-vocabulary value
+  raises a typed failure at parse time **on the device**, which is precisely the class of failure
+  that forced last night's re-seed. Nothing between the sheet and the device catches it today.
+- **The post-separator blank-row stop is intentional and correct for the shipped workbook, and
+  the ticket's literal fix would break it.** Every one of the six data sheets carries
+  legend/instruction prose in **column A below the blank separator** — Vehicles rows 32-38,
+  ServiceSchedule 42-45, MaintenanceItems 62-67, ServiceRulesSource 22-23, WarrantyRules 17-18,
+  WarrantyConditions 32-33. The reader's own docstring at `:61-62` ("the buffer row before the
+  legend notes") is accurate and the `break` at `:66-67` is load-bearing. Implementing the
+  Prompt's "read to the end of the sheet and skip blanks instead" verbatim would feed
+  `vehicleId = "vehicleId: YOU choose this — becomes the database document ID…"` into validation
+  and fail a *legitimate* filled workbook with roughly seven bogus required-field errors per
+  sheet. The defect to fix is the silent truncation, not the stop itself.
+- **Error row numbers currently depend on that stop and must be made to carry the real Excel
+  row.** Every message's row comes from `enumerate(read_sheet_rows(ws), start=2)`, which equals
+  the true sheet row *only because* the reader halts at the first blank. Filtering blanks out of
+  that list desynchronises the counter, which would break the acceptance criterion requiring
+  sheet, row and column, and would silently shift the positional example-row guards at `:103`,
+  `:186`, `:238`, `:269`, `:330`, `:351`.
+- **The cross-check compares the display field instead of the document identifier.** `:435`
+  builds `known_brands = {v["brand"] for v in vehicles}` — the raw `Royal Enfield` form — and
+  `:437` compares `doc["brand"]`, while the document actually written is keyed
+  `brand.lower().replace(" ", "_")` at `:382`, so a slug mismatch passes validation silently. The
+  correct pattern already exists sixteen lines above: `:419` builds
+  `known_vehicle_ids = {v["id"] for v in vehicles}` and `:427` compares `doc["id"]`.
+- **Three further behaviours confirmed as genuinely defective**, each at a named line: an
+  orphaned maintenance-item row whose service number has no schedule row is dropped and the run
+  exits 0 (`:227`, `:261`), so it must fail non-zero with the row identified; unguarded `int()`
+  casts at `:227`, `:259-261`, `:384` throw raw tracebacks and must instead report sheet, row and
+  column; and a run producing zero output rows writes three empty JSON arrays and exits 0
+  (`:450`, `:457`), which must itself become an error.
+- **Test baseline recorded:** seven test files, six Dart and one JS, and **zero coverage of the
+  converter**. No `requirements`/`pytest`/`pyproject` exists, and `Rules.md`'s testing section
+  names only application code paths — so T-105 having no automated-test criterion is an absence,
+  not a rules breach, unlike the gaps corrected for T-102 and T-103. `.githooks/pre-commit`
+  inspects only `.dart` paths under `lib/` (lines 107, 111), so a T-105 commit is hook-silent:
+  no gate, and equally no safety net.
+- **Four decisions taken, and they are the agreed implementation direction for tomorrow.**
+  - **D1 — separator/terminator.** Keep the legitimate separator behaviour rather than reading to
+    the end of the sheet. Scan the remainder so that *real data* appearing after the separator is
+    detected and raises an error instead of vanishing. Legend prose must not be treated as data.
+    This fixes the silent truncation without breaking the shipped workbook.
+  - **D2 — Excel row numbers.** The reader must preserve and propagate the true Excel row number
+    with each row, rather than deriving it from `enumerate()` after rows have been filtered.
+  - **D3 — broken-sheet fixture.** The Check's deliberately broken workbook is to be generated
+    into a temporary directory at run time, **not** committed as a binary `.xlsx` fixture, which
+    could be neither diffed nor reviewed.
+  - **D4 — `costTier`.** Canonical vocabulary validation is **in scope for T-105**, accepting
+    exactly `economy`, `mid-range`, `premium`. Values such as `mid`, `Mid-Range` or `Premium`
+    must fail conversion.
+- **Verdict: READY FOR T-105 IMPLEMENTATION.** The readiness audit is complete, no implementation
+  was performed, and the four decisions above close the only questions that could not be deferred
+  into implementation — D1 and D2 in particular, because they determine the shape of
+  `read_sheet_rows` itself.
+
+**Left in this state:**
+- **Nothing was implemented and nothing was staged.** `WORK_LOG.md` is the only file this session
+  touched, and this entry is insert-only. No source file, test, seed file, DOC file, `INDEX.md`,
+  `Rules.md`, `Architecture.md`, `Phases.md` or `Tickets.md` was modified.
+- **The T-102 closure bookkeeping is preserved exactly**: `Phases.md` stays at v2.12 with the
+  reference-cache and persistence bullets ticked, `Tickets.md` stays at v1.11, and the T-102
+  closure entry immediately below this one is unchanged. `main` remains **2 ahead of
+  `origin/main`** (`593ce96`, `e6a8cde`), both still unpushed, and the two DOC edits plus both
+  work-log entries remain uncommitted.
+- **Deliberate non-actions, so tomorrow's scope does not creep.** No Vehicle Resolver work
+  (T-104). No Dart changes. No Firestore changes. No seed changes. No schema changes. No
+  unrelated converter cleanup. **In particular the positional example-row logic (`:103`, `:186`,
+  `:238`, `:269`, `:330`, `:351`) and the dead `is_example_row` function at `:72` are follow-up
+  findings only** — they are outside T-105's five acceptance criteria and must not be touched
+  unless separately authorised.
+- Two findings recorded as observations rather than work: the teammate has roughly 29 usable
+  Vehicles rows (3 through 31) before the legend block at row 32, against a planned catalogue of
+  about 30; and `bike_summary.dart:40` still casts `data['vehicleId'] as String` unguarded, which
+  is T-104/T-113 territory.
+- The `sourcePage` / `sourcePages` split was checked and is **not** a defect: singular scalar for
+  `vehicles` in the sheet, the schema §2 source map and `seed-data/vehicles.json` alike; plural
+  list for `serviceIntervalRules` and `warrantyRules`. Deliberate and consistent.
+
+**Firebase console changes made:** none. No console change, and **no Firestore read or write of
+any kind occurred this session** — the previous entry's `npm run seed` remains the last live-data
+change, and the project stays on Spark.
+
+**Next person should:**
+- **Implement T-105 tomorrow against D1–D4 as written above**, and treat D1 as overriding the
+  Prompt's literal "read to the end of the sheet and skip blanks instead" wording, since that
+  wording fails a legitimate workbook.
+- Leave a runnable check behind: the Check's broken workbook generated in a temp directory per D3,
+  asserting four distinct readable errors and a non-zero exit.
+- Push `593ce96` and `e6a8cde`, then commit the two DOC edits and both of today's work-log
+  entries.
+- Decide F10 and F13, still open from the previous entry.
+- Leave the teammate hook discrepancy and the UI git duplication until after the 7 September data
+  handover, as agreed.
+
+---
+
+## 2026-09-03 — Sanmith (with Claude) — Phase 1 (T-102 CLOSED — device Check discharged, docs to v1.11/v2.12)
+
+**Branch:** main
+
+**Did:**
+- **T-102 is closed.** Its on-device Check was discharged end to end on the Vivo 1920
+  (`8bc34741`, Android 12/FuntouchOS). No application code, test, seed file or Firestore
+  document was written to obtain the evidence — every commit in T-102 already existed.
+- **The blocker was the live dataset, not the code.** `serviceIntervalRules/bajaj_pulsar_ns200`
+  still carried `costTier: "mid"` in Firestore while the repo's seed file has said `mid-range`
+  since `314c666`. Re-seeded with `npm run seed` (2/2/2 documents), then verified read-only
+  against project `mainstnd-dev` with `FIRESTORE_EMULATOR_HOST` unset.
+- **`seed.js` was audited before it was run, not after.** It uses `batch.set()` with no
+  `{merge: true}`, so each of the six documents is destructively replaced; it never deletes a
+  document absent from the seed files, but any console-side edit by the teammate would be
+  silently reverted. `inspect_fillups.js` is hardcoded to `collectionGroup('fillUps')` and cannot
+  read the reference collections, which is why verification used a one-off `node -e` read.
+- **The `>=` watermark proved itself in the field.** The re-seed did not move `lastVerified`
+  (still `2026-08-17`), yet the next online launch re-read both rule documents and upserted the
+  corrected value: pre-launch database pull `bajaj_pulsar_ns200|mid` at 22:54, post-launch
+  `mid-range` at 22:57. Under `>` the fix would have been invisible without a date bump.
+- **Offline behaviour is not what the ticket claimed.** `persistenceEnabled: false` disables
+  Firestore's **disk** cache, not its in-memory one. Offline, `Query.get()` falls back to the
+  empty memory cache and returns an **empty `QuerySnapshot` rather than throwing**, so the
+  hydrator's `on Exception` catch and its `debugPrint` never execute on the device — the 309-line
+  offline `flutter run` transcript contains no `Reference refresh skipped`. The degrade path is
+  correct and dormant, not broken: the hydrate test's throwing-fetcher case prints that exact
+  line, 4/4 green.
+- **Genuine airplane mode was proved by ping, not by the flag.** `airplane_mode_on` lies on this
+  ROM; `cmd connectivity airplane-mode enable` plus a failed device-side `ping 8.8.8.8`
+  (`connect: Network is unreachable`) is the only ground truth. Restoring needed `svc wifi enable`
+  and ~10 s, confirmed by 2/2 packets and 0% loss.
+- **Drift preservation PASS.** Force-stop before each `run-as … cat` so the WAL checkpoints (no
+  `-wal` file present afterwards). The offline pull was byte-identical to the online one:
+  `vehicles=2`, `rules=2`, `warranty=2`, `bajaj_pulsar_ns200|mid-range|2026-08-17`.
+- **`Tickets.md` → v1.11, archive-first.** Criterion 2's "three in total, all empty … downloads
+  nothing" was unsatisfiable under the `>=` bound its own Prompt mandates; it now requires the
+  second run to leave the local tables correct and unchanged in meaning, says re-downloading a
+  boundary-date document is correct, and forbids narrowing the query or bumping `lastVerified` to
+  satisfy the old wording. The Check was rewritten to the observed mechanism. A dated evidence
+  note records that the offline run proves Drift preservation but is **not** an offline parsing
+  witness, because `nextServiceReminderProvider` awaits the Firestore bike document before the
+  Drift rule read — and that behaviour must not be changed to manufacture one.
+- **`Phases.md` → v2.12**, ticking the reference-cache and persistence bullets that v2.11 had
+  named as the two still pending. Archives: `Tickets-v1.10.md` already existed and was
+  hash-verified byte-identical rather than overwritten; `Phases-v2.11.md` was taken tonight.
+
+**Left in this state:**
+- **T-102 closed; Phase 1 is not.** The Vehicle Resolver, the four converter bugs, provenance
+  pass-through, the `maintenance → auth` import removal and sign-out are all still open, and the
+  phase's exit test is unchanged.
+- `main` is **2 ahead of `origin/main`** (`593ce96`, `e6a8cde`), both still unpushed. The two DOC
+  edits and this entry are uncommitted; no source file, test or seed file was touched.
+- The ticket text and the Phase 1 bullets now agree with the shipped code, which was the point of
+  correcting them before ticking anything.
+- **Deliberately not done tonight:** `INDEX.md` still records `Tickets.md` at v1.8 — three versions
+  stale since 1 September — and its archive log stops at the 1 September entry; no decision-log row
+  was added; T-102 criterion 4 still does not name `lib/firebase_options.dart` as an exemption
+  alongside `lib/main.dart`. All three were offered and held back.
+- T-113 (absent-or-null required reference field in the hydrator) is still unscheduled.
+- The hydrator's known ceiling is unchanged and recorded in the source: a watermark cannot see a
+  **deleted** document.
+
+**Firebase console changes made:** none through the console — but **live Firestore data was
+rewritten**, which a git diff cannot show. `npm run seed` against `mainstnd-dev` replaced six
+documents (2 `vehicles`, 2 `serviceIntervalRules`, 2 `warrantyRules`). Only one value actually
+changed — `bajaj_pulsar_ns200.costTier` from `mid` to `mid-range` — the other five documents were
+rewritten with identical content. No `firestore.rules`, auth, billing or region change; the project
+stays on Spark.
+
+**Next person should:**
+- Push `593ce96` and `e6a8cde`, then commit the two DOC edits and this entry.
+- Start **T-105** — the only Phase 1 ticket that unblocks the teammate's UI work.
+- Decide F10 and F13: Phase 1's "the allowlist is empty" exit condition is unsatisfiable until
+  Phase 2, and its exit test wants a warranty window on screen while `lib/` has no warranty
+  repository or model.
+- Leave the teammate hook discrepancy and the UI git duplication until after the 7 September data
+  handover, as agreed.
+
+---
+
 ## 2026-09-03 — Sanmith (with Claude) — Phase 1 (T-103 closed; docs to v1.10/v2.10, then v2.11)
 
 **Branch:** main

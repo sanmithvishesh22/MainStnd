@@ -5,9 +5,13 @@ import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/bike_summary.dart';
 import '../../data/service_interval_rules_repository.dart';
 import '../../data/service_records_repository.dart';
+import '../../data/unresolved_capture_repository.dart';
+import '../../data/vehicle_resolution_service.dart';
+import '../../data/vehicles_repository.dart';
 import '../../domain/models/service_interval_rule.dart';
 import '../../domain/models/service_record.dart';
 import '../../domain/reminder_calculator.dart';
+import '../../domain/vehicle_resolver.dart';
 
 // ---------------------------------------------------------------
 // Repositories
@@ -30,6 +34,19 @@ final bikeSummaryRepositoryProvider = Provider<BikeSummaryRepository>((ref) {
 
 final reminderCalculatorProvider = Provider<ReminderCalculator>((ref) {
   return const ReminderCalculator();
+});
+
+final vehiclesRepositoryProvider = Provider<VehiclesRepository>((ref) {
+  return VehiclesRepository(ref.watch(appDatabaseProvider));
+});
+
+final unresolvedCaptureRepositoryProvider =
+    Provider<UnresolvedCaptureRepository>((ref) {
+      return UnresolvedCaptureRepository(ref.watch(appDatabaseProvider));
+    });
+
+final vehicleResolverProvider = Provider<VehicleResolver>((ref) {
+  return const VehicleResolver();
 });
 
 // ---------------------------------------------------------------
@@ -107,3 +124,24 @@ final nextServiceReminderProvider =
         currentOdometerKm: bike.currentOdometerKm,
       );
     });
+
+// ---------------------------------------------------------------
+// Vehicle resolution (T-104)
+// ---------------------------------------------------------------
+
+/// Resolves a brand/model/variant/year selection against the local catalog,
+/// and records a capture when the answer is unresolved.
+///
+/// Deliberately a plain Provider rather than a FutureProvider.family keyed on
+/// the selection: resolving writes to the database, and a family provider can
+/// re-run on invalidation, which would file the same capture twice. Callers ask
+/// for a resolution once, when the rider submits.
+final vehicleResolutionServiceProvider = Provider<VehicleResolutionService>((
+  ref,
+) {
+  return VehicleResolutionService(
+    vehicles: ref.watch(vehiclesRepositoryProvider),
+    captures: ref.watch(unresolvedCaptureRepositoryProvider),
+    resolver: ref.watch(vehicleResolverProvider),
+  );
+});
