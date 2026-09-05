@@ -43,6 +43,80 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-05 — Sanmith (with Claude) — Phase 1 (Firebase Dynamic Links exposure audit — no exposure, no migration)
+
+**Branch:** main
+
+**Did:**
+- **Audited the whole authentication implementation for any Firebase Dynamic Links dependency,
+  read-only, and found none.** MainStnd has **zero Firebase Dynamic Links exposure.** Nothing was
+  changed to reach that answer, and nothing needs changing because of it.
+- **Dependencies.** `firebase_dynamic_links` is absent from both `pubspec.yaml` and `pubspec.lock`
+  — not declared, and not present transitively either, which `pubspec.lock` settles because it is
+  the complete resolved graph. Resolved versions: `firebase_core` 4.13.0, `firebase_auth` 6.5.7
+  (`firebase_auth_platform_interface` 9.0.6, `firebase_auth_web` 6.2.6), `google_sign_in` 7.2.0
+  (`google_sign_in_android` 7.2.16, `google_sign_in_ios` 6.3.0), `cloud_firestore` 6.8.0.
+  **These are already on the post-migration Firebase Auth SDK line.**
+- **No Dynamic Links APIs, no `page.link` or `app.goo.gl` domains, no `dynamicLinks` Firebase
+  configuration.** A source-scoped grep over `lib/`, `test/`, `android/`, `ios/`, `data-handoff/`,
+  `firestore-seed/` (excluding `node_modules/`), `pubspec.yaml`, `pubspec.lock`, `firebase.json`,
+  `firestore.rules` and `firestore.indexes.json` returned no matches. `firebase.json` has exactly
+  two top-level keys, `flutter` and `firestore`.
+- **Android has no VIEW / deep-link / App Links intent filter.** `AndroidManifest.xml` carries
+  exactly one intent-filter, `MAIN`/`LAUNCHER`; the debug and profile manifests hold only the
+  `INTERNET` permission. There is no deep-link entry point at all, so the app could not consume a
+  Dynamic-Links-style link even if one were sent to it. Related: there is no Firebase BoM and no
+  explicit `firebase-auth` Gradle dependency — `android/app/build.gradle.kts` declares no
+  `dependencies` block — so no Dynamic-Links-era native pin can be hiding in Gradle.
+- **Email-link / passwordless authentication is not implemented.** No `sendSignInLinkToEmail`,
+  `isSignInWithEmailLink`, `signInWithEmailLink` or `credentialWithLink` anywhere in `lib/`. This
+  is the one Firebase Auth flow the shutdown actually broke, and this app does not have it.
+- **`ActionCodeSettings`, `handleCodeInApp` and `dynamicLinkDomain` are absent.** Not one instance
+  of `ActionCodeSettings` exists in the codebase, so no out-of-band email action can be configured
+  to open inside the app — and that configuration was where the exposure lived.
+- **Google Sign-In has no Dynamic Links dependency.** `google_sign_in` 7.2.0 on the v7 API
+  (`initialize()`, `authenticate(scopeHint: ['email'])`, `GoogleAuthProvider.credential`); on
+  Android it goes through the native account picker, not a link.
+- **Phone authentication has no Dynamic Links dependency.** `verifyPhoneNumber` with all four
+  callbacks plus `PhoneAuthProvider.credential`; SMS and reCAPTCHA / Play Integrity, not links.
+- **Password reset and email verification are not currently implemented.**
+  `sendPasswordResetEmail`, `sendEmailVerification` and `verifyBeforeUpdateEmail` do not exist
+  anywhere. That is an **existing T-109 matter** — the ticket requires a password reset by email —
+  **and it is not a Dynamic Links migration.** Built with no `ActionCodeSettings`, a reset uses
+  Firebase's own hosted handler page, which never used Dynamic Links.
+
+**Conclusion: Firebase Dynamic Links shutdown does not affect any current MainStnd authentication
+flow. No migration is required.**
+
+**Left in this state:**
+- **No code, dependency or Firebase console change was required, and none was made.** No dependency
+  was upgraded, no authentication was implemented, no migration was created.
+- **Two limitations of this audit, both console-side and both deliberate.** The Firebase Console
+  **Authentication → Templates action-URL setting was not inspected**, and the **Authorized domains
+  list was not inspected**. Neither changes the code-side conclusion, because MainStnd has no
+  in-app email-action or deep-link handling path: with no `ActionCodeSettings` and no VIEW
+  intent-filter, the app cannot consume an in-app action link even if the console were configured
+  to emit one.
+- **No tests were required.** This was a read-only code and dependency audit — nothing executable
+  changed, so there was nothing new to prove.
+- **No files other than `WORK_LOG.md` changed.** No `DOC/` file was added or edited, no historical
+  entry was rewritten, and HEAD stayed `524a54c` throughout.
+- Unrelated authentication gaps already on record were left alone on purpose: T-107 still has no
+  Google sign-in call site, and iOS still lacks the `REVERSED_CLIENT_ID` URL scheme. Neither is a
+  Dynamic Links matter and neither was touched.
+
+**Firebase console changes made:** none.
+
+**Next person should:**
+- **Commit this entry.** It is the only tracked change; nothing was committed or pushed as part of
+  the documentation edit.
+- Treat the Dynamic Links question as closed unless email-link sign-in is ever actually wanted. If
+  it is, it needs the `linkDomain` parameter and a real App Links setup, and the manifest has no
+  VIEW intent-filter to build on — that is new work, not migration.
+- When T-109's password reset is built, send it with no `ActionCodeSettings` so it uses the hosted
+  handler. If in-app handling is ever added, use `linkDomain`, never `dynamicLinkDomain`.
+
+---
 ## 2026-09-05 — Sanmith (with Claude) — Phase 1 (T-104 carry-forward closed — catalog-read-error ruling + resolver decision register)
 
 **Branch:** main
