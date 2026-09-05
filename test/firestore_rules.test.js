@@ -421,6 +421,14 @@ describe('Server-authoritative collections', () => {
     );
   });
 
+  it('denies unauthenticated read of vehicles', async () => {
+    const db = anonymousDb();
+
+    await assertFails(
+      getDoc(doc(db, '/vehicles/test_vehicle')),
+    );
+  });
+
   it('denies client write to vehicles', async () => {
     const db = dbFor(OWNER_UID);
 
@@ -439,6 +447,14 @@ describe('Server-authoritative collections', () => {
     );
   });
 
+  it('denies unauthenticated read of service rules', async () => {
+    const db = anonymousDb();
+
+    await assertFails(
+      getDoc(doc(db, '/serviceIntervalRules/test_vehicle')),
+    );
+  });
+
   it('denies client write to service rules', async () => {
     const db = dbFor(OWNER_UID);
 
@@ -453,6 +469,14 @@ describe('Server-authoritative collections', () => {
     const db = dbFor(OWNER_UID);
 
     await assertSucceeds(
+      getDoc(doc(db, '/warrantyRules/test')),
+    );
+  });
+
+  it('denies unauthenticated read of warranty rules', async () => {
+    const db = anonymousDb();
+
+    await assertFails(
       getDoc(doc(db, '/warrantyRules/test')),
     );
   });
