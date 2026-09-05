@@ -43,6 +43,101 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-05 — Sanmith (with Claude) — Phase 1 (T-106 CLOSED — reference-zone security rules, deployed-rule verification)
+
+**Branch:** main
+
+**Did:**
+- **Closed T-106. All four acceptance criteria hold, criterion 4 included** — "the reference queries
+  the app issues still succeed under the deployed rules", which is the one the emulator cannot reach
+  and the one this session was about. The closure itself is documentation: no code, no rule, no test
+  and no dependency changed in this entry's work.
+- **Criteria 1–3 by the automated suite: 37/37 passing** against the emulator. That includes the
+  three unauthenticated-read denials added in `572b45e` — one per reference collection, `vehicles`,
+  `serviceIntervalRules` and `warrantyRules` — alongside the pre-existing signed-in-read allows and
+  the client-write denials. Unauthenticated reads of all three are denied; authenticated reads are
+  allowed.
+- **Why criterion 4 needed something the suite cannot give.** The suite loads `firestore.rules` off
+  disk into `initializeTestEnvironment`, so it proves the *file* and never the *deployed ruleset*,
+  and the Admin SDK bypasses rules outright, so no `firestore-seed/` script can stand in for it
+  either. Three separate pieces of evidence discharge it instead.
+- **Deployed rules verified read-only.** The deployed ruleset was inspected in the Firebase console
+  and matches the repository file for all three reference collections: read allowed only when
+  `request.auth != null`, every client write denied. **Nothing was deployed, edited or re-deployed,
+  and no Firestore document was seeded, changed or deleted** to reach that comparison.
+- **Fresh-state device run on a vivo 1920 — the positive evidence.** After
+  `adb shell pm clear com.rgclabs.mainstnd`: signed in successfully, reference hydration completed
+  with no `Reference refresh skipped, keeping local cache:` line, and Maintenance Debug resolved
+  `KTM` / `duke 390` / `Standard` / 2026 / "I don't know" to **`ktm_390_duke_399`**. The resolution
+  is what proves the reads succeeded, not the silence: cleared data empties the local catalog, the
+  resolver reads only local tables, and `lib/core/sync/reference_data_hydrator.dart` reaches its
+  single write transaction **only after all three collection reads have returned**. So a resolution
+  on a cleared install means all three deployed reads came back without throwing — including
+  `warrantyRules`, which has no display path anywhere in `lib/` and could not otherwise be
+  demonstrated. With no watermark in an empty table, the shape exercised was the **bare collection
+  read**.
+- **Retained-state second launch — the other query shape.** Without clearing app data: signed in,
+  the incremental path ran (`where('lastVerified', isGreaterThanOrEqualTo: <local MAX>)`, one per
+  collection), again no skip line, and the same **`ktm_390_duke_399`** resolution from an intact
+  cache. **Stated as weaker in kind:** the rows already existed, so this launch proves the
+  incremental queries did not throw and did not disturb the cache, where the first proves rows were
+  newly written. An unchanged, still-resolving cache after a second launch is exactly what T-102's
+  criterion 2 asks for.
+- **Every one of those reads went to the server.** T-102 leaves `persistenceEnabled: false`
+  (`lib/core/firebase/firestore_config.dart`, called from `main.dart:17`), so no read could be a
+  Firestore cache hit posing as a rules-passing read.
+- **No production application behaviour was changed for this verification.** No logging was added —
+  T-102 forbids it in as many words — and no application code, rule, test or dependency was touched
+  to produce any of the evidence above. Proving the refresh is actually invoked needed no
+  instrumentation either: `ref.watch(referenceDataRefreshProvider)` at `main.dart:69` and
+  `_SignedInHome` at `main.dart:76` sit in the same `.when(data:)` closure under the same
+  `user != null` condition, so reaching the signed-in home screen is itself proof that line 69
+  executed in that build pass.
+- **Recorded the closure in `DOC/`, archive-first, three documents, insert-only.** `Tickets.md` →
+  **v1.13** (new banner, plus a T-106 evidence note appended to the ticket block; title, module,
+  priority, dependency, Prompt, acceptance criteria and Check all unchanged; tally unchanged at 45
+  live). `Phases.md` → **v2.15** (one already-completed Phase 1 bullet for T-106, which no version of
+  the plan had ever carried, plus banner and change-log row; no window moved, no bullet cut).
+  `INDEX.md` (both version cells, a new archive-provenance paragraph, archive count **47 → 50**,
+  the new figure checked against the directory rather than asserted). `diff` against each pre-edit
+  archive copy reports appended lines and **zero deleted or changed lines** in all three files.
+
+**Left in this state:**
+- **HEAD before this entry: `572b45eff1b037f0d7a2f13e972d6451eeb03a3b`**, "Test unauthenticated
+  reference reads (T-106)", working tree clean. That commit was **not** amended or rewritten. The
+  closeout is a separate commit, and its only file is this log — `DOC/` is outside git, so the three
+  document edits above are not committable and the archive copies are their only previous version.
+- **`origin/main` is behind `main`.** `94addd6` (Firebase Dynamic Links audit) and `572b45e` (T-106
+  tests) are local only; with the closeout commit that is three. **Nothing has been pushed.**
+- Reference rules are live and correct in the deployed project: `firestore.rules` in the repo and the
+  deployed ruleset agree on all three reference collections as of today.
+- **Phase 1 is still open** with three bullets left in the 1–7 Sep window: provenance pass-through
+  (T-112), the `maintenance → auth` import removal together with its hook allowlist entry (T-111),
+  and the Phase 1 half of sign-out (T-110). The phase exit test is unchanged and has not been run.
+- **Two unrelated observations from the same device log, recorded so that log is not later read as
+  clean:** Google Play Services warnings, and a Firestore transaction `MissingPluginException`.
+  Neither is a T-106 finding, neither was investigated, and **neither was fixed** — both are outside
+  this ticket. Both launches resolved and neither printed the hydrator's failure line, so whatever
+  that exception belongs to, it did not prevent reference hydration; that is the only claim made
+  about it here.
+- **No packet-level inspection of Firestore requests was performed**, and only **one** physical
+  device was used. The evidence is the app's observable behaviour plus the absence of its single
+  failure log line — nothing stronger is claimed in this entry or in `DOC/`.
+
+**Firebase console changes made:** none. The console was **opened read-only** to compare the deployed
+reference rules against the repository file. No ruleset was deployed or edited, no document was
+written or deleted, and no project setting was changed.
+
+**Next person should:**
+- Push when ready — `main` is three commits ahead of `origin/main` and nothing is pushed yet.
+- Take the next Phase 1 ticket in the recommended order: **T-111**, then T-112, then the Phase 1 half
+  of T-110, then T-107. T-111 still needs a ruling between **(b)** rekeying the two provider families
+  on a `({String uid, String bikeId})` record and passing `user.uid` down from `main.dart`, and
+  **(c)** deleting the two Firestore-backed providers along with the debug screen's reminder panel.
+- Know that **T-107 has no bullet in `Phases.md` Phase 1.** The gap is recorded in v2.15's banner and
+  its change-log row and deliberately left unfixed, because this pass was scoped to T-106.
+
+---
 ## 2026-09-05 — Sanmith (with Claude) — Phase 1 (Firebase Dynamic Links exposure audit — no exposure, no migration)
 
 **Branch:** main
