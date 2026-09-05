@@ -43,6 +43,67 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-05 — Sanmith (with Claude) — Phase 1 (T-104 carry-forward closed — catalog-read-error ruling + resolver decision register)
+
+**Branch:** main
+
+**Did:**
+- **Ruled on the catalog read-error question the previous entry left open.** A failure to read
+  the local catalog stays a **thrown** `MaintenanceFailure.unknown` and never becomes a
+  `VehicleResolutionStatus`. No new business status. The reason is structural: the repository
+  throws at `vehicles_repository.dart:67`, `VehicleResolutionService` has no `try`/`catch`
+  anywhere, so `resolve` is never entered and no resolution object exists to mislabel — and the
+  capture write sits behind a returned `unresolved`, so an infrastructure fault cannot create a
+  capture either. Contract-violating catalog data and ambiguity remain returned
+  `dataIntegrityFailure`; a genuine no-match remains returned `unresolved` plus one capture.
+- **Created `DOC/decisions/T-104-vehicle-resolver-decisions.md` v1.0**, seventeen sections,
+  naming commit `eb32346`. It carries the D1–D70 register, the ten-point model token-order rule,
+  brand/variant whole-string normalization, displacement grouping and deduplication, variant
+  fallback and canonical spelling, year applicability and production boundaries, the capture
+  lifecycle and its CHECK invariant, the single tie-break, the six `dataIntegrityFailure` sites
+  and the no-automatic-retry rule. **This is the home the previous entry said the model
+  token-order rule still needed.**
+- **Cross-checked every documented rule against the committed code**, citing the implementation
+  line and the test that proves it; all cited line numbers were re-derived from the committed
+  files and verified mechanically. No implementation was changed to match the document.
+- **`DOC/INDEX.md` gained a `decisions/` section, archive copy first.**
+  `archive/INDEX-pre-2026-09-05-decision-register.md`, path confirmed free, `cmp` clean, both
+  sides sha256 `7dacaa7e…`, 8880 bytes. Archive count reconciled 46 → 47.
+
+**Left in this state:**
+- **No source or test file was changed.** `git status --short` empty before this entry, HEAD =
+  `origin/main` = `eb32346`, ahead/behind `0 0`. Commit `eb32346` was not touched in any way.
+- **Two follow-ups the ruling exposed, neither fixed here.** `MaintenanceFailure.unknown(Object
+  error)` **discards** `error` — the factory stores only a code and a user-facing message, so a
+  permission error, a corrupt database and a schema mismatch are indistinguishable in a log
+  across four call sites (`service_records_repository.dart:57`, `:69`,
+  `service_interval_rules_repository.dart:46`, `vehicles_repository.dart:67`). And the catch at
+  `vehicles_repository.dart:66` has **no test**. Both are diagnosability gaps, not contract
+  violations; they touch a shared T-102/T-103 type, so they belong in their own ticket.
+- **D16–D22 and D33 could not be recovered** and are recorded as unassigned rather than settled.
+  They are not to be invented or inferred later — only recovered from a real source, or left.
+- `DOC/Architecture.md` §5 still calls the Vehicle Resolver "**Not yet implemented** — Phase 1",
+  which `eb32346` contradicts. Flagged, not edited — out of scope for this pass.
+- The T-104 entry below says `dataIntegrityFailure` "carries the reason". It does not:
+  `VehicleResolution.dataIntegrityFailure` has only `status` and a null `vehicleId`, and the
+  source says "Carries no diagnostics". Historical wording preserved as written; §17 of the
+  register is the correction of record.
+- `DOC/` is still outside version control, so the register has no revert path beyond its archive
+  discipline.
+
+**Firebase console changes made:** none
+
+**Next person should:**
+- Commit this work-log entry — it is the only tracked change this pass produced, and `DOC/` needs
+  no commit while it stays outside git.
+- Open the ticket for `MaintenanceFailure.unknown` dropping its cause, plus the missing test for
+  the read-failure path.
+- Rewrite `Architecture.md` §5 to point at the register, archive copy first.
+- Pick up T-106; T-108 stays gated on the free tier's SMS cap.
+- Leave the teammate hook discrepancy and the UI git duplication until after the 7 September data
+  handover, as agreed.
+
+---
 ## 2026-09-05 — Sanmith (with Claude) — Phase 1 (T-104 device-accepted — Vehicle Resolver + locked model token-order rule, uncommitted)
 
 **Branch:** main
