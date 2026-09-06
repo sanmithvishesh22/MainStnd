@@ -43,6 +43,134 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-06 — Sanmith (with Claude) — Phase 1 (T-112 CLOSED — reference-rule provenance carried through to the model, service-interval rule only)
+
+**Branch:** main
+
+**Did:**
+- **Closed T-112 in `63794f5`** ("Carry reference-rule provenance through to the model (T-112)"),
+  6 files changed, 168 insertions, 11 deletions: `service_interval_rule.dart`,
+  `service_interval_rules_repository.dart`, `maintenance_failure.dart` (a stale line citation only),
+  `service_interval_rule_test.dart`, `reminder_calculator_test.dart` and
+  `service_interval_rules_repository_test.dart`. **`dart analyze` unscoped — no issues.**
+  `flutter test` — **153 passing**, up from 144; the nine new cases are this ticket's.
+- **Scope ruled 6 September: service-interval rule only, and T-112 closes on that.** **There is no
+  warranty rule model anywhere in `lib/`** — only the `warrantyRules` table and its rules-zone entry
+  — so warranty provenance has nothing to be carried into, and building the model here would be
+  doing T-306's and T-308's work under this ticket's number. **The warranty half is recorded as a
+  deliberate no-op. No warranty provenance was implemented and none is claimed.** The table's own
+  `source` and `lastVerified` columns are already NOT NULL, so the provenance is waiting for the
+  model whenever T-306 builds it.
+- **Why the diff was this small: T-101 had already done the schema half.** `source` and
+  `lastVerified` have been NOT NULL columns on all three reference tables since T-101, and
+  `app_database.dart:100-102` says why in as many words — added early *specifically* to avoid a
+  migration inside T-112's week. So **no schema change, `schemaVersion` still 2, no `onUpgrade`
+  step, no `build_runner` run, nothing under `lib/core/` touched.**
+- **The bug was one map literal.** The repository read the row, which carried both values all along,
+  and handed `fromMap` a two-key map. Six inserted lines at
+  `service_interval_rules_repository.dart:43-48` are the entire fix; everything else in the diff is
+  the typed guards and their tests.
+- **NOT NULL is what made the guards necessary rather than redundant.** A NOT NULL column refuses
+  `null` and refuses nothing else, so `''`, `'   '`, `{}` and a wrong type all reach the parser
+  intact. `fromMap` now rejects each with `MalformedReferenceDataFailure`, immediately after the
+  `costTier` guard and by the same rule. **`source` stays a raw `Map<String, dynamic>` on purpose**:
+  `sourcePages` is a string list on the two rule collections where `sourcePage` is a number on
+  vehicles — the same asymmetry that stopped T-101 sharing a table — so a typed value object would
+  have to model that divergence for a reader that does not exist yet.
+- **Validation order is asserted, not assumed.** One test proves a document wrong in *two* places
+  reports `costTier` and not the second field, because the failure names one field.
+- **Every criterion discharged mechanically rather than by reading the diff.** C1 by grepping
+  **every** `ServiceIntervalRule` construction and `fromMap` call site across `lib` and `test` — 14
+  sites, all supplying both fields, none still handing over a two-key map — plus the end-to-end
+  repository test. C3 by grepping for `?` on the field types and `.nullable()` on the columns. C4 by
+  grepping `confidence|staleness|unverified` across `lib` and `test`, which surfaced one unrelated
+  pre-existing hit, `ocrConfidence` in the **fuel** feature — **named rather than hidden**. C5 by
+  grepping both changed source files for `cloud_firestore`, `http` and `FirebaseFirestore`.
+- **The pre-commit hook gated the work twice** — once run directly against the populated index (six
+  `M ` entries, exit 0), and once by `core.hooksPath` on the commit itself.
+- **Three limitations recorded in the ticket rather than left looking unmet.** (1) The ticket's
+  **Check cannot be executed as written**: removing the date from seed data never reaches `fromMap`,
+  because the hydrator casts `row['lastVerified'] as String`
+  (`reference_data_hydrator.dart:163`, `:185`), so an absent value throws a **`TypeError` — an
+  `Error`, not an `Exception`** — escaping the deliberate `on Exception` at `:112`. That is
+  **T-113's** case by name, and T-113 is **unscheduled**. Recorded as a ticket boundary, not a T-112
+  defect: the *blank* and *wrong-type* forms are fully covered here, only the
+  *absent-at-hydration* form belongs one layer earlier. (2) **Criterion 2's "vehicle identifier" is
+  not applicable to warranty rules** — they are keyed by `brandId` (`app_database.dart:145`) while
+  `MalformedReferenceDataFailure` requires a `vehicleId`, so the wording could not be met for that
+  half even with a model; recorded as the reason, and met exactly as written for the
+  service-interval rule. (3) **Provenance is carried but cannot be shown in Phase 1** —
+  `ServiceReminder` (`reminder_calculator.dart:23-43`) does not carry the rule and the only screen
+  reads the reminder alone, so the display surface is **T-304's** and the teammate's. Nothing
+  displayed provenance before this commit either.
+- **DOC closeout, archive-first as always.** `Tickets.md` → **v1.15** (T-112 closure and the three
+  limitations appended, tally unchanged at 45 live), `Phases.md` → **v2.17** (provenance bullet
+  ticked, the v2.16 stale exit-test sentence struck in place, two change-log rows added),
+  `INDEX.md` (version cells, archive provenance paragraph, count 53 → 56). The three archive
+  copies — `Tickets-v1.14.md`, `Phases-v2.16.md`, `INDEX-pre-2026-09-06-t112-closure.md` — were
+  confirmed free **twice**, then proved byte-identical to their pre-edit files (`cmp` clean, sha256
+  and byte count agreeing on both sides) **before a single live line changed**.
+
+**Left in this state:**
+- `main` at `63794f5`, tree clean apart from this documentation pass, **1 ahead of `origin/main`**.
+  Nothing pushed.
+- **Phase 1's exit test: the static half passes, the behavioural half is unrun.** Unscoped
+  `dart analyze` reports **no issues** and `flutter test` is **153/153**. The behavioural half —
+  airplane mode, freshly launched, a resolved bike showing real service intervals **and a warranty
+  window** with no network at any point — has not been run, and the warranty half of it has no read
+  path in any ticket. **Phase 1 is not complete.**
+- **Phase 1's remaining work:** the Phase 1 half of T-110 (sign-out button plus the narrow refusal
+  while an unresolved capture exists), then T-107. T-108 and T-109 are the first to cut if the
+  window tightens. **The window closes 7 September 2026** — tomorrow.
+- **T-113 is unscheduled** while naming the same two fields as must-have T-112, and it owns the
+  absent/null-at-hydration case that T-112's Check unknowingly asked for.
+- `Phases.md` **T-107 still has no bullet** in Phase 1; carried forward again, deliberately not
+  fixed by this edit.
+- **This pass's `Phases.md` edit is not insert-only and says so** — ticking a checkbox changes a
+  line, and the stale exit-test sentence was struck in place. `Tickets.md` was insert-only.
+  `INDEX.md` never is: a version bump overwrites two table cells and the archive-count sentence.
+
+**Firebase console changes made:** none. The console was not opened. No Firestore rule was
+deployed, edited or re-deployed, no document seeded or changed, and no dependency added.
+
+**Next person should:**
+- Decide whether to push — `63794f5` is local.
+- Start the Phase 1 half of T-110: the sign-out button plus the refusal while T-104's unresolved
+  capture is present. One predicate and one message, not a queue.
+- Then T-107, Google sign-in verified end to end on Android.
+
+---
+## 2026-09-05 — Sanmith — Phase 1 (post-T-111 disposition: the `prefer_initializing_formals` suppression, `31126a0`)
+
+**Branch:** main
+
+**Recorded 6 September 2026.** This commit had no work-log entry when it was made; the entry is
+written here in its chronological place rather than folded into T-111's, because it is **a separate
+disposition and was deliberately kept out of the T-111 implementation commit.**
+
+**Did:**
+- **`31126a0` — "Suppress invalid initializing formal lint".** One file,
+  `lib/features/maintenance/data/vehicle_resolution_service.dart`, **1 insertion / 1 deletion**: a
+  single file-local `// ignore_for_file: prefer_initializing_formals` on line 2.
+- **It contains only the suppression.** No behavioural change, no other file, and the rule is **not**
+  disabled project-wide and the exit test **not** reworded — both of which the 5 September ruling
+  ruled out.
+- **Why suppression was the only option.** The lint's suggested fix is illegal Dart here:
+  `VehicleResolutionService` takes **named** parameters, and a named parameter may not begin with an
+  underscore (`private_optional_parameter`), so `required this._vehicles` will not compile.
+- **Effect: unscoped `dart analyze` reports no issues**, which is the analyzer half of Phase 1's exit
+  test. The four `prefer_initializing_formals` infos at `vehicle_resolution_service.dart:45-48` were
+  pre-existing to T-104 and blocked that gate.
+- **`flutter test` remained 144/144** at this point — no test was added, changed or removed.
+- **Kept separate from `586fa79` on purpose.** T-111 closed the `maintenance → auth` import and its
+  allowlist entry; this touches an unrelated T-104 file for an unrelated reason. Ruled 5 September to
+  be its own commit so the T-111 diff stays exactly what its acceptance criteria describe.
+
+**Left in this state:** `main` at `31126a0`, analyzer clean, tests at 144, T-112 not yet begun.
+
+**Firebase console changes made:** none.
+
+---
 ## 2026-09-05 — Sanmith (with Claude) — Phase 1 (T-111 CLOSED — the maintenance→auth import and its hook allowlist entry, both removed)
 
 **Branch:** main
