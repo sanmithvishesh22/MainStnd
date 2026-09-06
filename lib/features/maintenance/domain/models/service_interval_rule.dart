@@ -94,6 +94,8 @@ class ServiceIntervalRule {
     required this.vehicleId,
     required this.costTier,
     required this.serviceSchedule,
+    required this.source,
+    required this.lastVerified,
   });
 
   final String vehicleId;
@@ -106,6 +108,26 @@ class ServiceIntervalRule {
   /// [ServiceIntervalRule.fromMap], which sorts on read so
   /// callers never have to re-sort.
   final List<ServiceScheduleEntry> serviceSchedule;
+
+  /// Where the rule was taken from — the nested `source` map of schema v1.1
+  /// Section 4. T-112.
+  ///
+  /// Kept as the raw map deliberately. Its keys are not uniform across the
+  /// three reference collections — `sourcePages` is a string list here and
+  /// `sourcePage` is a number on vehicles, which is the same asymmetry that
+  /// stopped T-101 sharing a table — so a typed value object would have to
+  /// model the divergence for a reader that does not exist yet. Non-nullable:
+  /// T-112 treats provenance exactly as [costTier] is treated.
+  final Map<String, dynamic> source;
+
+  /// The date MainStnd last verified this rule, `YYYY-MM-DD`. T-112.
+  ///
+  /// Required rather than nullable-with-an-empty-display: a service interval
+  /// or warranty window the rider cannot trace is one they should not act on,
+  /// so a rule without provenance is not a rule this product may show. There
+  /// is deliberately no unverified state, no confidence score and no staleness
+  /// warning anywhere on this path — unverified values never ship at all.
+  final String lastVerified;
 
   /// The only values `costTier` may hold, per schema v1.1 Section 4a.
   ///
@@ -125,15 +147,18 @@ class ServiceIntervalRule {
   /// the id is the only place it lives.
   ///
   /// Throws [MalformedReferenceDataFailure] when `costTier` holds anything
-  /// outside [_costTiers] — T-103. Read as `Object?` and type-tested rather
-  /// than cast, which is the shape FillUp.fromMap already uses and for the
-  /// reason it already gives: a bare cast surfaces an opaque "Null is not a
-  /// subtype of String" from inside the parse, with no field name and no
-  /// document id in it.
+  /// outside [_costTiers] — T-103 — and when either provenance field is
+  /// absent, blank or the wrong type — T-112. Read as `Object?` and
+  /// type-tested rather than cast, which is the shape FillUp.fromMap already
+  /// uses and for the reason it already gives: a bare cast surfaces an opaque
+  /// "Null is not a subtype of String" from inside the parse, with no field
+  /// name and no document id in it.
   ///
-  /// An absent or null `costTier` cannot reach here in production — `cost_tier`
-  /// is NOT NULL and the hydrator casts before the write — so this is not
-  /// T-113. T-113 owns that case, one layer earlier, in the hydrator.
+  /// An absent or null `costTier`, `source` or `lastVerified` cannot reach here
+  /// in production — all three columns are NOT NULL and the hydrator casts
+  /// before the write — so this is not T-113. T-113 owns that case, one layer
+  /// earlier, in the hydrator. What NOT NULL does not stop, and what these
+  /// checks are actually for, is a blank string or an empty map.
   factory ServiceIntervalRule.fromMap(String id, Map<String, dynamic> data) {
     // Before the schedule parse: a bad tier is cheaper to reject than a
     // schedule is to walk, and the failure names the document either way.
@@ -143,6 +168,28 @@ class ServiceIntervalRule {
         field: 'costTier',
         vehicleId: id,
         offendingValue: tier,
+      );
+    }
+
+    // T-112, in the same place and by the same rule as the tier. The nested
+    // keys of `source` are not checked here: the converter already refuses to
+    // emit a document whose source fields are blank, and this layer's job is
+    // that nothing along the path drops what the converter produced.
+    final Object? source = data['source'];
+    if (source is! Map<String, dynamic> || source.isEmpty) {
+      throw MalformedReferenceDataFailure(
+        field: 'source',
+        vehicleId: id,
+        offendingValue: source,
+      );
+    }
+
+    final Object? lastVerified = data['lastVerified'];
+    if (lastVerified is! String || lastVerified.trim().isEmpty) {
+      throw MalformedReferenceDataFailure(
+        field: 'lastVerified',
+        vehicleId: id,
+        offendingValue: lastVerified,
       );
     }
 
@@ -157,6 +204,8 @@ class ServiceIntervalRule {
       vehicleId: id,
       costTier: tier,
       serviceSchedule: schedule,
+      source: source,
+      lastVerified: lastVerified,
     );
   }
 }

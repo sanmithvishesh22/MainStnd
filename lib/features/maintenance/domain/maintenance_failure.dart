@@ -44,7 +44,7 @@ class MaintenanceFailure implements Exception {
 /// A subclass rather than another `code` string, because T-103's second
 /// criterion requires the malformed case to be distinguishable by type
 /// rather than by matching a string. `on MaintenanceFailure` in
-/// service_interval_rules_repository.dart:43 catches subtypes, so this escapes
+/// service_interval_rules_repository.dart:49 catches subtypes, so this escapes
 /// that repository unflattened with no change there at all.
 ///
 /// Deliberately not a sealed hierarchy. Sealing [MaintenanceFailure] would

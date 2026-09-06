@@ -8,11 +8,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/features/maintenance/domain/maintenance_failure.dart';
 import 'package:mainstnd/features/maintenance/domain/models/service_interval_rule.dart';
 
-/// The shape service_interval_rules_repository.dart:39 hands fromMap, with the
+/// The shape service_interval_rules_repository.dart:43 hands fromMap, with the
 /// tier under test dropped in. One schedule entry is enough — the ascending
 /// sort is the repository test's business, not this file's.
-Map<String, dynamic> ruleMap(Object? costTier) => <String, dynamic>{
+///
+/// `source` and `lastVerified` default to valid values so the six tier cases
+/// below stay about the tier; the T-112 cases pass their own.
+Map<String, dynamic> ruleMap(
+  Object? costTier, {
+  Object? source = const <String, dynamic>{
+    'sourceUrl': 'https://www.ktm.com/en-in',
+    'sourceTitle': "KTM 390 Duke Owner's Manual",
+  },
+  Object? lastVerified = '2026-08-17',
+}) => <String, dynamic>{
   'costTier': costTier,
+  'source': source,
+  'lastVerified': lastVerified,
   'serviceSchedule': const <dynamic>[
     <String, dynamic>{
       'serviceNumber': 1,
@@ -92,5 +104,82 @@ void main() {
     expect(logged.single, contains('costTier'));
     expect(logged.single, contains('medium'));
     expect(logged.single, contains(vehicleId));
+  });
+
+  // T-112 — provenance is a pass-through, so what these prove is that nothing
+  // in the parse drops it and that a blank one is refused rather than shown.
+
+  test('provenance survives the parse', () {
+    final rule = ServiceIntervalRule.fromMap(vehicleId, ruleMap('premium'));
+
+    expect(rule.lastVerified, '2026-08-17');
+    expect(rule.source['sourceUrl'], 'https://www.ktm.com/en-in');
+    expect(rule.source['sourceTitle'], "KTM 390 Duke Owner's Manual");
+  });
+
+  // NOT NULL on the column stops null; it does not stop any of these.
+  for (final Object? bad in const <Object?>[null, '', '   ', 20260817]) {
+    test('lastVerified=${bad ?? 'null'} produces the typed failure', () {
+      Object? thrown;
+      try {
+        ServiceIntervalRule.fromMap(
+          vehicleId,
+          ruleMap('premium', lastVerified: bad),
+        );
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown, isA<MalformedReferenceDataFailure>());
+      final failure = thrown as MalformedReferenceDataFailure;
+
+      // Names the field and the document, not a generic error — the ticket's
+      // second criterion, and the reason the field is typed rather than parsed
+      // back out of the message.
+      expect(failure.field, 'lastVerified');
+      expect(failure.vehicleId, vehicleId);
+      expect(failure.offendingValue, bad);
+      expect(failure.code, 'malformed-reference-data');
+      expect(failure, isA<MaintenanceFailure>());
+    });
+  }
+
+  for (final Object? bad in const <Object?>[
+    null,
+    <String, dynamic>{},
+    'owner manual',
+  ]) {
+    test('source=$bad produces the typed failure', () {
+      Object? thrown;
+      try {
+        ServiceIntervalRule.fromMap(vehicleId, ruleMap('premium', source: bad));
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown, isA<MalformedReferenceDataFailure>());
+      final failure = thrown as MalformedReferenceDataFailure;
+
+      expect(failure.field, 'source');
+      expect(failure.vehicleId, vehicleId);
+      expect(failure.offendingValue, bad);
+      expect(failure.code, 'malformed-reference-data');
+    });
+  }
+
+  test('the tier is still rejected before provenance is looked at', () {
+    // Order matters only because the failure names one field: a document that
+    // is wrong in two places must not report the second one.
+    Object? thrown;
+    try {
+      ServiceIntervalRule.fromMap(
+        vehicleId,
+        ruleMap('medium', lastVerified: ''),
+      );
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect((thrown as MalformedReferenceDataFailure).field, 'costTier');
   });
 }

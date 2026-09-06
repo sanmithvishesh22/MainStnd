@@ -36,9 +36,15 @@ class ServiceIntervalRulesRepository {
       // fromMap the same shape Firestore used to. Deliberately not a separate
       // fromRow constructor: one parse path means the ascending sort and the
       // nested maintenanceItems parsing cannot drift between two sources.
+      //
+      // T-112: `source` and `lastVerified` were on the row all along — T-101
+      // put both columns in as NOT NULL rather than deferring them — and this
+      // map was the single place on the path that dropped them.
       return ServiceIntervalRule.fromMap(vehicleId, <String, dynamic>{
         'costTier': row.costTier,
         'serviceSchedule': row.serviceSchedule,
+        'source': row.source,
+        'lastVerified': row.lastVerified,
       });
     } on MaintenanceFailure {
       rethrow;

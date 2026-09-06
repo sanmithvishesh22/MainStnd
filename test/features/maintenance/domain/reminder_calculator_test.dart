@@ -112,6 +112,11 @@ void main() {
       vehicleId: 'test_vehicle',
       costTier: 'mid-range',
       serviceSchedule: schedule,
+      // T-112 made both required. The calculator reads neither — it takes the
+      // schedule and nothing else — so they are here to satisfy the
+      // constructor, not to be asserted on.
+      source: const <String, dynamic>{'sourceTitle': 'test manual'},
+      lastVerified: '2026-08-17',
     );
 
     ServiceRecord record({required int odometerKm, int? serviceNumber, DateTime? date}) {
@@ -161,6 +166,8 @@ void main() {
         vehicleId: 'test_vehicle',
         costTier: 'mid-range',
         serviceSchedule: const [],
+        source: const <String, dynamic>{'sourceTitle': 'test manual'},
+        lastVerified: '2026-08-17',
       );
       final result = calculator.nextDueEntry(rule: emptyRule, records: []);
       expect(result, isNull);

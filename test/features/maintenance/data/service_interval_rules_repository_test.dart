@@ -83,6 +83,12 @@ void main() {
       rule.serviceSchedule.first.maintenanceItems.single.itemType,
       'engineOil',
     );
+
+    // T-112's first criterion in the only place it can be shown end to end:
+    // both values came off the row this test inserted, through the repository's
+    // map, and out of fromMap without being dropped on the way.
+    expect(rule.source['sourceUrl'], 'https://www.ktm.com/en-in');
+    expect(rule.lastVerified, '2026-08-17');
   });
 
   test('a vehicle with no row fails with the typed no-rules failure', () async {
