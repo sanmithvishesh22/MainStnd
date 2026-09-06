@@ -48,8 +48,8 @@ is always `main` (see `Rules.md`).**
 **Branch:** main
 
 **Did:**
-- **T-110 Phase 1 half implemented and device-tested.** Five files, ready to commit against HEAD
-  `7169cf2`:
+- **T-110 Phase 1 half implemented and device-tested.** Five files, committed in `7779847`
+  ("Close T-110 Phase 1 half — sign-out guard with device acceptance"):
   - `lib/features/auth/domain/sign_out_guard.dart` (new, 56 lines) — the policy object. Imports
     nothing; both collaborators arrive as function types, so `auth` asks `maintenance` a question
     without any cross-feature import, exactly as T-111 joined the uid via a family key.
@@ -117,7 +117,7 @@ It was a temporary acceptance-data tool; the document it wrote is already in liv
 - `DOC/INDEX.md` updated (version cells, archive paragraph, count 56 → 59).
 - Three archive copies taken and hash-verified before edits: `Tickets-v1.15.md`, `Phases-v2.17.md`,
   `INDEX-pre-2026-09-06-t110-closure.md`.
-- Commit SHA not yet known — commit and push are next.
+- Committed in `7779847`. Push is next.
 
 **Firebase console changes made:**
 - One document added: `/vehicles/ktm_390_duke_373` (acceptance data for device testing).
