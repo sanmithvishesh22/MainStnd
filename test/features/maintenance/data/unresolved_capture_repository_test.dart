@@ -83,6 +83,57 @@ void main() {
     expect(await repository.all(), hasLength(2));
   });
 
+  // T-110's Phase 1 predicate. Four cases, because "any row" and "any
+  // unresolved row" differ exactly once a capture is resolved.
+  group('hasUnresolved', () {
+    test('is false on an empty table', () async {
+      expect(await repository.hasUnresolved(), isFalse);
+    });
+
+    test('is true while a capture is unresolved', () async {
+      await createCapture();
+
+      expect(await repository.hasUnresolved(), isTrue);
+    });
+
+    test('is false once every capture is resolved', () async {
+      final int id = await createCapture();
+      await repository.markResolved(
+        captureId: id,
+        vehicleId: 'ktm_adventure_390',
+        resolvedAt: DateTime(2026, 9, 6),
+      );
+
+      expect(await repository.hasUnresolved(), isFalse);
+      // The row is still there -- resolved, not deleted.
+      expect(await repository.all(), hasLength(1));
+    });
+
+    test('is true when one of several is still unresolved', () async {
+      final int resolved = await createCapture();
+      await createCapture(model: 'Duke 250');
+      await repository.markResolved(
+        captureId: resolved,
+        vehicleId: 'ktm_adventure_390',
+        resolvedAt: DateTime(2026, 9, 6),
+      );
+
+      expect(await repository.hasUnresolved(), isTrue);
+    });
+
+    test('asking does not change the answer', () async {
+      await createCapture();
+
+      await repository.hasUnresolved();
+      final List<UnresolvedBikeCaptureRow> rows = await repository.all();
+
+      expect(rows, hasLength(1));
+      expect(rows.single.status, captureStatusUnresolved);
+      expect(rows.single.vehicleId, isNull);
+      expect(rows.single.resolvedAt, isNull);
+    });
+  });
+
   test('markResolved keeps the same row and every original field', () async {
     final int id = await createCapture(
       requestedVariant: 'Touring',

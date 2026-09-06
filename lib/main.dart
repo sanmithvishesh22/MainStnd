@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'firebase_options.dart';
 import 'core/firebase/firestore_config.dart';
 import 'core/sync/reference_data_hydrator.dart';
+import 'features/auth/domain/sign_out_guard.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
+import 'features/maintenance/presentation/providers/maintenance_providers.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
 
 Future<void> main() async {
@@ -98,10 +100,49 @@ class _AuthGate extends ConsumerWidget {
 /// maintenance (T-111). The composition root is the one place allowed to
 /// know both features, so maintenance takes the uid as an argument
 /// instead of importing `auth_providers.dart` for it.
-class _SignedInHome extends StatelessWidget {
+///
+/// T-110's Phase 1 half is wired here for the same reason: the refusal needs a
+/// fact from maintenance and an action from auth, and neither feature may
+/// import the other. [SignOutGuard] takes both as functions and this file
+/// supplies them. The button and the message are TEMP-DEBUG like everything
+/// else on this screen — the real confirmation UI is the teammate's, and this
+/// deliberately does not build one.
+class _SignedInHome extends ConsumerStatefulWidget {
   const _SignedInHome({required this.uid});
 
   final String uid;
+
+  @override
+  ConsumerState<_SignedInHome> createState() => _SignedInHomeState();
+}
+
+class _SignedInHomeState extends ConsumerState<_SignedInHome> {
+  String? _signOutRefusal;
+  bool _signingOut = false;
+
+  Future<void> _signOut() async {
+    setState(() {
+      _signingOut = true;
+      _signOutRefusal = null;
+    });
+    try {
+      final guard = SignOutGuard(
+        hasUnresolvedCapture: ref
+            .read(unresolvedCaptureRepositoryProvider)
+            .hasUnresolved,
+        signOut: ref.read(authRepositoryProvider).signOut,
+      );
+      final outcome = await guard();
+      if (!mounted) return;
+      // On signedOut there is nothing to do: authStateChangesProvider emits
+      // null and _AuthGate rebuilds into the signed-out branch.
+      if (outcome == SignOutOutcome.refusedUnresolvedCapture) {
+        setState(() => _signOutRefusal = SignOutGuard.refusalMessage);
+      }
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -109,19 +150,33 @@ class _SignedInHome extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          'Signed in as $uid\n\n'
-          'Check Firestore console — a /users/$uid profile should exist.',
+          'Signed in as ${widget.uid}\n\n'
+          'Check Firestore console — a /users/${widget.uid} profile should exist.',
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 24),
         ElevatedButton(
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => MaintenanceDebugScreen(uid: uid),
+              builder: (_) => MaintenanceDebugScreen(uid: widget.uid),
             ),
           ),
           child: const Text('[TEMP] Open Maintenance Debug'),
         ),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          onPressed: _signingOut ? null : _signOut,
+          child: const Text('Sign out'),
+        ),
+        if (_signOutRefusal != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12, left: 24, right: 24),
+            child: Text(
+              _signOutRefusal!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.red),
+            ),
+          ),
       ],
     );
   }

@@ -43,6 +43,92 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-06 — Sanmith (with Claude) — Phase 1 (T-110 Phase 1 half DONE — sign-out guard, device acceptance PASS)
+
+**Branch:** main
+
+**Did:**
+- **T-110 Phase 1 half implemented and device-tested.** Five files, ready to commit against HEAD
+  `7169cf2`:
+  - `lib/features/auth/domain/sign_out_guard.dart` (new, 56 lines) — the policy object. Imports
+    nothing; both collaborators arrive as function types, so `auth` asks `maintenance` a question
+    without any cross-feature import, exactly as T-111 joined the uid via a family key.
+  - `lib/features/maintenance/data/unresolved_capture_repository.dart` (+23) — `hasUnresolved()`
+    predicate: `WHERE status = 'unresolved' LIMIT 1` existence check. Read-only.
+  - `lib/main.dart` (+63/−4) — `_SignedInHome` converted from `StatelessWidget` to
+    `ConsumerStatefulWidget`; wires the guard via the composition root, the one file the
+    pre-commit hook exempts. Temp-debug sign-out button + red refusal text.
+  - `test/features/auth/domain/sign_out_guard_test.dart` (new, 174 lines) — 9 tests: 5 closure-based
+    (refusal + `signOutCalls == 0`, success + exactly once, ordering, throwing propagation,
+    message non-empty), 4 real-DB (real capture refuses and survives, empty signs out, reference
+    data survives success, reference data survives refusal).
+  - `test/features/maintenance/data/unresolved_capture_repository_test.dart` (+51) — 5 tests in
+    `group('hasUnresolved')`: empty, unresolved, resolved, mixed, asking-does-not-change.
+- **`AuthRepository.signOut()` unchanged — not one line.** Passed as a tear-off. No schema change,
+  no `schemaVersion` bump, no `build_runner` run, no Firestore rules change, no seed-data change.
+- **Quality gates all passed.**
+  - `dart analyze` unscoped: clean, no issues, exit 0.
+  - Focused T-110 tests: 25/25.
+  - Full `flutter test`: green, `+167` reporter events (this is the expanded reporter's event total,
+    not a source test count).
+  - Source test count: HEAD 145 → working tree 159, **+14** (9 guard + 5 repository predicate).
+  - `git diff --check`: exit 0.
+- **The T-104 vehicle resolver contract is untouched.** `git diff HEAD -- lib/features/maintenance/domain/`
+  is empty. `hasUnresolved()` reads the existing `status` column; nothing in the resolver's inputs,
+  outputs or acceptance criteria changed.
+- **No T-107/T-108/T-109/T-113 work was introduced.**
+
+**Device acceptance PASS — physical Android device, two parts.**
+
+*Part A — refusal.*
+- Unresolved capture created via the maintenance debug screen: KTM / 390 Duke / Standard / year 2023 /
+  displacement blank ("I don't know"). Year 2023 is uncovered because the catalog's only 390 Duke
+  record (`ktm_390_duke_399`) starts in 2024.
+- Sign-out attempted: the screen did not switch to signed-out; the red refusal text appeared
+  matching `SignOutGuard.refusalMessage` verbatim; `Signed in as <uid>` remained displayed.
+- Capture tile re-checked: `#1 unresolved`, `vehicleId: — (none, as required)`, no `resolvedAt`,
+  all original fields unchanged.
+
+*Part B — resolution and sign-out.*
+- A live Firestore acceptance-data record was added at `/vehicles/ktm_390_duke_373` (KTM / 390 Duke /
+  Standard / 373.2 cc / productionFrom 2017 / productionTo 2023 / lastVerified 2026-09-06 / status
+  discontinued / generation "373cc Generation"). Pre/post verification script confirmed:
+  existing `/vehicles/ktm_390_duke_399` unchanged (brand KTM, model 390 Duke,
+  engineDisplacement 398.63, productionFrom 2024, productionTo null, lastVerified 2026-08-16 — all
+  six spot-checked fields OK), total vehicles 3, script result PASS.
+- App process killed and relaunched so `referenceDataRefreshProvider` fetched the new record
+  (it is a `FutureProvider` that runs once per process; the hydrator's `>=` watermark query against
+  `lastVerified: "2026-09-06"` satisfied `>= "2026-08-16"`).
+- On the maintenance debug screen, Retry on capture `#1` resolved to `ktm_390_duke_373`.
+  Capture remained `#1`; no duplicate capture was created.
+- Sign-out then succeeded and the app reached the signed-out TEMP-DEBUG screen.
+
+**One-off mutation script `firestore-seed/t110-add-373.js` (119 lines) was deleted during closeout.**
+It was a temporary acceptance-data tool; the document it wrote is already in live Firestore.
+`firestore-seed/seed-data/vehicles.json` and `firestore-seed/seed.js` were **not changed** — the
+373cc record is acceptance data, not a source-code catalog change.
+
+**No warranty data was verified — there is still no warranty rule model or read path (T-306/T-308).**
+
+**Left in this state:**
+- Five T-110 files in the working tree, nothing staged, nothing committed.
+- `DOC/Tickets.md` → v1.16 (T-110 Phase 1 half closure appended).
+- `DOC/Phases.md` → v2.18 (T-110 Phase 1 checkbox ticked).
+- `DOC/INDEX.md` updated (version cells, archive paragraph, count 56 → 59).
+- Three archive copies taken and hash-verified before edits: `Tickets-v1.15.md`, `Phases-v2.17.md`,
+  `INDEX-pre-2026-09-06-t110-closure.md`.
+- Commit SHA not yet known — commit and push are next.
+
+**Firebase console changes made:**
+- One document added: `/vehicles/ktm_390_duke_373` (acceptance data for device testing).
+- No document edited or deleted. No rules deployed. No auth config changed.
+
+**Next person should:**
+- Commit T-110 (five source files), push, and record the SHA in `Tickets.md` and `WORK_LOG.md`.
+- T-107 (Google sign-in) is the remaining must-have in Phase 1.
+- Phase 1's exit test behavioural half has not been run.
+
+---
 ## 2026-09-06 — Sanmith (with Claude) — Phase 1 (T-112 CLOSED — reference-rule provenance carried through to the model, service-interval rule only)
 
 **Branch:** main

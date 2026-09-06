@@ -58,6 +58,29 @@ class UnresolvedCaptureRepository {
   Future<List<UnresolvedBikeCaptureRow>> all() =>
       _db.select(_db.unresolvedBikeCaptures).get();
 
+  /// True when at least one capture is still unresolved.
+  ///
+  /// T-110's Phase 1 guard is the only caller: sign-out refuses while such a
+  /// row exists, because the push queue is a Phase 2 item so nothing can have
+  /// backed it up. Read-only, like everything else this predicate touches --
+  /// asking the question must never change the answer.
+  ///
+  /// A *resolved* capture does not count. It is not a separate rule, it is the
+  /// same one: `markResolved` writes the real vehicleId, so that row now has a
+  /// legal cloud shape and is ordinary rider data, which Phase 2's dirty-row
+  /// check will own along with everything else.
+  Future<bool> hasUnresolved() async {
+    final UnresolvedBikeCaptureRow? row =
+        await (_db.select(_db.unresolvedBikeCaptures)
+              ..where(
+                (UnresolvedBikeCaptures t) =>
+                    t.status.equals(captureStatusUnresolved),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row != null;
+  }
+
   Future<UnresolvedBikeCaptureRow?> find(int captureId) =>
       (_db.select(_db.unresolvedBikeCaptures)
             ..where((UnresolvedBikeCaptures t) => t.id.equals(captureId)))
