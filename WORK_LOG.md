@@ -44,6 +44,86 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-07 — Sanmith (with Claude) — Phase 1 (T-108 DEFERRED — scope decision, documentation only)
+
+**Branch:** main
+
+**Did:**
+- **Removed T-108 (phone/OTP sign-in) from Phase 1's completion scope.** It is **deferred, not
+  completed and not cut**, and the ticket is **not deleted**. T-108 was Phase 1's last open bullet
+  and therefore its last completion blocker.
+- **Documentation only. No source file was modified.** `git status` on `lib/`, `test/`,
+  `android/`, `pubspec.yaml` and `firestore.rules`: nothing changed. HEAD unchanged at `5cd9834`.
+- **Phone/OTP sign-in is NOT implemented and nothing is claimed to be.** No phone or OTP widget
+  exists in `lib/`. `sendPhoneOtp()` and `verifyPhoneOtp()` have existed in `auth_repository.dart`
+  since T-102 and still have **zero callers** — that is not implementation of this ticket.
+- **Why deferred, two independent reasons.**
+  1. The ticket's own gate is still unmet: the free-tier daily SMS verification cap has not been
+     confirmed in the Firebase console. `Security_and_Access.md` Section 8 requires that before
+     this is built, and it anticipated this outcome — "phone sign-in is not a launch feature on the
+     current plan and that is a decision to take now, not in October." **This deferral is that
+     decision.**
+  2. The Option B escape route could not be locked. Four read-only design gates on 7 September
+     evaluated Twilio Verify + an external Node backend minting a Firebase custom token +
+     `signInWithCustomToken()`. The design analysis completed, but two load-bearing facts need
+     current official **Render** and **Twilio** documentation that is unreachable from the working
+     environment (`cowork-egress-blocked` on `render.com`, `docs.render.com` and `www.twilio.com`;
+     web search returns a provider-side `403`). The hosting shape and the OTP-verification
+     lifecycle are therefore unverified. A locked contract resting on recall was refused.
+- **Nothing was built or provisioned.** No backend. No Render service. No Twilio account. **No SMS
+  sent.** No dependency installed. No Cloud Function. No Firebase user created by this work.
+- **Documents changed, all archive-first**, each archive copy proved byte-identical with `cmp` and
+  sha256 **before** the first live line changed:
+  - `DOC/Phases.md` v2.20 → **v2.21** (archive `Phases-v2.20.md`, sha256 `9ef3b9b0…`, 98459 bytes).
+    Phase 1 T-108 bullet struck in place and restated as deferred; the v2.3 scope paragraph at
+    :295 gained a superseding note; one new decision-log row.
+  - `DOC/Tickets.md` v1.18 → **v1.19** (archive `Tickets-v1.18.md`, sha256 `996a080e…`,
+    221432 bytes). Insert-only. T-108's Gate, Prompt, **all four acceptance criteria**, Check and
+    "If cut" note are **unchanged**; a deferral note was appended below them.
+  - `DOC/INDEX.md` (archive `INDEX-pre-2026-09-07-t108-deferral.md`, sha256 `5bdaff29…`,
+    19114 bytes). Version table, `decisions/` table row, archive log and count 65 → 68.
+  - **New:** `DOC/decisions/T-108-phone-otp-deferral.md` v1.0 — the D1–D15 register for the
+    designed-but-unlocked architecture, so the analysis is not re-derived. It documents an
+    **unbuilt** contract.
+- **Deliberately NOT changed:** `Security_and_Access.md` Section 8. It gates *building* T-108, not
+  *completing* Phase 1, so it fires only if the ticket is attempted — which is exactly the deferred
+  posture, and it needs no correction. `Rules.md` Section 1's "no billed backend, no paid APIs"
+  also stands unamended: no amendment is needed while T-108 stays deferred, and if it is ever
+  attempted, that section's own escalation clause is the hook and must be recorded first.
+  `Architecture.md` and `PRD.md` untouched.
+- **No other ticket's status or implementation changed.** T-101, T-104, T-106, T-107, T-109,
+  T-110 (Phase 1 half), T-111 and T-112 all remain exactly as recorded before this pass. Ticket
+  tally unchanged at 45 live.
+
+**Left in this state:**
+- **Phase 1 is still not complete, but for one reason only now:** the exit test's **behavioural**
+  half — airplane mode, a resolved bike showing real service intervals and a warranty window with
+  no network at any point — has **not been run**. The static half passes (`dart analyze` clean,
+  `flutter test` green at 159 source tests). T-108 is no longer part of that blocker.
+- T-108 is a live, deferred should-have ticket. It may be attempted in the final window **after
+  all other Phase 1 work is complete**, if sufficient time remains before 10 October. The demo
+  does not need it: T-107 (Google) is the rehearsed path and T-109 (email/password) is a second
+  working method.
+- One copy fix still owed under T-108 whenever it is picked up: the `too-many-requests` message in
+  `auth_failure.dart:29-33` does not name an alternative sign-in method, which acceptance
+  criterion 4 requires.
+
+**Firebase console changes made (if any):**
+- **None.** No setting was changed, no user was created, no quota was altered. Firebase remains on
+  the Spark plan.
+
+**Next person should:**
+- **Run Phase 1's behavioural exit test** — it is now the only thing standing between this phase
+  and closure. Airplane mode, fresh launch, a resolved bike showing real intervals and a warranty
+  window with no network.
+- Do **not** start T-108. If it is ever picked up, read `DOC/decisions/T-108-phone-otp-deferral.md`
+  first, then confirm the SMS cap in the console, then get official Twilio Verify documentation —
+  the Twilio lifecycle question may make the design **simpler** rather than merely confirming it.
+- Note `DOC/` is outside git, so its only undo path is `archive/`. This pass's three copies are
+  named in `INDEX.md`.
+
+---
+
 ## 2026-09-07 — Sanmith (with Claude) — Phase 1 (T-109 DONE — email/password sign-in, sign-up, password reset on Android)
 
 **Branch:** main
