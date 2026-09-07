@@ -184,9 +184,9 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome> {
 
 /// TEMP-DEBUG — not real login UI. Delete once the teammate builds
 /// the actual sign-in screen(s) (per mainstnd-auth-requirements.md:
-/// Phone, Google, Email/Password). This wires email/password and
-/// Google sign-in, only to make it possible to reach a signed-in
-/// state for testing without waiting on that UI work.
+/// Phone, Google, Email/Password). This wires email/password (sign-in,
+/// sign-up, password reset) and Google sign-in, only to make it possible
+/// to reach a signed-in state for testing without waiting on that UI work.
 class _TempDebugSignInForm extends ConsumerStatefulWidget {
   const _TempDebugSignInForm();
 
@@ -227,6 +227,45 @@ class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
     }
   }
 
+  Future<void> _signUp() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(authRepositoryProvider).signUpWithEmail(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _resetPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      setState(() => _error = 'Enter an email address first.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(authRepositoryProvider).sendPasswordResetEmail(
+        email: email,
+      );
+      if (mounted) setState(() => _error = 'Password reset email sent.');
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _signInWithGoogle() async {
     setState(() {
       _busy = true;
@@ -246,7 +285,7 @@ class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -285,6 +324,16 @@ class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Text('Sign in'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: _busy ? null : _signUp,
+            child: const Text('[TEMP] Create account'),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: _busy ? null : _resetPassword,
+            child: const Text('[TEMP] Reset password'),
           ),
           const SizedBox(height: 12),
           OutlinedButton(

@@ -219,4 +219,15 @@ class AuthRepository {
       throw AuthFailure.fromFirebaseCode(e.code);
     }
   }
+
+  /// Sends a password-reset email. Firebase handles the link and the
+  /// reset page — the app just needs to tell the rider to check their
+  /// inbox. Throws [AuthFailure] on an invalid or unknown email.
+  Future<void> sendPasswordResetEmail({required String email}) async {
+    try {
+      await _firebaseAuth.sendPasswordResetEmail(email: email);
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure.fromFirebaseCode(e.code);
+    }
+  }
 }

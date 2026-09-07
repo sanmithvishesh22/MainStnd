@@ -43,6 +43,90 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+
+## 2026-09-07 — Sanmith (with Claude) — Phase 1 (T-109 DONE — email/password sign-in, sign-up, password reset on Android)
+
+**Branch:** main
+
+**Did:**
+- **T-109 closed — email/password sign-in verified on Android.** Two files changed:
+  `lib/features/auth/data/auth_repository.dart` (11 insertions) and `lib/main.dart`
+  (53 insertions / 4 deletions). Total: 2 files, 64 insertions, 4 deletions.
+  - `sendPasswordResetEmail()` added to `AuthRepository` (11 lines): wraps
+    `_firebaseAuth.sendPasswordResetEmail()`, catches `FirebaseAuthException`, throws
+    `AuthFailure`. Same pattern as every other method in the class.
+  - `_signUp()` method added to `_TempDebugSignInFormState`: calls `signUpWithEmail()`, same
+    `_busy`/`_error` pattern as the existing `_signIn()`.
+  - `_resetPassword()` method added: validates email non-empty, calls `sendPasswordResetEmail()`,
+    sets success message "Password reset email sent."
+  - `OutlinedButton` labelled `[TEMP] Create account` and `TextButton` labelled
+    `[TEMP] Reset password` added, both respecting `_busy`.
+  - `Padding` → `SingleChildScrollView` in the form's `build()` to eliminate RenderFlex overflow
+    (39 pixels on vivo 1920) caused by the two additional buttons.
+  - Doc comment reworded to reflect the expanded wiring (3 lines replaced).
+  - No new import, no new abstraction, no new provider, no Firebase configuration change, no
+    Android Gradle change, no `google-services.json` change, no `pubspec.yaml` change, no schema
+    change, no Firestore rules change.
+- **Quality gates all passed.**
+  - `dart analyze lib/main.dart lib/features/auth/data/auth_repository.dart`: no issues.
+  - Focused `sign_out_guard_test.dart`: 9/9 passed.
+  - Full `flutter test`: +167 reporter events, all passed (source test count unchanged at 159 —
+    no test files modified).
+  - `git diff --check`: exit 0.
+- **No T-108/T-113 work was introduced.** T-108 remains BLOCKED (console SMS quota gate unmet).
+
+**Device acceptance PASS — physical Android device, serial `8bc34741`, vivo 1920, Android 12.**
+1. Layout: no RenderFlex overflow after `SingleChildScrollView` fix; all controls reachable.
+2. Account creation: UID `imi8q7h5WdVUFPgtAGNBhzoTgtd2` created. Firestore `/users/{uid}` profile
+   appeared after force-stop and relaunch (see observation below).
+3. Email/password sign-in: same UID returned.
+4. Password reset: "Password reset email sent." displayed.
+5A. Existing email + wrong password: "Incorrect email or password." (generic — intentional).
+5B. Non-existent email + any password: same generic message (intentional).
+6. Existing Google email (`sanmithvishesh220704@gmail.com`) + Create account:
+   "An account already exists with this email."
+
+**Acceptance-criteria clarification — generic invalid-credential message.**
+The literal T-109 criterion says "Wrong password and unknown account produce different messages."
+Locked decision: they intentionally produce the same message ("Incorrect email or password.") to
+prevent email/account enumeration. `AuthFailure.fromFirebaseCode` maps `user-not-found`,
+`wrong-password` and `invalid-credential` to one generic code, consistent with Firebase's own
+email enumeration protection. `AuthFailure.fromFirebaseCode()` was **not modified**.
+
+**Firestore profile bootstrap observation.**
+Immediately after `signUpWithEmail()`, the Firestore document `/users/imi8q7h5WdVUFPgtAGNBhzoTgtd2`
+was absent. After force-stop and relaunch, the pre-existing `userProfileBootstrapProvider` retried
+and the profile appeared with the expected fields. The exact first-attempt failure mechanism was
+not proven. This is **not a T-109 implementation defect**: `signUpWithEmail` only creates the Auth
+account; profile creation is handled by the pre-existing auth-state bootstrap path, which works for
+Google (T-107 user has the document) and succeeded for email on retry. No T-109 code change was
+required.
+
+**Firebase console changes made (if any):**
+- A new email/password user was created during device acceptance (UID above).
+- **No Firebase setting was changed.**
+
+**Left in this state:**
+- T-109 implementation is in the working tree: `auth_repository.dart` and `main.dart` modified,
+  both unstaged. No T-109 commit yet — commit SHA will be backfilled after staging and pushing.
+- HEAD = origin/main = `2ec5981e8e4874788091c457c19c63eecd0728ac`. 0 ahead / 0 behind.
+
+**DOC closeout (outside git):**
+- `Tickets.md` v1.17 → v1.18. T-109 DONE block appended after the Check.
+- `Phases.md` v2.19 → v2.20. Combined T-108/T-109 bullet split: T-109 `[x]`, T-108 `[ ]` BLOCKED.
+- `INDEX.md` updated: table cells v1.18 / v2.20, archive paragraph, count 62 → 65.
+- Archives taken before editing: `Tickets-v1.17.md` (sha256 `6890e6da…`, 215130 bytes),
+  `Phases-v2.19.md` (sha256 `375396fa…`, 95878 bytes),
+  `INDEX-pre-2026-09-07-t109-closure.md` (sha256 `8d05f8b6…`, 17601 bytes).
+  All three `cmp` clean against the pre-edit live file.
+
+**Next person should:**
+- Stage `auth_repository.dart`, `main.dart` and `WORK_LOG.md`; commit, push.
+- Backfill the commit SHA into this entry.
+- T-108 remains blocked on the console SMS quota gate.
+- Phase 1 exit test behavioural half has not been run.
+
+---
 ## 2026-09-07 — Sanmith (with Claude) — Phase 1 (T-107 DONE — Google sign-in end to end on Android)
 
 **Branch:** main
