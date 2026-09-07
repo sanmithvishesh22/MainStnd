@@ -184,9 +184,9 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome> {
 
 /// TEMP-DEBUG — not real login UI. Delete once the teammate builds
 /// the actual sign-in screen(s) (per mainstnd-auth-requirements.md:
-/// Phone, Google, Email/Password). This only wires email/password,
-/// and only to make it possible to reach a signed-in state for
-/// testing without waiting on that UI work.
+/// Phone, Google, Email/Password). This wires email/password and
+/// Google sign-in, only to make it possible to reach a signed-in
+/// state for testing without waiting on that UI work.
 class _TempDebugSignInForm extends ConsumerStatefulWidget {
   const _TempDebugSignInForm();
 
@@ -222,6 +222,23 @@ class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
       // up the change and _AuthGate will rebuild automatically.
     } catch (e) {
       setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final result = await ref.read(authRepositoryProvider).signInWithGoogle();
+      if (result == null && mounted) {
+        setState(() => _error = 'Google sign-in cancelled.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -268,6 +285,11 @@ class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Text('Sign in'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: _busy ? null : _signInWithGoogle,
+            child: const Text('[TEMP] Sign in with Google'),
           ),
         ],
       ),

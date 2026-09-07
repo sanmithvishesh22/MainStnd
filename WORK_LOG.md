@@ -43,6 +43,74 @@ is always `main` (see `Rules.md`).**
 ```
 
 ---
+## 2026-09-07 — Sanmith (with Claude) — Phase 1 (T-107 DONE — Google sign-in end to end on Android)
+
+**Branch:** main
+
+**Did:**
+- **T-107 closed — Google sign-in verified end to end on Android.** One file changed:
+  `lib/main.dart`, 25 insertions / 3 deletions (the 3 deletions are a doc-comment reword).
+  - `_signInWithGoogle()` method added to the existing `_TempDebugSignInForm`, calling
+    `ref.read(authRepositoryProvider).signInWithGoogle()` — the already-implemented repository
+    method, which was **not modified**.
+  - `OutlinedButton` labelled `[TEMP] Sign in with Google` added below the existing email button,
+    respecting the same `_busy`/`_error` pattern.
+  - No new import, no new abstraction, no new provider, no Firebase configuration change, no
+    Android Gradle change, no `google-services.json` change, no `pubspec.yaml` change.
+- **Quality gates all passed.**
+  - `dart analyze lib/main.dart`: no issues.
+  - Focused `sign_out_guard_test.dart`: 9/9 passed.
+  - Full `flutter test`: +167 reporter events, all passed (this is the expanded reporter's event
+    total, not a source test count). Source test count unchanged at 159 — no test files modified.
+  - `git diff --check`: exit 0.
+- **No T-108/T-109/T-113 work was introduced.**
+
+**Device acceptance PASS — physical Android device, serial `8bc34741`, vivo 1920, Android 12.**
+- Google sign-in completed via the `[TEMP] Sign in with Google` button.
+- Firebase Console showed the Google-authenticated user: provider Google, signed-in date
+  7 Sep 2026, UID `UXnGogbd01O3mB2l3b8RfEOmOuz1`.
+- App displayed "Signed in as UXnGogbd01O3mB2l3b8RfEOmOuz1" and the Sign out button.
+- App-side `FirebaseAuth` logcat: `Notifying auth state listeners about user
+  (UXnGogbd01O3mB2l3b8RfEOmOuz1)` — UID matches the Console.
+- **Cancellation:** Google account chooser dismissed; app showed "Google sign-in cancelled." and
+  remained on the signed-out TEMP sign-in screen. No error state, no partial account.
+- **Airplane-mode persistence:** successful Google sign-in → airplane mode → process kill → relaunch
+  → app opened signed in. Airplane-mode icon visible in screenshot.
+- **Unrelated logcat observations (not T-107 failures):** GoogleApiManager / Phenotype API
+  DEVELOPER_ERROR, Firestore transaction MissingPluginException, OpenGLRenderer jank/skipped-frame.
+  Not investigated, not fixed under this ticket.
+
+**Firebase console changes made (if any):**
+- Google sign-in provider was already enabled before T-107.
+- A Google-authenticated user was created during device acceptance (UID above).
+- **One-account-per-email: not independently confirmed; no setting change made.** The Console
+  Authentication → Settings → User actions screen showed Enable create, Enable delete, and Email
+  enumeration protection; it did not establish the one-account-per-email setting.
+- **No Firebase setting was changed.**
+
+**Left in this state:**
+- HEAD is `8ca7dfe` ("Record T-110 commit SHA in WORK_LOG"). origin/main is `8ca7dfe`. 0 ahead / 0 behind.
+- `lib/main.dart` is the only modified source file (unstaged, T-107 implementation).
+- `WORK_LOG.md` is modified (this entry).
+- No T-107 commit yet — commit happens next.
+
+**DOC closeout (outside git):**
+- `Tickets.md` v1.16 → v1.17. T-107 DONE block appended after the Check.
+- `Phases.md` v2.18 → v2.19. New T-107 bullet added to Phase 1 and ticked.
+- `INDEX.md` updated: table cells v1.17 / v2.19, archive paragraph, count 59 → 62.
+- Archives taken before editing: `Tickets-v1.16.md` (sha256 `764e93ae…`, 210025 bytes),
+  `Phases-v2.18.md` (sha256 `a62d29bb…`, 93681 bytes),
+  `INDEX-pre-2026-09-07-t107-closure.md` (sha256 `97e619e8…`, 16268 bytes).
+  All three `cmp` clean against the pre-edit live file.
+
+**Next person should:**
+- Commit: `lib/main.dart` + `WORK_LOG.md` — suggested message:
+  "Close T-107 — Google sign-in end to end on Android"
+- Push.
+- Then backfill the commit SHA into `Tickets.md` v1.17 banner and `WORK_LOG.md` if needed.
+- Confirm the one-account-per-email console setting independently, or record the gap as accepted.
+
+---
 ## 2026-09-06 — Sanmith (with Claude) — Phase 1 (T-110 Phase 1 half DONE — sign-out guard, device acceptance PASS)
 
 **Branch:** main
