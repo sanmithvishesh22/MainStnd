@@ -89,10 +89,9 @@ is always `main` (see `Rules.md`).**
 - **No Firebase setting was changed.**
 
 **Left in this state:**
-- HEAD is `8ca7dfe` ("Record T-110 commit SHA in WORK_LOG"). origin/main is `8ca7dfe`. 0 ahead / 0 behind.
-- `lib/main.dart` is the only modified source file (unstaged, T-107 implementation).
-- `WORK_LOG.md` is modified (this entry).
-- No T-107 commit yet — commit happens next.
+- T-107 committed in `8c8e392` ("Close T-107 — Google sign-in end to end on Android") and pushed
+  to origin/main. HEAD = origin/main = `8c8e39200b5fcf44b603a186cadc9680df25af3c`. 0 ahead / 0 behind.
+- Working tree clean after commit.
 
 **DOC closeout (outside git):**
 - `Tickets.md` v1.16 → v1.17. T-107 DONE block appended after the Check.
@@ -104,10 +103,7 @@ is always `main` (see `Rules.md`).**
   All three `cmp` clean against the pre-edit live file.
 
 **Next person should:**
-- Commit: `lib/main.dart` + `WORK_LOG.md` — suggested message:
-  "Close T-107 — Google sign-in end to end on Android"
-- Push.
-- Then backfill the commit SHA into `Tickets.md` v1.17 banner and `WORK_LOG.md` if needed.
+- Backfill complete — commit SHA `8c8e392` recorded in this entry.
 - Confirm the one-account-per-email console setting independently, or record the gap as accepted.
 
 ---
