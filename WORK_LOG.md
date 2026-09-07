@@ -107,9 +107,9 @@ required.
 - **No Firebase setting was changed.**
 
 **Left in this state:**
-- T-109 implementation is in the working tree: `auth_repository.dart` and `main.dart` modified,
-  both unstaged. No T-109 commit yet — commit SHA will be backfilled after staging and pushing.
-- HEAD = origin/main = `2ec5981e8e4874788091c457c19c63eecd0728ac`. 0 ahead / 0 behind.
+- T-109 committed in `72bc8b0` ("Close T-109 — email/password sign-in, sign-up, password reset
+  on Android") and pushed to origin/main.
+- HEAD = origin/main = `72bc8b0bc18fe883abfaa3563402f16d9eb82844`. 0 ahead / 0 behind.
 
 **DOC closeout (outside git):**
 - `Tickets.md` v1.17 → v1.18. T-109 DONE block appended after the Check.
@@ -121,8 +121,7 @@ required.
   All three `cmp` clean against the pre-edit live file.
 
 **Next person should:**
-- Stage `auth_repository.dart`, `main.dart` and `WORK_LOG.md`; commit, push.
-- Backfill the commit SHA into this entry.
+- Backfill complete — commit SHA `72bc8b0` recorded in this entry.
 - T-108 remains blocked on the console SMS quota gate.
 - Phase 1 exit test behavioural half has not been run.
 
