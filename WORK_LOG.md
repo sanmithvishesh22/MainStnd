@@ -44,6 +44,95 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-08 — Sanmith (with Claude) — Phase 2 Broad Audit completed (read-only, items 53–57)
+
+**Branch:** main
+
+**Did:**
+- **Completed Phase 2 Broad Audit (items 53–57).** READ-ONLY. No source files, tests, dependencies,
+  Firestore rules, DOC files, or generated files were modified. No implementation was performed.
+  No commit was created.
+- **Audit verdict: READY WITH CONDITIONS.**
+  T-201 remains READY. No blocker exists before T-201 implementation.
+  All findings are documentation discrepancies, expected follow-ups, or later-ticket responsibilities.
+- **Audit items completed:**
+  - 53 — Phase 2 documentation read (Tickets.md T-201–T-207, Phases.md exit test, Architecture.md, PRD.md)
+  - 54 — Fuel code + sync foundation audit (FillUp model, Firestore rules, no data/presentation layer)
+  - 55 — T-110 / Firestore rules / timestamps audit
+  - 56 — Mileage / OCR / T-207 / UI audit
+  - 57 — Static verification + final verdict
+- **T-201 through T-207 remain unimplemented and OPEN.**
+- **T-110 Phase 2 remains deferred** (blocked on T-201 sync queue).
+
+**Follow-ups and documentation discrepancies identified (not fixed):**
+1. `Architecture.md` §4 still uses the old Firestore-generated-ID wording; D2's UUID v4 supersedes it.
+2. `Architecture.md` §9 folder structure is stale.
+3. T-204 prompt says "first rules work in the project" — owned-record rules are already deployed;
+   T-204's remaining obligation is the metrics document path for T-207.
+4. T-201 must use the D3a ownership model: rider-owned Drift entity tables do NOT gain ownerUid;
+   `SyncQueueEntries` carries the immutable ownerUid.
+5. D2 should be described as locally generated/stable UUID v4, not deterministic from entity contents.
+6. T-201 must define `updatedAt` versus `syncedAt`/server-timestamp semantics during implementation.
+7. T-206's minSdk requirement (ML Kit needs ≥ SDK 23; current build.gradle.kts delegates to Flutter
+   default ≈ 21) needs verification when T-206 opens.
+8. T-205's "34 tests" wording needs verification against `test/firestore_rules.test.js` when T-205 opens.
+
+**Left in this state:**
+- Phase 2 Broad Audit CLOSED. Verdict: READY WITH CONDITIONS.
+- T-201 READY. Implementation has not begun.
+- Working tree: only WORK_LOG.md dirtied (this entry + D3b entry below, both uncommitted).
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Begin T-201 implementation against the locked D3b contract in
+  `DOC/decisions/D3b-write-barrier-decisions.md`.
+
+---
+
+## 2026-09-08 — Sanmith (with Claude) — D3b write-barrier contract locked (documentation only)
+
+**Branch:** main
+
+**Did:**
+- **Locked the D3b Step 7 write-barrier contract.** The project owner reviewed and accepted §9 A–H
+  of the D3b Step 7 — *Mutex API & Critical-Section Boundary* — report exactly as written, and the
+  contract is now locked pending implementation.
+- **Created the standalone D3b write-barrier decision register:**
+  `DOC/decisions/D3b-write-barrier-decisions.md` (v1.0, written against `main` at
+  `e472a39d30dc40fd1c52384a9f1167da6ab299c0`, working tree clean). The register records §9 A–H
+  (current mutation map, critical-section boundary, transaction boundary, `AppDatabase` API
+  contract, `clearRiderData` contract, read classification, re-entrancy hazards, and the final
+  invariant) verbatim as the auditable contract for T-201 and all later rider-owned writes.
+- **Contract is now documented for T-201.** T-201's ticket text does not mention the mutex or
+  account-transition barrier; this register is the authoritative concurrency contract so the build
+  can be checked against it clause by clause.
+- **T-201 is scheduled to begin implementation on 2026-09-09.**
+- **Documentation only. No implementation was performed.** No source file, Dart code, test,
+  dependency, generated file, or unrelated document was written or changed.
+
+**DOC changes (outside git, archive-first):**
+- `DOC/decisions/D3b-write-barrier-decisions.md` — new file (v1.0); a new document needs no archive.
+- `DOC/INDEX.md` updated (added D3b register row; archive count: 75).
+- Archive created: `INDEX-pre-2026-09-08-d3b-write-barrier.md` (sha256 `b422f803…`, 24722 bytes).
+  Verified byte-identical before editing.
+
+**Left in this state:**
+- D3b write-barrier contract LOCKED. Register written and indexed.
+- Working tree clean (WORK_LOG.md dirtied by this entry; not committed — documentation closeout
+  does not warrant a standalone commit).
+- T-201 ready to begin implementation on 2026-09-09.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Begin T-201 implementation against the locked D3b contract in
+  `DOC/decisions/D3b-write-barrier-decisions.md`.
+
+---
+
 ## 2026-09-08 — Sanmith (with Claude) — Phase 1 CLOSED (Add Bike flow + formal closure)
 
 **Branch:** main
