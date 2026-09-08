@@ -44,4 +44,26 @@ class UserProfileRepository {
       });
     });
   }
+
+  /// Streams the defaultBikeId field from the user profile. Returns null when
+  /// the profile does not exist yet or the field is absent/null.
+  Stream<String?> watchDefaultBikeId(String uid) {
+    return _firestore
+        .collection('users')
+        .doc(uid)
+        .snapshots()
+        .map((doc) {
+          final data = doc.data();
+          if (data == null) return null;
+          return data['defaultBikeId'] as String?;
+        });
+  }
+
+  /// Sets the user's default bike. Called from the composition root after a
+  /// new bike is created -- maintenance never imports this file directly.
+  Future<void> updateDefaultBikeId(String uid, String bikeId) async {
+    await _firestore.collection('users').doc(uid).update({
+      'defaultBikeId': bikeId,
+    });
+  }
 }

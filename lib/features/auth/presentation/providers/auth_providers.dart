@@ -55,3 +55,11 @@ final userProfileBootstrapProvider = FutureProvider<void>((ref) async {
   final repo = ref.watch(userProfileRepositoryProvider);
   await repo.ensureUserProfileExists(user);
 });
+
+/// Streams the current user's defaultBikeId. The composition root watches this
+/// to decide which bike is labelled "Default" in the list.
+final defaultBikeIdStreamProvider =
+    StreamProvider.family<String?, String>((ref, uid) {
+      final repo = ref.watch(userProfileRepositoryProvider);
+      return repo.watchDefaultBikeId(uid);
+    });

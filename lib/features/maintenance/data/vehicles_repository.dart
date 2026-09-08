@@ -68,6 +68,29 @@ class VehiclesRepository {
     }
   }
 
+  /// Single row by primary key -- the canonical display-name lookup.
+  ///
+  /// Returns null when the vehicleId is not in the local catalog (rare: only
+  /// possible if reference data has not hydrated yet for this id).
+  Future<VehicleRow?> findById(String vehicleId) async {
+    return (_db.select(_db.vehicles)
+          ..where((Vehicles t) => t.vehicleId.equals(vehicleId)))
+        .getSingleOrNull();
+  }
+
+  /// The canonical display name for a vehicle row.
+  ///
+  /// "$brand $model" when variant is null, blank, or "Standard".
+  /// "$brand $model $variant" otherwise.
+  static String displayName(VehicleRow row) {
+    final variant = (row.variant ?? '').trim();
+    if (variant.isEmpty ||
+        variant.toLowerCase() == 'standard') {
+      return '${row.brand} ${row.model}';
+    }
+    return '${row.brand} ${row.model} $variant';
+  }
+
   static VehicleCandidate _toCandidate(VehicleRow row) => VehicleCandidate(
     vehicleId: row.vehicleId,
     brand: row.brand,

@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/database_provider.dart';
-import '../../data/bike_summary.dart';
+import '../../data/bike_repository.dart';
 import '../../data/service_interval_rules_repository.dart';
 import '../../data/service_records_repository.dart';
 import '../../data/unresolved_capture_repository.dart';
@@ -27,8 +27,8 @@ final serviceRecordsRepositoryProvider = Provider<ServiceRecordsRepository>((
   return ServiceRecordsRepository();
 });
 
-final bikeSummaryRepositoryProvider = Provider<BikeSummaryRepository>((ref) {
-  return BikeSummaryRepository();
+final bikeRepositoryProvider = Provider<BikeRepository>((ref) {
+  return BikeRepository();
 });
 
 final reminderCalculatorProvider = Provider<ReminderCalculator>((ref) {
@@ -49,25 +49,42 @@ final vehicleResolverProvider = Provider<VehicleResolver>((ref) {
 });
 
 // ---------------------------------------------------------------
-// Bike (placeholder — see BikeSummary's doc comment)
+// Bike
 // ---------------------------------------------------------------
+
+/// Streams all bikes for a user.
+final bikesStreamProvider =
+    StreamProvider.family<List<Bike>, String>((ref, uid) {
+      final repo = ref.watch(bikeRepositoryProvider);
+      return repo.watchAll(uid);
+    });
 
 /// Streams `users/{uid}/bikes/{bikeId}`, keyed by both.
 ///
 /// T-111: the uid arrives as part of the family key instead of being read
 /// out of the auth feature. A signed-in uid is the caller's fact, and the
-/// caller is `main.dart` — the composition root, and the only file allowed
-/// to touch two features — so maintenance no longer imports
+/// caller is `main.dart` -- the composition root, and the only file allowed
+/// to touch two features -- so maintenance no longer imports
 /// `auth_providers.dart` and the pre-commit allowlist entry that permitted
 /// it is gone with it. There is no null case left to handle: a caller with
 /// no uid has nothing to ask for.
-final bikeSummaryStreamProvider =
-    StreamProvider.family<BikeSummary, ({String uid, String bikeId})>((
+final bikeStreamProvider =
+    StreamProvider.family<Bike, ({String uid, String bikeId})>((
       ref,
       key,
     ) {
-      final repo = ref.watch(bikeSummaryRepositoryProvider);
-      return repo.watch(userId: key.uid, bikeId: key.bikeId);
+      final repo = ref.watch(bikeRepositoryProvider);
+      return repo.watch(uid: key.uid, bikeId: key.bikeId);
+    });
+
+/// Canonical display name for a vehicleId, looked up from the local Drift
+/// catalog. Returns null if the catalog has not hydrated this vehicle yet.
+final vehicleDisplayNameProvider =
+    FutureProvider.family<String?, String>((ref, vehicleId) async {
+      final repo = ref.watch(vehiclesRepositoryProvider);
+      final row = await repo.findById(vehicleId);
+      if (row == null) return null;
+      return VehiclesRepository.displayName(row);
     });
 
 // ---------------------------------------------------------------
@@ -97,19 +114,29 @@ final serviceRecordsStreamProvider =
 /// nothing left in the schedule to remind about.
 ///
 /// Combines three async sources (bike, service rules, service
-/// records) — written as nested `.when()` rather than a
+/// records) -- written as nested `.when()` rather than a
 /// multi-provider combinator package, matching the plain-Riverpod
 /// style already established elsewhere in the app (no codegen /
 /// extra packages in use).
 ///
 /// Shares its family key shape with the two providers it composes, so the
 /// key passes straight through rather than being unpacked and rebuilt.
+///
+/// purchaseDate: when null (bike added without it), the time-based half of
+/// the reminder cannot fire, so this provider returns null in that case
+/// rather than fabricating a date.
 final nextServiceReminderProvider =
     FutureProvider.family<ServiceReminder?, ({String uid, String bikeId})>((
       ref,
       key,
     ) async {
-      final bike = await ref.watch(bikeSummaryStreamProvider(key).future);
+      final bike = await ref.watch(bikeStreamProvider(key).future);
+
+      // purchaseDate is not collected during Add Bike (D18). Without it the
+      // time-based trigger has no anchor. Return null rather than inventing
+      // a date -- the user can add purchaseDate later.
+      if (bike.purchaseDate == null) return null;
+
       final rule = await ref.watch(
         serviceIntervalRuleProvider(bike.vehicleId).future,
       );
@@ -121,8 +148,8 @@ final nextServiceReminderProvider =
 
       return calculator.computeReminder(
         entry: entry,
-        purchaseDate: bike.purchaseDate,
-        currentOdometerKm: bike.currentOdometerKm,
+        purchaseDate: bike.purchaseDate!,
+        currentOdometerKm: bike.currentOdometer,
       );
     });
 

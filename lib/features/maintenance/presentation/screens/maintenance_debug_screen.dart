@@ -29,7 +29,7 @@ class MaintenanceDebugScreen extends ConsumerStatefulWidget {
 
   /// The signed-in rider's uid, passed down from `main.dart` rather than
   /// read from the auth feature — see T-111 and the doc comment on
-  /// [bikeSummaryStreamProvider].
+  /// [bikeStreamProvider].
   final String uid;
 
   @override

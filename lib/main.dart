@@ -6,7 +6,10 @@ import 'core/firebase/firestore_config.dart';
 import 'core/sync/reference_data_hydrator.dart';
 import 'features/auth/domain/sign_out_guard.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
+import 'features/maintenance/data/bike_repository.dart';
 import 'features/maintenance/presentation/providers/maintenance_providers.dart';
+import 'features/maintenance/presentation/screens/add_bike_screen.dart';
+import 'features/maintenance/presentation/screens/bike_list_screen.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
 
 Future<void> main() async {
@@ -43,12 +46,8 @@ class MainStndApp extends StatelessWidget {
   }
 }
 
-/// Temporary root screen — routes based on auth state until real
-/// login/home screens exist (your teammate's UI work). Reading
-/// userProfileBootstrapProvider here is what makes automatic
-/// `/users/{uid}` creation actually happen on sign-in — see
-/// mainstnd-auth-complete's README for why this has to be watched
-/// somewhere near the app root.
+/// Routes based on auth state. Reading userProfileBootstrapProvider here is
+/// what makes automatic `/users/{uid}` creation actually happen on sign-in.
 class _AuthGate extends ConsumerWidget {
   const _AuthGate();
   @override
@@ -70,14 +69,13 @@ class _AuthGate extends ConsumerWidget {
         if (user != null) {
           ref.watch(referenceDataRefreshProvider);
         }
-        return Scaffold(
-          appBar: AppBar(title: const Text('MainStnd')),
-          body: Center(
-            child: user == null
-                ? const _TempDebugSignInForm()
-                : _SignedInHome(uid: user.uid),
-          ),
-        );
+        if (user == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('MainStnd')),
+            body: const Center(child: _TempDebugSignInForm()),
+          );
+        }
+        return _SignedInHome(uid: user.uid);
       },
       loading: () => const Scaffold(
         body: Center(child: CircularProgressIndicator()),
@@ -89,24 +87,16 @@ class _AuthGate extends ConsumerWidget {
   }
 }
 
-/// Signed-in placeholder — was previously just a text summary with no
-/// way to reach anything. Adds a single button to the maintenance
-/// debug screen (TEMP-DEBUG, see maintenance_debug_screen.dart's doc
-/// comment) so nextServiceReminderProvider can be checked against
-/// real Firestore data. Delete the button once real navigation/home
-/// UI exists.
+/// Signed-in home -- watches the user's bikes and routes accordingly.
 ///
-/// This is also where the signed-in uid crosses from auth into
-/// maintenance (T-111). The composition root is the one place allowed to
-/// know both features, so maintenance takes the uid as an argument
-/// instead of importing `auth_providers.dart` for it.
+/// This is the composition root for the bike flow. It is the one place allowed
+/// to know both features, so maintenance takes the uid and the
+/// defaultBikeId-update callback as arguments instead of importing
+/// `auth_providers.dart` for them (T-111).
 ///
 /// T-110's Phase 1 half is wired here for the same reason: the refusal needs a
 /// fact from maintenance and an action from auth, and neither feature may
-/// import the other. [SignOutGuard] takes both as functions and this file
-/// supplies them. The button and the message are TEMP-DEBUG like everything
-/// else on this screen — the real confirmation UI is the teammate's, and this
-/// deliberately does not build one.
+/// import the other.
 class _SignedInHome extends ConsumerStatefulWidget {
   const _SignedInHome({required this.uid});
 
@@ -119,6 +109,12 @@ class _SignedInHome extends ConsumerStatefulWidget {
 class _SignedInHomeState extends ConsumerState<_SignedInHome> {
   String? _signOutRefusal;
   bool _signingOut = false;
+
+  Future<void> _updateDefaultBikeId(String bikeId) {
+    return ref
+        .read(userProfileRepositoryProvider)
+        .updateDefaultBikeId(widget.uid, bikeId);
+  }
 
   Future<void> _signOut() async {
     setState(() {
@@ -134,8 +130,6 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome> {
       );
       final outcome = await guard();
       if (!mounted) return;
-      // On signedOut there is nothing to do: authStateChangesProvider emits
-      // null and _AuthGate rebuilds into the signed-out branch.
       if (outcome == SignOutOutcome.refusedUnresolvedCapture) {
         setState(() => _signOutRefusal = SignOutGuard.refusalMessage);
       }
@@ -146,43 +140,207 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          'Signed in as ${widget.uid}\n\n'
-          'Check Firestore console — a /users/${widget.uid} profile should exist.',
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 24),
-        ElevatedButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => MaintenanceDebugScreen(uid: widget.uid),
-            ),
-          ),
-          child: const Text('[TEMP] Open Maintenance Debug'),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton(
-          onPressed: _signingOut ? null : _signOut,
-          child: const Text('Sign out'),
-        ),
-        if (_signOutRefusal != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 12, left: 24, right: 24),
-            child: Text(
-              _signOutRefusal!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.red),
-            ),
-          ),
-      ],
+    final bikesAsync = ref.watch(bikesStreamProvider(widget.uid));
+    final defaultBikeIdAsync = ref.watch(
+      defaultBikeIdStreamProvider(widget.uid),
+    );
+
+    return bikesAsync.when(
+      loading: () => const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      ),
+      error: (err, _) => Scaffold(
+        appBar: AppBar(title: const Text('MainStnd')),
+        body: Center(child: Text('Error loading bikes: $err')),
+      ),
+      data: (bikes) {
+        final String? defaultBikeId = defaultBikeIdAsync.valueOrNull;
+
+        // No bikes -- go directly to Add Bike.
+        if (bikes.isEmpty) {
+          return _NoBikesHome(
+            uid: widget.uid,
+            updateDefaultBikeId: _updateDefaultBikeId,
+            signingOut: _signingOut,
+            signOutRefusal: _signOutRefusal,
+            onSignOut: _signOut,
+          );
+        }
+
+        // Has bikes -- show bike list.
+        return _BikeListHome(
+          uid: widget.uid,
+          bikes: bikes,
+          defaultBikeId: defaultBikeId,
+          updateDefaultBikeId: _updateDefaultBikeId,
+          signingOut: _signingOut,
+          signOutRefusal: _signOutRefusal,
+          onSignOut: _signOut,
+        );
+      },
     );
   }
 }
 
-/// TEMP-DEBUG — not real login UI. Delete once the teammate builds
+/// Shown when the user has no bikes. Presents Add Bike directly with a
+/// sign-out button and developer debug access.
+class _NoBikesHome extends StatelessWidget {
+  const _NoBikesHome({
+    required this.uid,
+    required this.updateDefaultBikeId,
+    required this.signingOut,
+    required this.signOutRefusal,
+    required this.onSignOut,
+  });
+
+  final String uid;
+  final Future<void> Function(String) updateDefaultBikeId;
+  final bool signingOut;
+  final String? signOutRefusal;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('MainStnd'),
+        actions: [
+          // Developer debug access -- preserves maintenance_debug_screen.
+          IconButton(
+            icon: const Icon(Icons.bug_report),
+            tooltip: 'Debug tools',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => MaintenanceDebugScreen(uid: uid),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Welcome to MainStnd!\n\nAdd your first bike to get started.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AddBikeScreen(
+                    uid: uid,
+                    updateDefaultBikeId: updateDefaultBikeId,
+                    onBikeAdded: (_) => Navigator.of(context).pop(),
+                  ),
+                ),
+              ),
+              child: const Text('Add Bike'),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton(
+              onPressed: signingOut ? null : onSignOut,
+              child: const Text('Sign out'),
+            ),
+            if (signOutRefusal != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12, left: 24, right: 24),
+                child: Text(
+                  signOutRefusal!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.red),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when the user already has bikes. Delegates to BikeListScreen and
+/// adds the sign-out button and developer debug access in the app bar.
+class _BikeListHome extends StatelessWidget {
+  const _BikeListHome({
+    required this.uid,
+    required this.bikes,
+    required this.defaultBikeId,
+    required this.updateDefaultBikeId,
+    required this.signingOut,
+    required this.signOutRefusal,
+    required this.onSignOut,
+  });
+
+  final String uid;
+  final List<Bike> bikes;
+  final String? defaultBikeId;
+  final Future<void> Function(String) updateDefaultBikeId;
+  final bool signingOut;
+  final String? signOutRefusal;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('My Bikes'),
+        actions: [
+          // Developer debug access.
+          IconButton(
+            icon: const Icon(Icons.bug_report),
+            tooltip: 'Debug tools',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => MaintenanceDebugScreen(uid: uid),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout),
+            tooltip: signingOut ? 'Signing out...' : 'Sign out',
+            onPressed: signingOut ? null : onSignOut,
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (signOutRefusal != null)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                signOutRefusal!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.red),
+              ),
+            ),
+          Expanded(
+            child: BikeListScreen(
+              uid: uid,
+              defaultBikeId: defaultBikeId,
+              bikes: bikes,
+              updateDefaultBikeId: updateDefaultBikeId,
+            ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AddBikeScreen(
+              uid: uid,
+              updateDefaultBikeId: updateDefaultBikeId,
+              onBikeAdded: (_) => Navigator.of(context).pop(),
+            ),
+          ),
+        ),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+
+/// TEMP-DEBUG -- not real login UI. Delete once the teammate builds
 /// the actual sign-in screen(s) (per mainstnd-auth-requirements.md:
 /// Phone, Google, Email/Password). This wires email/password (sign-in,
 /// sign-up, password reset) and Google sign-in, only to make it possible
@@ -218,8 +376,6 @@ class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
         email: _emailController.text.trim(),
         password: _passwordController.text,
       );
-      // No further action needed — authStateChangesProvider will pick
-      // up the change and _AuthGate will rebuild automatically.
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
@@ -295,7 +451,7 @@ class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
             'Signed out — auth repository is wired and ready.\n\n'
             '[TEMP-DEBUG] sign in below to test against real data. '
             'Create a test user first in the Firebase console '
-            '(Authentication tab \u2192 Add user).',
+            '(Authentication tab → Add user).',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.grey),
           ),

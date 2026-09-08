@@ -492,6 +492,145 @@ describe('Server-authoritative collections', () => {
   });
 });
 
+describe('Add Bike D18 field set', () => {
+  // D18: Add Bike writes exactly vehicleId + currentOdometer +
+  // registrationNumber + createdAt. purchaseDate and photoUrl are NOT
+  // collected. The rules use hasOnly() so this subset must be accepted.
+
+  const d18Bike = {
+    vehicleId: 'test_vehicle',
+    currentOdometer: 0,
+    registrationNumber: 'KA02LN1123',
+    createdAt: new Date('2026-09-07T00:00:00Z'),
+  };
+
+  it('accepts the 4-field D18 shape on create', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/d18-bike`),
+        d18Bike,
+      ),
+    );
+  });
+
+  it('accepts D18 shape with zero odometer', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/d18-zero-odo`),
+        { ...d18Bike, currentOdometer: 0 },
+      ),
+    );
+  });
+
+  it('rejects an extra field not in the hasOnly list', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/d18-extra`),
+        { ...d18Bike, nickname: 'My Ride' },
+      ),
+    );
+  });
+
+  it('accepts D18 shape with null registrationNumber', async () => {
+    // The model permits null for backward compatibility; the UI enforces
+    // non-empty. The rules must not reject null.
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/d18-null-reg`),
+        { ...d18Bike, registrationNumber: null },
+      ),
+    );
+  });
+
+  it('rejects D18 shape with negative odometer', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/d18-neg-odo`),
+        { ...d18Bike, currentOdometer: -1 },
+      ),
+    );
+  });
+
+  it('rejects D18 shape without vehicleId', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/d18-no-vid`),
+        {
+          currentOdometer: 0,
+          registrationNumber: 'KA02LN1123',
+          createdAt: new Date('2026-09-07T00:00:00Z'),
+        },
+      ),
+    );
+  });
+
+  it('rejects D18 shape with empty vehicleId', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/d18-empty-vid`),
+        { ...d18Bike, vehicleId: '' },
+      ),
+    );
+  });
+});
+
+describe('User profile defaultBikeId', () => {
+  it('allows owner to update defaultBikeId on their profile', async () => {
+    const db = dbFor(OWNER_UID);
+
+    // Create the user profile first.
+    await setDoc(doc(db, `/users/${OWNER_UID}`), {
+      displayName: 'Test User',
+      phoneNumber: null,
+      email: 'test@example.com',
+      createdAt: new Date('2026-09-07T00:00:00Z'),
+      defaultBikeId: null,
+    });
+
+    await assertSucceeds(
+      updateDoc(doc(db, `/users/${OWNER_UID}`), {
+        defaultBikeId: 'some-bike-id',
+      }),
+    );
+  });
+
+  it('denies another user from updating the profile', async () => {
+    // Seed the profile via admin.
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, `/users/${OWNER_UID}`), {
+        displayName: 'Test User',
+        phoneNumber: null,
+        email: 'test@example.com',
+        createdAt: new Date('2026-09-07T00:00:00Z'),
+        defaultBikeId: null,
+      });
+    });
+
+    const db = dbFor(OTHER_UID);
+
+    await assertFails(
+      updateDoc(doc(db, `/users/${OWNER_UID}`), {
+        defaultBikeId: 'hijacked-bike-id',
+      }),
+    );
+  });
+});
+
 describe('Removed / unknown collections', () => {
   it('denies client access to costBenchmarks', async () => {
     const db = dbFor(OWNER_UID);

@@ -44,6 +44,86 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-08 — Sanmith (with Claude) — Phase 1 CLOSED (Add Bike flow + formal closure)
+
+**Branch:** main
+
+**Did:**
+- **Formally closed Phase 1.** The corrected v2.22 exit criterion is satisfied by the accepted
+  evidence. HEAD before closeout: `4c9ae0944f5d646a8ade5e2ad0f285ed743faf6a` (== origin/main).
+- **Committed the Add Bike implementation** — the last Phase 1 code change. Files:
+  - New: `bike_repository.dart` (Bike model + BikeRepository, replacing BikeSummary),
+    `add_bike_screen.dart` (two-stage flow backed by T-104 resolver), `bike_list_screen.dart`,
+    `bike_detail_screen.dart` (4-tab: Service, Warranty/Rides/Fuel as "Coming soon" placeholders),
+    `bike_repository_test.dart`.
+  - Modified: `main.dart` (composition-root wiring), `user_profile_repository.dart`
+    (`updateDefaultBikeId`), `auth_providers.dart`, `vehicles_repository.dart` (`findById` +
+    `displayName`), `maintenance_providers.dart` (BikeSummary→Bike rename, `bikesStreamProvider`,
+    `vehicleDisplayNameProvider`), `maintenance_debug_screen.dart`, `firestore_rules.test.js`
+    (+139 lines, bike collection rules).
+  - Deleted: `bike_summary.dart` (intentional retirement — replaced by `bike_repository.dart`).
+- **Add Bike contract:** `.doc()` for ID generation, `.set()` for write, payload is exactly
+  `{vehicleId, currentOdometer, registrationNumber, createdAt}`. No `purchaseDate` fabricated,
+  no `photoUrl` fabricated. `defaultBikeId` updated after successful creation; bike is NOT deleted
+  if the default-update fails. Multiple bikes supported. T-104 resolver is the authoritative
+  resolution path — no manual `bikeId` entry in rider UI.
+- **T-108 remains DEFERRED** — not completed, not cut, not a Phase 1 blocker. Its ticket, acceptance
+  criteria and Check are intact.
+- **T-113 remains UNSCHEDULED.**
+- **No Phase 3 work started.** No T-108 implementation. No T-113 implementation.
+
+**Corrected v2.22 exit criterion (the criterion Phase 1 closed against):**
+> Airplane mode, app freshly launched: a previously resolved bike remains available from
+> local/offline state, its catalog identity and locally hydrated reference data remain available
+> without network, and the Phase 1 sign-out guard refuses sign-out while an unresolved-vehicle
+> capture exists. The pre-commit hook's allowlist is empty. Unscoped `dart analyze` reports no
+> issues and `flutter test` passes.
+
+**Evidence — kept distinct:**
+- **Static (accepted verification, not re-run during the closeout commit):**
+  `flutter analyze` PASS (clean), `flutter test` PASS (189 tests), Firestore rules PASS (46/46),
+  `pre-commit` PASS (exit 0, `ALLOWLIST == set()`), `git diff --check` PASS (clean).
+  The flutter/firebase gates were run during the accepted verification pass; the closeout
+  environment has no Flutter/Firebase toolchain, so they were not freshly re-executed.
+  `git diff --check` and the empty-allowlist hook were mechanically re-confirmed during closeout.
+- **Android device:**
+  Previously resolved bike remains available offline after fresh airplane-mode launch. Catalog
+  identity and locally hydrated reference data remain available without network. All four
+  bike-detail sections reachable. Warranty/Rides/Fuel show "Coming soon" (expected placeholders,
+  not a Phase 1 failure). Service shows "No upcoming service found" (expected — Add Bike
+  intentionally does not collect `purchaseDate`).
+- **Sign-out guard:**
+  T-104 sign-out-refusal logic covered by automated test (part of the 189 passing tests).
+  **A live unresolved-capture sign-out demonstration was NOT performed at closeout because no
+  suitable current capture was available. It is not claimed to have been performed.**
+- **Documentation correction:**
+  The v2.22 exit-criterion correction (the "real service intervals and warranty window" output
+  clause relocated to Phase 3) is what made the phase closable against a criterion its own
+  tickets deliver. That correction was documentation-only and already applied before this entry.
+
+**DOC changes (outside git, archive-first):**
+- `Phases.md` v2.22 → v2.23 (Phase 1 CLOSED, v2.23 banner, closure paragraph under Phase 1 header).
+- `Tickets.md` v1.20 → v1.21 (v1.21 banner, Phase 1 closure marker under header).
+- `INDEX.md` updated (version table: Phases v2.23, Tickets v1.21; archive count: 74).
+- Archives created: `Phases-v2.22.md` (sha256 `64d22021…`), `Tickets-v1.20.md` (sha256
+  `1fc975d6…`), `INDEX-pre-2026-09-08-phase1-closure.md` (sha256 `4ac462f7…`). All verified
+  byte-identical before editing.
+
+**Left in this state:**
+- Phase 1 CLOSED. Phase 2 not started.
+- Working tree clean after commit+push.
+- T-108 deferred (live ticket, acceptance criteria intact).
+- T-113 unscheduled.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Begin Phase 2 planning if ready.
+- T-108 may be attempted in a final window if sufficient time remains.
+
+---
+
 ## 2026-09-07 — Sanmith (with Claude) — Phase 1 (T-108 DEFERRED — scope decision, documentation only)
 
 **Branch:** main
