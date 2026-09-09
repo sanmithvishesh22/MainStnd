@@ -4488,6 +4488,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SyncQueueEntriesTable syncQueueEntries = $SyncQueueEntriesTable(
     this,
   );
+  late final $RiderMetricsTable riderMetrics = $RiderMetricsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4499,6 +4500,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     unresolvedBikeCaptures,
     fillUps,
     syncQueueEntries,
+    riderMetrics,
   ];
 }
 
@@ -6602,4 +6604,428 @@ class $AppDatabaseManager {
       $$FillUpsTableTableManager(_db, _db.fillUps);
   $$SyncQueueEntriesTableTableManager get syncQueueEntries =>
       $$SyncQueueEntriesTableTableManager(_db, _db.syncQueueEntries);
+  $$RiderMetricsTableTableManager get riderMetrics =>
+      $$RiderMetricsTableTableManager(_db, _db.riderMetrics);
 }
+
+// ---------------------------------------------------------------------------
+// RiderMetrics generated code (manually authored — build_runner unavailable)
+// ---------------------------------------------------------------------------
+
+class $RiderMetricsTable extends RiderMetrics
+    with TableInfo<$RiderMetricsTable, RiderMetricsRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RiderMetricsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _ownerUidMeta = const VerificationMeta(
+    'ownerUid',
+  );
+  @override
+  late final GeneratedColumn<String> ownerUid = GeneratedColumn<String>(
+    'owner_uid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fillUpsLoggedMeta = const VerificationMeta(
+    'fillUpsLogged',
+  );
+  @override
+  late final GeneratedColumn<int> fillUpsLogged = GeneratedColumn<int>(
+    'fill_ups_logged',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [ownerUid, fillUpsLogged, updatedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'rider_metrics';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RiderMetricsRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('owner_uid')) {
+      context.handle(
+        _ownerUidMeta,
+        ownerUid.isAcceptableOrUnknown(data['owner_uid']!, _ownerUidMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ownerUidMeta);
+    }
+    if (data.containsKey('fill_ups_logged')) {
+      context.handle(
+        _fillUpsLoggedMeta,
+        fillUpsLogged.isAcceptableOrUnknown(
+          data['fill_ups_logged']!,
+          _fillUpsLoggedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {ownerUid};
+  @override
+  RiderMetricsRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RiderMetricsRow(
+      ownerUid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_uid'],
+      )!,
+      fillUpsLogged: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}fill_ups_logged'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $RiderMetricsTable createAlias(String alias) {
+    return $RiderMetricsTable(attachedDatabase, alias);
+  }
+}
+
+class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
+  final String ownerUid;
+  final int fillUpsLogged;
+  final DateTime updatedAt;
+  const RiderMetricsRow({
+    required this.ownerUid,
+    required this.fillUpsLogged,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['owner_uid'] = Variable<String>(ownerUid);
+    map['fill_ups_logged'] = Variable<int>(fillUpsLogged);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  RiderMetricsCompanion toCompanion(bool nullToAbsent) {
+    return RiderMetricsCompanion(
+      ownerUid: Value(ownerUid),
+      fillUpsLogged: Value(fillUpsLogged),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory RiderMetricsRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RiderMetricsRow(
+      ownerUid: serializer.fromJson<String>(json['ownerUid']),
+      fillUpsLogged: serializer.fromJson<int>(json['fillUpsLogged']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'ownerUid': serializer.toJson<String>(ownerUid),
+      'fillUpsLogged': serializer.toJson<int>(fillUpsLogged),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  RiderMetricsRow copyWith({
+    String? ownerUid,
+    int? fillUpsLogged,
+    DateTime? updatedAt,
+  }) => RiderMetricsRow(
+    ownerUid: ownerUid ?? this.ownerUid,
+    fillUpsLogged: fillUpsLogged ?? this.fillUpsLogged,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  RiderMetricsRow copyWithCompanion(RiderMetricsCompanion data) {
+    return RiderMetricsRow(
+      ownerUid: data.ownerUid.present ? data.ownerUid.value : this.ownerUid,
+      fillUpsLogged: data.fillUpsLogged.present
+          ? data.fillUpsLogged.value
+          : this.fillUpsLogged,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RiderMetricsRow(')
+          ..write('ownerUid: $ownerUid, ')
+          ..write('fillUpsLogged: $fillUpsLogged, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(ownerUid, fillUpsLogged, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RiderMetricsRow &&
+          other.ownerUid == this.ownerUid &&
+          other.fillUpsLogged == this.fillUpsLogged &&
+          other.updatedAt == this.updatedAt);
+}
+
+class RiderMetricsCompanion extends UpdateCompanion<RiderMetricsRow> {
+  final Value<String> ownerUid;
+  final Value<int> fillUpsLogged;
+  final Value<DateTime> updatedAt;
+  const RiderMetricsCompanion({
+    this.ownerUid = const Value.absent(),
+    this.fillUpsLogged = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  RiderMetricsCompanion.insert({
+    required String ownerUid,
+    this.fillUpsLogged = const Value.absent(),
+    required DateTime updatedAt,
+  })  : ownerUid = Value(ownerUid),
+        updatedAt = Value(updatedAt);
+  static Insertable<RiderMetricsRow> custom({
+    Expression<String>? ownerUid,
+    Expression<int>? fillUpsLogged,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (ownerUid != null) 'owner_uid': ownerUid,
+      if (fillUpsLogged != null) 'fill_ups_logged': fillUpsLogged,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  RiderMetricsCompanion copyWith({
+    Value<String>? ownerUid,
+    Value<int>? fillUpsLogged,
+    Value<DateTime>? updatedAt,
+  }) {
+    return RiderMetricsCompanion(
+      ownerUid: ownerUid ?? this.ownerUid,
+      fillUpsLogged: fillUpsLogged ?? this.fillUpsLogged,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (ownerUid.present) {
+      map['owner_uid'] = Variable<String>(ownerUid.value);
+    }
+    if (fillUpsLogged.present) {
+      map['fill_ups_logged'] = Variable<int>(fillUpsLogged.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RiderMetricsCompanion(')
+          ..write('ownerUid: $ownerUid, ')
+          ..write('fillUpsLogged: $fillUpsLogged, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+typedef $$RiderMetricsTableCreateCompanionBuilder = RiderMetricsCompanion
+    Function({
+  required String ownerUid,
+  Value<int> fillUpsLogged,
+  required DateTime updatedAt,
+});
+typedef $$RiderMetricsTableUpdateCompanionBuilder = RiderMetricsCompanion
+    Function({
+  Value<String> ownerUid,
+  Value<int> fillUpsLogged,
+  Value<DateTime> updatedAt,
+});
+
+class $$RiderMetricsTableFilterComposer
+    extends Composer<_$AppDatabase, $RiderMetricsTable> {
+  $$RiderMetricsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get ownerUid => $composableBuilder(
+    column: $table.ownerUid,
+    builder: (column) => ColumnFilters(column),
+  );
+  ColumnFilters<int> get fillUpsLogged => $composableBuilder(
+    column: $table.fillUpsLogged,
+    builder: (column) => ColumnFilters(column),
+  );
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RiderMetricsTableOrderingComposer
+    extends Composer<_$AppDatabase, $RiderMetricsTable> {
+  $$RiderMetricsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get ownerUid => $composableBuilder(
+    column: $table.ownerUid,
+    builder: (column) => ColumnOrderings(column),
+  );
+  ColumnOrderings<int> get fillUpsLogged => $composableBuilder(
+    column: $table.fillUpsLogged,
+    builder: (column) => ColumnOrderings(column),
+  );
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RiderMetricsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RiderMetricsTable> {
+  $$RiderMetricsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get ownerUid => $composableBuilder(
+    column: $table.ownerUid,
+    builder: (column) => column,
+  );
+  GeneratedColumn<int> get fillUpsLogged => $composableBuilder(
+    column: $table.fillUpsLogged,
+    builder: (column) => column,
+  );
+  GeneratedColumn<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$RiderMetricsTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $RiderMetricsTable,
+    RiderMetricsRow,
+    $$RiderMetricsTableFilterComposer,
+    $$RiderMetricsTableOrderingComposer,
+    $$RiderMetricsTableAnnotationComposer,
+    $$RiderMetricsTableCreateCompanionBuilder,
+    $$RiderMetricsTableUpdateCompanionBuilder,
+    (
+      RiderMetricsRow,
+      BaseReferences<_$AppDatabase, $RiderMetricsTable, RiderMetricsRow>,
+    ),
+    RiderMetricsRow,
+    PrefetchHooks Function()> {
+  $$RiderMetricsTableTableManager(
+    _$AppDatabase db,
+    $RiderMetricsTable table,
+  ) : super(
+          TableManagerState(
+            db: db,
+            table: table,
+            createFilteringComposer: () =>
+                $$RiderMetricsTableFilterComposer($db: db, $table: table),
+            createOrderingComposer: () =>
+                $$RiderMetricsTableOrderingComposer($db: db, $table: table),
+            createComputedFieldsComposer: () =>
+                $$RiderMetricsTableAnnotationComposer($db: db, $table: table),
+            updateCompanionCallback: ({
+              Value<String> ownerUid = const Value.absent(),
+              Value<int> fillUpsLogged = const Value.absent(),
+              Value<DateTime> updatedAt = const Value.absent(),
+            }) => RiderMetricsCompanion(
+              ownerUid: ownerUid,
+              fillUpsLogged: fillUpsLogged,
+              updatedAt: updatedAt,
+            ),
+            createCompanionCallback: ({
+              required String ownerUid,
+              Value<int> fillUpsLogged = const Value.absent(),
+              required DateTime updatedAt,
+            }) => RiderMetricsCompanion.insert(
+              ownerUid: ownerUid,
+              fillUpsLogged: fillUpsLogged,
+              updatedAt: updatedAt,
+            ),
+            withReferenceMapper: (p0) => p0
+                .map(
+                  (e) => (
+                    e.readTable(table),
+                    BaseReferences(db, table, e),
+                  ),
+                )
+                .toList(),
+            prefetchHooksCallback: null,
+          ),
+        );
+}
+
+typedef $$RiderMetricsTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $RiderMetricsTable,
+    RiderMetricsRow,
+    $$RiderMetricsTableFilterComposer,
+    $$RiderMetricsTableOrderingComposer,
+    $$RiderMetricsTableAnnotationComposer,
+    $$RiderMetricsTableCreateCompanionBuilder,
+    $$RiderMetricsTableUpdateCompanionBuilder,
+    (
+      RiderMetricsRow,
+      BaseReferences<_$AppDatabase, $RiderMetricsTable, RiderMetricsRow>,
+    ),
+    RiderMetricsRow,
+    PrefetchHooks Function()>;

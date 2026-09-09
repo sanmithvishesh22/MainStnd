@@ -227,6 +227,22 @@ class UnresolvedBikeCaptures extends Table {
 // T-201 tables
 // ---------------------------------------------------------------------------
 
+/// Per-rider metrics persisted locally (T-201 Slice 3 / T-207).
+///
+/// One row per ownerUid. fillUpsLogged is incremented atomically with every
+/// successful local FillUp creation (inside the same runRiderWrite transaction).
+/// The row is queued for Firestore sync via SyncQueueEntries with
+/// entityType = 'rider_metrics' so the cloud reflects the local count.
+@DataClassName('RiderMetricsRow')
+class RiderMetrics extends Table {
+  TextColumn get ownerUid => text()();
+  IntColumn get fillUpsLogged => integer().withDefault(const Constant(0))();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {ownerUid};
+}
+
 /// Local fill-up records — the rider-owned entity table for T-201.
 ///
 /// Identified by a locally generated UUID v4 (D2). The UUID is generated once
@@ -393,6 +409,7 @@ class _RiderWriteMutex {
     UnresolvedBikeCaptures,
     FillUps,
     SyncQueueEntries,
+    RiderMetrics,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -405,9 +422,9 @@ class AppDatabase extends _$AppDatabase {
 
   /// v2 adds `unresolved_bike_captures` (T-104). The three reference tables
   /// are untouched by that step. v3 adds `fill_ups` and `sync_queue_entries`
-  /// (T-201 Slice 1).
+  /// (T-201 Slice 1). v4 adds `rider_metrics` (T-201 Slice 3 / T-207).
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -426,6 +443,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 3) {
         await m.createTable(fillUps);
         await m.createTable(syncQueueEntries);
+      }
+      if (from < 4) {
+        await m.createTable(riderMetrics);
       }
     },
   );
@@ -471,5 +491,6 @@ class AppDatabase extends _$AppDatabase {
     await delete(unresolvedBikeCaptures).go();
     await delete(fillUps).go();
     await delete(syncQueueEntries).go();
+    await delete(riderMetrics).go();
   });
 }
