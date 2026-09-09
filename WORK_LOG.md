@@ -44,6 +44,65 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-09 — Sanmith (with Claude) — T-201 Slice 3: FillUp persistence, sync processor, counter
+
+**Branch:** main
+
+**Did:**
+- **Implemented T-201 Slice 3.** Covers FillUp persistence, atomic counter update, outbound sync
+  queue processor, and focused automated tests.
+- **Schema v4 migration** (`app_database.dart`): Added `RiderMetrics` table (`ownerUid` PK,
+  `fillUpsLogged` integer default 0, `updatedAt` dateTime). Bumped `schemaVersion` to 4. Added
+  `if (from < 4) { await m.createTable(riderMetrics); }` migration step. Added
+  `delete(riderMetrics).go()` to `clearRiderData()` so account wipes clear the counter.
+- **`app_database.g.dart` (manual):** No `build_runner` available in the VM. Manually added
+  `$RiderMetricsTable`, `RiderMetricsRow`, `RiderMetricsCompanion`,
+  `$$RiderMetricsTableTableManager` and supporting filter/ordering/annotation composers.
+  Added `riderMetrics` accessor to `_$AppDatabase` and to `$AppDatabaseManager`.
+- **`lib/features/fuel/data/fill_up_repository.dart` (new):** `FillUpRepository.create()` —
+  all four writes inside a single `runRiderWrite` / `db.transaction` so they are atomic.
+  (1) Inserts FillUp row (bikeId NOT stored — D-S3-1/A). (2) Enqueues `fill_up` sync entry
+  with `parentPath = users/{ownerUid}/bikes/{bikeId}`. (3) Upserts `RiderMetrics` incrementing
+  `fillUpsLogged` (D-S3-2/A). (4) Deletes any existing pending `rider_metrics` queue entry
+  then inserts a fresh one (avoids accumulating stale low-count entries on the autoincrement PK).
+- **`lib/core/sync/sync_queue_processor.dart` (new):** `SyncQueueProcessor(db, SyncWriter)` —
+  injectable `SyncWriter = Future<void> Function(String path, Map<String, dynamic> data)` typedef
+  for testability. `processPending(ownerUid)` queries all pending+failed entries for the owner,
+  skips those within the exponential backoff window (`30 * 2^(retryCount-1)` seconds, capped at
+  30 min), reconstructs the payload from the entity row (`fill_up` → FillUp columns;
+  `rider_metrics` → RiderMetrics row), pushes via `SyncWriter` to
+  `{parentPath}/{subCollection}/{entityId}` (D-S3-3/B: `timestamp` is the event DateTime,
+  passed through unchanged). On success: clears `pendingSync` on the FillUp row, deletes the
+  queue entry. On failure: marks `syncStatus = 'failed'`, increments `retryCount`, sets
+  `errorReason` and `lastAttemptedAt`.
+- **`lib/features/fuel/presentation/providers/fuel_providers.dart` (new):** Riverpod providers
+  for `FillUpRepository`, `SyncWriter` (production Firestore `set()`), and `SyncQueueProcessor`.
+- **`test/features/fuel/data/fill_up_repository_test.dart` (new):** 7 tests — inserts row;
+  enqueues fill_up entry with correct parentPath; counter 0→1; counter increments to 3;
+  enqueues rider_metrics entry; bikeId not present on FillUp row or schema;
+  counter and fill_up row are committed atomically (transaction rollback).
+- **`test/core/sync/sync_queue_processor_test.dart` (new):** 7 tests — pushes both entity types
+  and clears queue; clears pendingSync on success; marks failed on push failure; skips entry
+  within backoff window; ignores entries from other owners; fill_up Firestore path structure;
+  rider_metrics payload contains fillUpsLogged.
+
+**Left in this state:**
+- All Slice 3 files written and committed (see commit below).
+- `app_database.g.dart` manually edited — next run of `build_runner` would regenerate and
+  overwrite; the manually-added `RiderMetrics` section must be preserved or regeneration
+  enabled before that run.
+- T-201 Slice 4 (mark-pushed / FillUp read path) and any later slices are not yet started.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Run the new tests (`flutter test test/features/fuel/ test/core/sync/sync_queue_processor_test.dart`)
+  to confirm green before proceeding.
+- Pick up T-201 Slice 4 or whatever Tickets.md names as the next open ticket.
+
+---
+
 ## 2026-09-09 — Sanmith (with Claude) — T-201 Slice 2: D3b write barrier, account-transition safety
 
 **Branch:** main
