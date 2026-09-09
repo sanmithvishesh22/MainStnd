@@ -222,12 +222,132 @@ class UnresolvedBikeCaptures extends Table {
   ];
 }
 
+// ---------------------------------------------------------------------------
+// T-201 tables
+// ---------------------------------------------------------------------------
+
+/// Local fill-up records — the rider-owned entity table for T-201.
+///
+/// Identified by a locally generated UUID v4 (D2). The UUID is generated once
+/// at creation and never regenerated: it serves as the immutable Firestore
+/// document ID for idempotent retries.
+///
+/// No ownerUid column here (D3a): rider-owned Drift entity tables are
+/// single-rider-owned by invariant. ownerUid lives only on SyncQueueEntries.
+@DataClassName('FillUpRow')
+class FillUps extends Table {
+  /// UUID v4 generated locally at creation. Immutable primary key and the
+  /// Firestore document ID used for idempotent sync retries.
+  TextColumn get id => text()();
+
+  /// When the fill-up occurred. Stored as a Drift DateTime (epoch ms).
+  DateTimeColumn get timestamp => dateTime()();
+
+  /// Volume added, in litres. British spelling is canonical throughout the
+  /// codebase (see FillUp domain model and firestore.rules).
+  RealColumn get litres => real()();
+
+  /// Odometer reading in km at the time of the fill-up.
+  IntColumn get odometerKm => integer()();
+
+  /// Whether the tank was filled to full. Defaults false (fail-safe: an
+  /// unknown state is excluded from km/l arithmetic).
+  BoolColumn get isFullTank =>
+      boolean().withDefault(const Constant(false))();
+
+  /// Total cost in Indian Rupees. Null when not recorded.
+  RealColumn get costInr => real().nullable()();
+
+  /// OCR confidence score (0.0–1.0). Null for hand-entered fill-ups.
+  RealColumn get ocrConfidence => real().nullable()();
+
+  /// Whether the rider manually corrected an OCR suggestion.
+  BoolColumn get wasManuallyCorrected =>
+      boolean().withDefault(const Constant(false))();
+
+  /// JSON-encoded list of field names the rider corrected.
+  TextColumn get correctedFields =>
+      text().map(const JsonListConverter()).withDefault(const Constant('[]'))();
+
+  TextColumn get odometerPhotoUrl => text().nullable()();
+  TextColumn get pumpMeterPhotoUrl => text().nullable()();
+  TextColumn get odometerOcrRawText => text().nullable()();
+  TextColumn get pumpMeterOcrRawText => text().nullable()();
+
+  // --- Sync lifecycle fields (T-201) ---
+
+  /// True until the row has been successfully pushed to Firestore.
+  /// New rows start pending; cleared after a confirmed server write.
+  BoolColumn get pendingSync =>
+      boolean().withDefault(const Constant(true))();
+
+  /// Client-side last-write timestamp. Set at local commit; not updated on
+  /// push. Distinct from the Firestore server timestamp (syncedAt) that the
+  /// push worker will record once the row lands.
+  DateTimeColumn get updatedAt => dateTime()();
+
+  /// How many push attempts have been made for this row.
+  IntColumn get retryCount => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Generic outbound sync queue (D1).
+///
+/// One row per pending Firestore write. Entity reconstruction, not payload
+/// snapshots: the push worker re-reads the entity from its own table when
+/// processing a queue entry. This is why there is no `payload` column.
+///
+/// ownerUid is captured from the authenticated rider at entity-creation time
+/// and is immutable. It is set here (not on the entity table) because D3a
+/// settles that rider-owned entity rows do not carry ownerUid.
+@DataClassName('SyncQueueEntryRow')
+class SyncQueueEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// The authenticated rider's Firebase UID, captured at creation. Immutable:
+  /// never replaced with the current Firebase auth UID during processing.
+  TextColumn get ownerUid => text()();
+
+  /// The type of entity this entry refers to, e.g. 'fill_up'.
+  TextColumn get entityType => text()();
+
+  /// The UUID v4 of the entity row (e.g. the FillUp.id). Used by the push
+  /// worker to read the entity back for reconstruction.
+  TextColumn get entityId => text()();
+
+  /// Firestore parent path for the document write,
+  /// e.g. 'users/{uid}/bikes/{bikeId}'.
+  TextColumn get parentPath => text()();
+
+  /// The Firestore operation: 'create', 'update', or 'delete'.
+  TextColumn get operation => text()();
+
+  /// Current sync status: 'pending' or 'failed'.
+  TextColumn get syncStatus => text()();
+
+  /// How many push attempts have been made.
+  IntColumn get retryCount => integer().withDefault(const Constant(0))();
+
+  /// Server-side rejection reason. Null while the entry is only pending.
+  TextColumn get errorReason => text().nullable()();
+
+  /// When this queue entry was created (local time).
+  DateTimeColumn get createdAt => dateTime()();
+
+  /// When the last push attempt was made. Null until the first attempt.
+  DateTimeColumn get lastAttemptedAt => dateTime().nullable()();
+}
+
 @DriftDatabase(
   tables: [
     Vehicles,
     ServiceIntervalRules,
     WarrantyRules,
     UnresolvedBikeCaptures,
+    FillUps,
+    SyncQueueEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -239,9 +359,10 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forApp() : super(driftDatabase(name: 'mainstnd'));
 
   /// v2 adds `unresolved_bike_captures` (T-104). The three reference tables
-  /// are untouched by that step.
+  /// are untouched by that step. v3 adds `fill_ups` and `sync_queue_entries`
+  /// (T-201 Slice 1).
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -256,6 +377,10 @@ class AppDatabase extends _$AppDatabase {
       // stale schema to exactly the devices that already have data.
       if (from < 2) {
         await m.createTable(unresolvedBikeCaptures);
+      }
+      if (from < 3) {
+        await m.createTable(fillUps);
+        await m.createTable(syncQueueEntries);
       }
     },
   );

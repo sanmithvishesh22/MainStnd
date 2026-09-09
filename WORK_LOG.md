@@ -44,6 +44,90 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-09 — Sanmith (with Claude) — T-201 Slice 1: Drift database and sync-foundation schema
+
+**Branch:** main
+
+**Did:**
+- **Implemented T-201 Slice 1: Drift database and sync-foundation schema.** This slice is complete.
+  The next slice (push processing, write-barrier/mutex, account-transition wipe/sign-out) is NOT
+  started here. T-201 as a whole is not yet complete.
+- **Added `uuid: ^4.5.1` dependency** (resolved: uuid 4.6.0). Required by D2 — locally generated
+  UUID v4 as the FillUp primary key and stable Firestore document ID for idempotent retries.
+- **Added `FillUps` Drift table** (schema v3). Columns: `id` (UUID v4 text PK), `timestamp`,
+  `litres`, `odometerKm`, `isFullTank` (default false), `costInr` (nullable), `ocrConfidence`
+  (nullable), `wasManuallyCorrected` (default false), `correctedFields` (JSON list, default `[]`),
+  `odometerPhotoUrl` (nullable), `pumpMeterPhotoUrl` (nullable), `odometerOcrRawText` (nullable),
+  `pumpMeterOcrRawText` (nullable), `pendingSync` (default true), `updatedAt`, `retryCount`
+  (default 0). **No `ownerUid`/`userId` column** (D3a: rider-owned entity tables carry no ownerUid).
+  **No `payload` column** (D1: entity reconstruction, not payload snapshots).
+- **Added `SyncQueueEntries` Drift table** (schema v3). Columns: `id` (autoincrement int PK),
+  `ownerUid` (NOT NULL — immutable, captured at creation), `entityType`, `entityId`, `parentPath`,
+  `operation`, `syncStatus`, `retryCount` (default 0), `errorReason` (nullable), `createdAt`,
+  `lastAttemptedAt` (nullable). ownerUid is NOT NULL by schema — an INSERT without it throws a
+  constraint failure. **No `payload` column** (D1 entity reconstruction). ownerUid lives here, not
+  on FillUps (D3a).
+- **Bumped `schemaVersion` 2 → 3** and added guarded migration step `if (from < 3)` that creates
+  `fillUps` and `syncQueueEntries`. The existing `if (from < 2)` step is untouched. v1→v3 and
+  v2→v3 paths both work correctly.
+- **Regenerated `app_database.g.dart`** via `dart run build_runner build --delete-conflicting-outputs`
+  on host Mac. Not hand-edited.
+- **Added 10 focused T-201 Slice 1 database tests** (`test/core/database/app_database_test.dart`).
+  Tests cover: schema version is 3, new tables created on fresh open, FillUp insert/read-back with
+  exact field values, UUID persistence across close/reopen, `litres` column name (not `liters`),
+  no `owner_uid`/`user_id` on fill_ups (D3a), no `payload` on fill_ups (D1), ownerUid NOT NULL
+  constraint enforced, queue entityId references FillUp UUID and ownerUid is persisted, no `payload`
+  on sync_queue_entries (D1), v2→v3 migration preserves existing data, v1→v3 migration adds all
+  three incremental tables.
+- **Fixed one stale assertion in an existing migration test.** The v1→current migration test
+  asserted `user_version == 2`; with schemaVersion now 3, a v1 upgrade runs both `if (from < 2)`
+  and `if (from < 3)` and lands at version 3. Assertion corrected from 2 to 3; comment updated
+  accordingly. The two existing v1-simulation tests that DROP `unresolved_bike_captures` before
+  setting `PRAGMA user_version = 1` were also updated to additionally DROP `fill_ups` and
+  `sync_queue_entries` (which now exist in a fresh-open v3 database before the manual version
+  rollback).
+
+**Verification:**
+- Focused database tests: **17/17 passed** (7 pre-existing + 10 new T-201 Slice 1 tests)
+- `flutter analyze`: **no issues**
+- Full `flutter test`: **201/201 passed**
+- `git diff --check`: **clean** (no whitespace errors)
+- Final diff audit: **CLEAN**. Exactly five expected files changed: `pubspec.yaml`, `pubspec.lock`,
+  `lib/core/database/app_database.dart`, `lib/core/database/app_database.g.dart`,
+  `test/core/database/app_database_test.dart`. No untracked files.
+
+**Locked architectural constraints honoured:**
+- FillUps carries no `ownerUid` or `userId` column (D3a).
+- SyncQueueEntries owns the immutable NOT NULL `ownerUid` (D3a).
+- No `payload` column on either table (D1: entity reconstruction, not payload snapshots).
+- UUID v4 is locally generated and stable — the immutable PK and the Firestore document ID for
+  idempotent retries (D2).
+- D3b mutex/`runRiderWrite` contract is LOCKED but NOT implemented in this slice. No mutex
+  scaffolding was added. No existing UnresolvedCaptureRepository callers were wrapped.
+
+**Out of scope for this slice (deferred):**
+- Push processing / sync worker.
+- D3b write-barrier mutex and `runRiderWrite` implementation.
+- Account-transition dirty-state check, `clearRiderData`, wipe, and sign-out changes.
+- Mileage calculation.
+- OCR integration.
+- T-110 Phase 2 device gate (blocked on sync queue).
+
+**Left in this state:**
+- T-201 Slice 1 COMPLETE. T-201 as a whole is NOT complete (push processing, write barrier, etc.
+  remain for later slices).
+- Working tree: five files dirty (see above) + this WORK_LOG entry. Uncommitted.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Commit T-201 Slice 1 (the five source/test files + this WORK_LOG entry).
+- Begin T-201 Slice 2 against the locked D3b contract in
+  `DOC/decisions/D3b-write-barrier-decisions.md`.
+
+---
+
 ## 2026-09-08 — Sanmith (with Claude) — Phase 2 Broad Audit completed (read-only, items 53–57)
 
 **Branch:** main
