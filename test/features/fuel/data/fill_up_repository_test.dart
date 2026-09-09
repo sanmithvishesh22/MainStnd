@@ -134,4 +134,173 @@ void main() {
     expect(fillUps, hasLength(1));
     expect(metrics, hasLength(1));
   });
+
+  // ---------------------------------------------------------------------------
+  // T-202 odometer validation
+  // ---------------------------------------------------------------------------
+
+  FillUp makeAt({
+    required int odometerKm,
+    required DateTime timestamp,
+    bool odometerWasReset = false,
+    bool isFullTank = true,
+    double litres = 10.0,
+  }) =>
+      FillUp(
+        id: const Uuid().v4(),
+        timestamp: timestamp,
+        litres: litres,
+        odometerKm: odometerKm,
+        isFullTank: isFullTank,
+        odometerWasReset: odometerWasReset,
+      );
+
+  group('T-202 odometer validation', () {
+    final t0 = DateTime(2026, 9, 1, 8);
+    final t1 = DateTime(2026, 9, 2, 8);
+
+    test('increasing odometer reading is accepted', () async {
+      await repo.create(
+          fillUp: makeAt(odometerKm: 10000, timestamp: t0),
+          bikeId: 'b',
+          ownerUid: 'u');
+      await repo.create(
+          fillUp: makeAt(odometerKm: 10300, timestamp: t1),
+          bikeId: 'b',
+          ownerUid: 'u');
+      expect(await db.select(db.fillUps).get(), hasLength(2));
+    });
+
+    test('first fill-up is accepted (no previous to compare)', () async {
+      await repo.create(
+          fillUp: makeAt(odometerKm: 500, timestamp: t0),
+          bikeId: 'b',
+          ownerUid: 'u');
+      expect(await db.select(db.fillUps).get(), hasLength(1));
+    });
+
+    test('equal odometer reading is accepted (not a decrease)', () async {
+      await repo.create(
+          fillUp: makeAt(odometerKm: 10000, timestamp: t0),
+          bikeId: 'b',
+          ownerUid: 'u');
+      await repo.create(
+          fillUp: makeAt(odometerKm: 10000, timestamp: t1),
+          bikeId: 'b',
+          ownerUid: 'u');
+      expect(await db.select(db.fillUps).get(), hasLength(2));
+    });
+
+    test('decreasing odometer reading is rejected before store', () async {
+      await repo.create(
+          fillUp: makeAt(odometerKm: 12500, timestamp: t0),
+          bikeId: 'b',
+          ownerUid: 'u');
+      await expectLater(
+        repo.create(
+            fillUp: makeAt(odometerKm: 12000, timestamp: t1),
+            bikeId: 'b',
+            ownerUid: 'u'),
+        throwsA(isA<OdometerDecreasedException>()),
+      );
+    });
+
+    test('rejection message names the previous reading', () async {
+      await repo.create(
+          fillUp: makeAt(odometerKm: 12500, timestamp: t0),
+          bikeId: 'b',
+          ownerUid: 'u');
+      try {
+        await repo.create(
+            fillUp: makeAt(odometerKm: 12000, timestamp: t1),
+            bikeId: 'b',
+            ownerUid: 'u');
+        fail('expected OdometerDecreasedException');
+      } on OdometerDecreasedException catch (e) {
+        expect(e.previousOdometerKm, 12500);
+        expect(e.toString(), contains('12500'));
+      }
+    });
+
+    test(
+        'rejected write leaves no row, no new queue entry, no counter change',
+        () async {
+      await repo.create(
+          fillUp: makeAt(odometerKm: 12500, timestamp: t0),
+          bikeId: 'b',
+          ownerUid: 'u');
+      final queueBefore = await db.select(db.syncQueueEntries).get();
+
+      await expectLater(
+        repo.create(
+            fillUp: makeAt(odometerKm: 9000, timestamp: t1),
+            bikeId: 'b',
+            ownerUid: 'u'),
+        throwsA(isA<OdometerDecreasedException>()),
+      );
+
+      expect(await db.select(db.fillUps).get(), hasLength(1));
+      expect(
+          (await db.select(db.riderMetrics).get()).single.fillUpsLogged, 1);
+      expect(await db.select(db.syncQueueEntries).get(),
+          hasLength(queueBefore.length));
+    });
+
+    test('explicit reset accepts a lower reading and starts a new series',
+        () async {
+      await repo.create(
+          fillUp: makeAt(odometerKm: 12500, timestamp: t0),
+          bikeId: 'b',
+          ownerUid: 'u');
+      await repo.create(
+        fillUp: makeAt(
+            odometerKm: 5, timestamp: t1, odometerWasReset: true),
+        bikeId: 'b',
+        ownerUid: 'u',
+      );
+      expect(await db.select(db.fillUps).get(), hasLength(2));
+    });
+
+    test('reset flag persists to the row', () async {
+      await repo.create(
+        fillUp: makeAt(
+            odometerKm: 100, timestamp: t0, odometerWasReset: true),
+        bikeId: 'b',
+        ownerUid: 'u',
+      );
+      expect(
+          (await db.select(db.fillUps).get()).single.odometerWasReset,
+          isTrue);
+    });
+
+    test('reset flag defaults to false', () async {
+      await repo.create(
+          fillUp: makeAt(odometerKm: 100, timestamp: t0),
+          bikeId: 'b',
+          ownerUid: 'u');
+      expect(
+          (await db.select(db.fillUps).get()).single.odometerWasReset,
+          isFalse);
+    });
+
+    test('schema exposes odometer_was_reset with DB default false', () async {
+      final columns = db.fillUps.$columns.map((c) => c.name);
+      expect(columns, contains('odometer_was_reset'));
+      // Insert a raw companion omitting the column -> DB default applies.
+      await db.into(db.fillUps).insert(
+        FillUpsCompanion.insert(
+          id: 'x',
+          timestamp: DateTime(2026, 9, 1),
+          litres: 5.0,
+          odometerKm: 1,
+          updatedAt: DateTime(2026, 9, 1),
+        ),
+      );
+      final row = (await (db.select(db.fillUps)
+                ..where((t) => t.id.equals('x')))
+              .get())
+          .single;
+      expect(row.odometerWasReset, isFalse);
+    });
+  });
 }

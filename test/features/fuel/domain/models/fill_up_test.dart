@@ -21,6 +21,7 @@ void main() {
     'litres': 5.5,
     'odometerKm': 1050,
     'isFullTank': true,
+    'odometerWasReset': true,
     'costInr': 600,
     'ocrConfidence': 0.87,
     'wasManuallyCorrected': true,
@@ -214,7 +215,7 @@ void main() {
   });
 
   group('toFirestore', () {
-    test('a minimal fill-up emits only the five always-present keys', () {
+    test('a minimal fill-up emits only the six always-present keys', () {
       final map = FillUp(
         id: 'x',
         timestamp: timestamp.toDate(),
@@ -228,16 +229,17 @@ void main() {
         'litres',
         'odometerKm',
         'isFullTank',
+        'odometerWasReset',
         'wasManuallyCorrected',
       });
       // `id` is the document id, never a stored field.
       expect(map.containsKey('id'), isFalse);
     });
 
-    test('a fully populated fill-up emits all twelve stored keys', () {
+    test('a fully populated fill-up emits all thirteen stored keys', () {
       final map = parse(fullData()).toFirestore();
       expect(map.keys.toSet(), fullData().keys.toSet());
-      expect(map, hasLength(12));
+      expect(map, hasLength(13));
     });
 
     test('never emits the American spelling', () {

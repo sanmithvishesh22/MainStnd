@@ -2841,6 +2841,21 @@ class $FillUpsTable extends FillUps with TableInfo<$FillUpsTable, FillUpRow> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _odometerWasResetMeta = const VerificationMeta(
+    'odometerWasReset',
+  );
+  @override
+  late final GeneratedColumn<bool> odometerWasReset = GeneratedColumn<bool>(
+    'odometer_was_reset',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("odometer_was_reset" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _costInrMeta = const VerificationMeta(
     'costInr',
   );
@@ -2977,6 +2992,7 @@ class $FillUpsTable extends FillUps with TableInfo<$FillUpsTable, FillUpRow> {
     litres,
     odometerKm,
     isFullTank,
+    odometerWasReset,
     costInr,
     ocrConfidence,
     wasManuallyCorrected,
@@ -3036,6 +3052,15 @@ class $FillUpsTable extends FillUps with TableInfo<$FillUpsTable, FillUpRow> {
         isFullTank.isAcceptableOrUnknown(
           data['is_full_tank']!,
           _isFullTankMeta,
+        ),
+      );
+    }
+    if (data.containsKey('odometer_was_reset')) {
+      context.handle(
+        _odometerWasResetMeta,
+        odometerWasReset.isAcceptableOrUnknown(
+          data['odometer_was_reset']!,
+          _odometerWasResetMeta,
         ),
       );
     }
@@ -3151,6 +3176,10 @@ class $FillUpsTable extends FillUps with TableInfo<$FillUpsTable, FillUpRow> {
         DriftSqlType.bool,
         data['${effectivePrefix}is_full_tank'],
       )!,
+      odometerWasReset: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}odometer_was_reset'],
+      )!,
       costInr: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}cost_inr'],
@@ -3228,6 +3257,13 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
   /// unknown state is excluded from km/l arithmetic).
   final bool isFullTank;
 
+  /// T-202: true when the rider recorded that the odometer was reset, rolled
+  /// over, or replaced at this fill-up. Non-nullable, defaults false. It is the
+  /// only signal separating a legitimate reset (stored, anchors a new odometer
+  /// series) from a rejected decreasing reading — mileage is never computed
+  /// across the boundary.
+  final bool odometerWasReset;
+
   /// Total cost in Indian Rupees. Null when not recorded.
   final double? costInr;
 
@@ -3261,6 +3297,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
     required this.litres,
     required this.odometerKm,
     required this.isFullTank,
+    required this.odometerWasReset,
     this.costInr,
     this.ocrConfidence,
     required this.wasManuallyCorrected,
@@ -3281,6 +3318,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
     map['litres'] = Variable<double>(litres);
     map['odometer_km'] = Variable<int>(odometerKm);
     map['is_full_tank'] = Variable<bool>(isFullTank);
+    map['odometer_was_reset'] = Variable<bool>(odometerWasReset);
     if (!nullToAbsent || costInr != null) {
       map['cost_inr'] = Variable<double>(costInr);
     }
@@ -3318,6 +3356,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
       litres: Value(litres),
       odometerKm: Value(odometerKm),
       isFullTank: Value(isFullTank),
+      odometerWasReset: Value(odometerWasReset),
       costInr: costInr == null && nullToAbsent
           ? const Value.absent()
           : Value(costInr),
@@ -3355,6 +3394,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
       litres: serializer.fromJson<double>(json['litres']),
       odometerKm: serializer.fromJson<int>(json['odometerKm']),
       isFullTank: serializer.fromJson<bool>(json['isFullTank']),
+      odometerWasReset: serializer.fromJson<bool>(json['odometerWasReset']),
       costInr: serializer.fromJson<double?>(json['costInr']),
       ocrConfidence: serializer.fromJson<double?>(json['ocrConfidence']),
       wasManuallyCorrected: serializer.fromJson<bool>(
@@ -3387,6 +3427,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
       'litres': serializer.toJson<double>(litres),
       'odometerKm': serializer.toJson<int>(odometerKm),
       'isFullTank': serializer.toJson<bool>(isFullTank),
+      'odometerWasReset': serializer.toJson<bool>(odometerWasReset),
       'costInr': serializer.toJson<double?>(costInr),
       'ocrConfidence': serializer.toJson<double?>(ocrConfidence),
       'wasManuallyCorrected': serializer.toJson<bool>(wasManuallyCorrected),
@@ -3407,6 +3448,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
     double? litres,
     int? odometerKm,
     bool? isFullTank,
+    bool? odometerWasReset,
     Value<double?> costInr = const Value.absent(),
     Value<double?> ocrConfidence = const Value.absent(),
     bool? wasManuallyCorrected,
@@ -3424,6 +3466,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
     litres: litres ?? this.litres,
     odometerKm: odometerKm ?? this.odometerKm,
     isFullTank: isFullTank ?? this.isFullTank,
+    odometerWasReset: odometerWasReset ?? this.odometerWasReset,
     costInr: costInr.present ? costInr.value : this.costInr,
     ocrConfidence: ocrConfidence.present
         ? ocrConfidence.value
@@ -3457,6 +3500,9 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
       isFullTank: data.isFullTank.present
           ? data.isFullTank.value
           : this.isFullTank,
+      odometerWasReset: data.odometerWasReset.present
+          ? data.odometerWasReset.value
+          : this.odometerWasReset,
       costInr: data.costInr.present ? data.costInr.value : this.costInr,
       ocrConfidence: data.ocrConfidence.present
           ? data.ocrConfidence.value
@@ -3497,6 +3543,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
           ..write('litres: $litres, ')
           ..write('odometerKm: $odometerKm, ')
           ..write('isFullTank: $isFullTank, ')
+          ..write('odometerWasReset: $odometerWasReset, ')
           ..write('costInr: $costInr, ')
           ..write('ocrConfidence: $ocrConfidence, ')
           ..write('wasManuallyCorrected: $wasManuallyCorrected, ')
@@ -3519,6 +3566,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
     litres,
     odometerKm,
     isFullTank,
+    odometerWasReset,
     costInr,
     ocrConfidence,
     wasManuallyCorrected,
@@ -3540,6 +3588,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
           other.litres == this.litres &&
           other.odometerKm == this.odometerKm &&
           other.isFullTank == this.isFullTank &&
+          other.odometerWasReset == this.odometerWasReset &&
           other.costInr == this.costInr &&
           other.ocrConfidence == this.ocrConfidence &&
           other.wasManuallyCorrected == this.wasManuallyCorrected &&
@@ -3559,6 +3608,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
   final Value<double> litres;
   final Value<int> odometerKm;
   final Value<bool> isFullTank;
+  final Value<bool> odometerWasReset;
   final Value<double?> costInr;
   final Value<double?> ocrConfidence;
   final Value<bool> wasManuallyCorrected;
@@ -3577,6 +3627,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
     this.litres = const Value.absent(),
     this.odometerKm = const Value.absent(),
     this.isFullTank = const Value.absent(),
+    this.odometerWasReset = const Value.absent(),
     this.costInr = const Value.absent(),
     this.ocrConfidence = const Value.absent(),
     this.wasManuallyCorrected = const Value.absent(),
@@ -3596,6 +3647,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
     required double litres,
     required int odometerKm,
     this.isFullTank = const Value.absent(),
+    this.odometerWasReset = const Value.absent(),
     this.costInr = const Value.absent(),
     this.ocrConfidence = const Value.absent(),
     this.wasManuallyCorrected = const Value.absent(),
@@ -3619,6 +3671,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
     Expression<double>? litres,
     Expression<int>? odometerKm,
     Expression<bool>? isFullTank,
+    Expression<bool>? odometerWasReset,
     Expression<double>? costInr,
     Expression<double>? ocrConfidence,
     Expression<bool>? wasManuallyCorrected,
@@ -3638,6 +3691,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
       if (litres != null) 'litres': litres,
       if (odometerKm != null) 'odometer_km': odometerKm,
       if (isFullTank != null) 'is_full_tank': isFullTank,
+      if (odometerWasReset != null) 'odometer_was_reset': odometerWasReset,
       if (costInr != null) 'cost_inr': costInr,
       if (ocrConfidence != null) 'ocr_confidence': ocrConfidence,
       if (wasManuallyCorrected != null)
@@ -3662,6 +3716,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
     Value<double>? litres,
     Value<int>? odometerKm,
     Value<bool>? isFullTank,
+    Value<bool>? odometerWasReset,
     Value<double?>? costInr,
     Value<double?>? ocrConfidence,
     Value<bool>? wasManuallyCorrected,
@@ -3681,6 +3736,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
       litres: litres ?? this.litres,
       odometerKm: odometerKm ?? this.odometerKm,
       isFullTank: isFullTank ?? this.isFullTank,
+      odometerWasReset: odometerWasReset ?? this.odometerWasReset,
       costInr: costInr ?? this.costInr,
       ocrConfidence: ocrConfidence ?? this.ocrConfidence,
       wasManuallyCorrected: wasManuallyCorrected ?? this.wasManuallyCorrected,
@@ -3713,6 +3769,9 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
     }
     if (isFullTank.present) {
       map['is_full_tank'] = Variable<bool>(isFullTank.value);
+    }
+    if (odometerWasReset.present) {
+      map['odometer_was_reset'] = Variable<bool>(odometerWasReset.value);
     }
     if (costInr.present) {
       map['cost_inr'] = Variable<double>(costInr.value);
@@ -3767,6 +3826,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
           ..write('litres: $litres, ')
           ..write('odometerKm: $odometerKm, ')
           ..write('isFullTank: $isFullTank, ')
+          ..write('odometerWasReset: $odometerWasReset, ')
           ..write('costInr: $costInr, ')
           ..write('ocrConfidence: $ocrConfidence, ')
           ..write('wasManuallyCorrected: $wasManuallyCorrected, ')
@@ -4470,6 +4530,278 @@ class SyncQueueEntriesCompanion extends UpdateCompanion<SyncQueueEntryRow> {
           ..write('errorReason: $errorReason, ')
           ..write('createdAt: $createdAt, ')
           ..write('lastAttemptedAt: $lastAttemptedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $RiderMetricsTable extends RiderMetrics
+    with TableInfo<$RiderMetricsTable, RiderMetricsRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RiderMetricsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _ownerUidMeta = const VerificationMeta(
+    'ownerUid',
+  );
+  @override
+  late final GeneratedColumn<String> ownerUid = GeneratedColumn<String>(
+    'owner_uid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fillUpsLoggedMeta = const VerificationMeta(
+    'fillUpsLogged',
+  );
+  @override
+  late final GeneratedColumn<int> fillUpsLogged = GeneratedColumn<int>(
+    'fill_ups_logged',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [ownerUid, fillUpsLogged, updatedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'rider_metrics';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RiderMetricsRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('owner_uid')) {
+      context.handle(
+        _ownerUidMeta,
+        ownerUid.isAcceptableOrUnknown(data['owner_uid']!, _ownerUidMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ownerUidMeta);
+    }
+    if (data.containsKey('fill_ups_logged')) {
+      context.handle(
+        _fillUpsLoggedMeta,
+        fillUpsLogged.isAcceptableOrUnknown(
+          data['fill_ups_logged']!,
+          _fillUpsLoggedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {ownerUid};
+  @override
+  RiderMetricsRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RiderMetricsRow(
+      ownerUid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_uid'],
+      )!,
+      fillUpsLogged: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}fill_ups_logged'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $RiderMetricsTable createAlias(String alias) {
+    return $RiderMetricsTable(attachedDatabase, alias);
+  }
+}
+
+class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
+  final String ownerUid;
+  final int fillUpsLogged;
+  final DateTime updatedAt;
+  const RiderMetricsRow({
+    required this.ownerUid,
+    required this.fillUpsLogged,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['owner_uid'] = Variable<String>(ownerUid);
+    map['fill_ups_logged'] = Variable<int>(fillUpsLogged);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  RiderMetricsCompanion toCompanion(bool nullToAbsent) {
+    return RiderMetricsCompanion(
+      ownerUid: Value(ownerUid),
+      fillUpsLogged: Value(fillUpsLogged),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory RiderMetricsRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RiderMetricsRow(
+      ownerUid: serializer.fromJson<String>(json['ownerUid']),
+      fillUpsLogged: serializer.fromJson<int>(json['fillUpsLogged']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'ownerUid': serializer.toJson<String>(ownerUid),
+      'fillUpsLogged': serializer.toJson<int>(fillUpsLogged),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  RiderMetricsRow copyWith({
+    String? ownerUid,
+    int? fillUpsLogged,
+    DateTime? updatedAt,
+  }) => RiderMetricsRow(
+    ownerUid: ownerUid ?? this.ownerUid,
+    fillUpsLogged: fillUpsLogged ?? this.fillUpsLogged,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  RiderMetricsRow copyWithCompanion(RiderMetricsCompanion data) {
+    return RiderMetricsRow(
+      ownerUid: data.ownerUid.present ? data.ownerUid.value : this.ownerUid,
+      fillUpsLogged: data.fillUpsLogged.present
+          ? data.fillUpsLogged.value
+          : this.fillUpsLogged,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RiderMetricsRow(')
+          ..write('ownerUid: $ownerUid, ')
+          ..write('fillUpsLogged: $fillUpsLogged, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(ownerUid, fillUpsLogged, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RiderMetricsRow &&
+          other.ownerUid == this.ownerUid &&
+          other.fillUpsLogged == this.fillUpsLogged &&
+          other.updatedAt == this.updatedAt);
+}
+
+class RiderMetricsCompanion extends UpdateCompanion<RiderMetricsRow> {
+  final Value<String> ownerUid;
+  final Value<int> fillUpsLogged;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const RiderMetricsCompanion({
+    this.ownerUid = const Value.absent(),
+    this.fillUpsLogged = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RiderMetricsCompanion.insert({
+    required String ownerUid,
+    this.fillUpsLogged = const Value.absent(),
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : ownerUid = Value(ownerUid),
+       updatedAt = Value(updatedAt);
+  static Insertable<RiderMetricsRow> custom({
+    Expression<String>? ownerUid,
+    Expression<int>? fillUpsLogged,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (ownerUid != null) 'owner_uid': ownerUid,
+      if (fillUpsLogged != null) 'fill_ups_logged': fillUpsLogged,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RiderMetricsCompanion copyWith({
+    Value<String>? ownerUid,
+    Value<int>? fillUpsLogged,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return RiderMetricsCompanion(
+      ownerUid: ownerUid ?? this.ownerUid,
+      fillUpsLogged: fillUpsLogged ?? this.fillUpsLogged,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (ownerUid.present) {
+      map['owner_uid'] = Variable<String>(ownerUid.value);
+    }
+    if (fillUpsLogged.present) {
+      map['fill_ups_logged'] = Variable<int>(fillUpsLogged.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RiderMetricsCompanion(')
+          ..write('ownerUid: $ownerUid, ')
+          ..write('fillUpsLogged: $fillUpsLogged, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
           ..write(')'))
         .toString();
   }
@@ -5835,6 +6167,7 @@ typedef $$FillUpsTableCreateCompanionBuilder =
       required double litres,
       required int odometerKm,
       Value<bool> isFullTank,
+      Value<bool> odometerWasReset,
       Value<double?> costInr,
       Value<double?> ocrConfidence,
       Value<bool> wasManuallyCorrected,
@@ -5855,6 +6188,7 @@ typedef $$FillUpsTableUpdateCompanionBuilder =
       Value<double> litres,
       Value<int> odometerKm,
       Value<bool> isFullTank,
+      Value<bool> odometerWasReset,
       Value<double?> costInr,
       Value<double?> ocrConfidence,
       Value<bool> wasManuallyCorrected,
@@ -5900,6 +6234,11 @@ class $$FillUpsTableFilterComposer
 
   ColumnFilters<bool> get isFullTank => $composableBuilder(
     column: $table.isFullTank,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get odometerWasReset => $composableBuilder(
+    column: $table.odometerWasReset,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5994,6 +6333,11 @@ class $$FillUpsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get odometerWasReset => $composableBuilder(
+    column: $table.odometerWasReset,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<double> get costInr => $composableBuilder(
     column: $table.costInr,
     builder: (column) => ColumnOrderings(column),
@@ -6075,6 +6419,11 @@ class $$FillUpsTableAnnotationComposer
 
   GeneratedColumn<bool> get isFullTank => $composableBuilder(
     column: $table.isFullTank,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get odometerWasReset => $composableBuilder(
+    column: $table.odometerWasReset,
     builder: (column) => column,
   );
 
@@ -6164,6 +6513,7 @@ class $$FillUpsTableTableManager
                 Value<double> litres = const Value.absent(),
                 Value<int> odometerKm = const Value.absent(),
                 Value<bool> isFullTank = const Value.absent(),
+                Value<bool> odometerWasReset = const Value.absent(),
                 Value<double?> costInr = const Value.absent(),
                 Value<double?> ocrConfidence = const Value.absent(),
                 Value<bool> wasManuallyCorrected = const Value.absent(),
@@ -6182,6 +6532,7 @@ class $$FillUpsTableTableManager
                 litres: litres,
                 odometerKm: odometerKm,
                 isFullTank: isFullTank,
+                odometerWasReset: odometerWasReset,
                 costInr: costInr,
                 ocrConfidence: ocrConfidence,
                 wasManuallyCorrected: wasManuallyCorrected,
@@ -6202,6 +6553,7 @@ class $$FillUpsTableTableManager
                 required double litres,
                 required int odometerKm,
                 Value<bool> isFullTank = const Value.absent(),
+                Value<bool> odometerWasReset = const Value.absent(),
                 Value<double?> costInr = const Value.absent(),
                 Value<double?> ocrConfidence = const Value.absent(),
                 Value<bool> wasManuallyCorrected = const Value.absent(),
@@ -6220,6 +6572,7 @@ class $$FillUpsTableTableManager
                 litres: litres,
                 odometerKm: odometerKm,
                 isFullTank: isFullTank,
+                odometerWasReset: odometerWasReset,
                 costInr: costInr,
                 ocrConfidence: ocrConfidence,
                 wasManuallyCorrected: wasManuallyCorrected,
@@ -6585,6 +6938,170 @@ typedef $$SyncQueueEntriesTableProcessedTableManager =
       SyncQueueEntryRow,
       PrefetchHooks Function()
     >;
+typedef $$RiderMetricsTableCreateCompanionBuilder =
+    RiderMetricsCompanion Function({
+      required String ownerUid,
+      Value<int> fillUpsLogged,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$RiderMetricsTableUpdateCompanionBuilder =
+    RiderMetricsCompanion Function({
+      Value<String> ownerUid,
+      Value<int> fillUpsLogged,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$RiderMetricsTableFilterComposer
+    extends Composer<_$AppDatabase, $RiderMetricsTable> {
+  $$RiderMetricsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get ownerUid => $composableBuilder(
+    column: $table.ownerUid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get fillUpsLogged => $composableBuilder(
+    column: $table.fillUpsLogged,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RiderMetricsTableOrderingComposer
+    extends Composer<_$AppDatabase, $RiderMetricsTable> {
+  $$RiderMetricsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get ownerUid => $composableBuilder(
+    column: $table.ownerUid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get fillUpsLogged => $composableBuilder(
+    column: $table.fillUpsLogged,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RiderMetricsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RiderMetricsTable> {
+  $$RiderMetricsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get ownerUid =>
+      $composableBuilder(column: $table.ownerUid, builder: (column) => column);
+
+  GeneratedColumn<int> get fillUpsLogged => $composableBuilder(
+    column: $table.fillUpsLogged,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$RiderMetricsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RiderMetricsTable,
+          RiderMetricsRow,
+          $$RiderMetricsTableFilterComposer,
+          $$RiderMetricsTableOrderingComposer,
+          $$RiderMetricsTableAnnotationComposer,
+          $$RiderMetricsTableCreateCompanionBuilder,
+          $$RiderMetricsTableUpdateCompanionBuilder,
+          (
+            RiderMetricsRow,
+            BaseReferences<_$AppDatabase, $RiderMetricsTable, RiderMetricsRow>,
+          ),
+          RiderMetricsRow,
+          PrefetchHooks Function()
+        > {
+  $$RiderMetricsTableTableManager(_$AppDatabase db, $RiderMetricsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RiderMetricsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RiderMetricsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RiderMetricsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> ownerUid = const Value.absent(),
+                Value<int> fillUpsLogged = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RiderMetricsCompanion(
+                ownerUid: ownerUid,
+                fillUpsLogged: fillUpsLogged,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String ownerUid,
+                Value<int> fillUpsLogged = const Value.absent(),
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => RiderMetricsCompanion.insert(
+                ownerUid: ownerUid,
+                fillUpsLogged: fillUpsLogged,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RiderMetricsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RiderMetricsTable,
+      RiderMetricsRow,
+      $$RiderMetricsTableFilterComposer,
+      $$RiderMetricsTableOrderingComposer,
+      $$RiderMetricsTableAnnotationComposer,
+      $$RiderMetricsTableCreateCompanionBuilder,
+      $$RiderMetricsTableUpdateCompanionBuilder,
+      (
+        RiderMetricsRow,
+        BaseReferences<_$AppDatabase, $RiderMetricsTable, RiderMetricsRow>,
+      ),
+      RiderMetricsRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -6607,425 +7124,3 @@ class $AppDatabaseManager {
   $$RiderMetricsTableTableManager get riderMetrics =>
       $$RiderMetricsTableTableManager(_db, _db.riderMetrics);
 }
-
-// ---------------------------------------------------------------------------
-// RiderMetrics generated code (manually authored — build_runner unavailable)
-// ---------------------------------------------------------------------------
-
-class $RiderMetricsTable extends RiderMetrics
-    with TableInfo<$RiderMetricsTable, RiderMetricsRow> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $RiderMetricsTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _ownerUidMeta = const VerificationMeta(
-    'ownerUid',
-  );
-  @override
-  late final GeneratedColumn<String> ownerUid = GeneratedColumn<String>(
-    'owner_uid',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _fillUpsLoggedMeta = const VerificationMeta(
-    'fillUpsLogged',
-  );
-  @override
-  late final GeneratedColumn<int> fillUpsLogged = GeneratedColumn<int>(
-    'fill_ups_logged',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
-    'updatedAt',
-  );
-  @override
-  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
-    'updated_at',
-    aliasedName,
-    false,
-    type: DriftSqlType.dateTime,
-    requiredDuringInsert: true,
-  );
-  @override
-  List<GeneratedColumn> get $columns => [ownerUid, fillUpsLogged, updatedAt];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'rider_metrics';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<RiderMetricsRow> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('owner_uid')) {
-      context.handle(
-        _ownerUidMeta,
-        ownerUid.isAcceptableOrUnknown(data['owner_uid']!, _ownerUidMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_ownerUidMeta);
-    }
-    if (data.containsKey('fill_ups_logged')) {
-      context.handle(
-        _fillUpsLoggedMeta,
-        fillUpsLogged.isAcceptableOrUnknown(
-          data['fill_ups_logged']!,
-          _fillUpsLoggedMeta,
-        ),
-      );
-    }
-    if (data.containsKey('updated_at')) {
-      context.handle(
-        _updatedAtMeta,
-        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_updatedAtMeta);
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {ownerUid};
-  @override
-  RiderMetricsRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return RiderMetricsRow(
-      ownerUid: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}owner_uid'],
-      )!,
-      fillUpsLogged: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}fill_ups_logged'],
-      )!,
-      updatedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.dateTime,
-        data['${effectivePrefix}updated_at'],
-      )!,
-    );
-  }
-
-  @override
-  $RiderMetricsTable createAlias(String alias) {
-    return $RiderMetricsTable(attachedDatabase, alias);
-  }
-}
-
-class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
-  final String ownerUid;
-  final int fillUpsLogged;
-  final DateTime updatedAt;
-  const RiderMetricsRow({
-    required this.ownerUid,
-    required this.fillUpsLogged,
-    required this.updatedAt,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['owner_uid'] = Variable<String>(ownerUid);
-    map['fill_ups_logged'] = Variable<int>(fillUpsLogged);
-    map['updated_at'] = Variable<DateTime>(updatedAt);
-    return map;
-  }
-
-  RiderMetricsCompanion toCompanion(bool nullToAbsent) {
-    return RiderMetricsCompanion(
-      ownerUid: Value(ownerUid),
-      fillUpsLogged: Value(fillUpsLogged),
-      updatedAt: Value(updatedAt),
-    );
-  }
-
-  factory RiderMetricsRow.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return RiderMetricsRow(
-      ownerUid: serializer.fromJson<String>(json['ownerUid']),
-      fillUpsLogged: serializer.fromJson<int>(json['fillUpsLogged']),
-      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'ownerUid': serializer.toJson<String>(ownerUid),
-      'fillUpsLogged': serializer.toJson<int>(fillUpsLogged),
-      'updatedAt': serializer.toJson<DateTime>(updatedAt),
-    };
-  }
-
-  RiderMetricsRow copyWith({
-    String? ownerUid,
-    int? fillUpsLogged,
-    DateTime? updatedAt,
-  }) => RiderMetricsRow(
-    ownerUid: ownerUid ?? this.ownerUid,
-    fillUpsLogged: fillUpsLogged ?? this.fillUpsLogged,
-    updatedAt: updatedAt ?? this.updatedAt,
-  );
-  RiderMetricsRow copyWithCompanion(RiderMetricsCompanion data) {
-    return RiderMetricsRow(
-      ownerUid: data.ownerUid.present ? data.ownerUid.value : this.ownerUid,
-      fillUpsLogged: data.fillUpsLogged.present
-          ? data.fillUpsLogged.value
-          : this.fillUpsLogged,
-      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('RiderMetricsRow(')
-          ..write('ownerUid: $ownerUid, ')
-          ..write('fillUpsLogged: $fillUpsLogged, ')
-          ..write('updatedAt: $updatedAt')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hash(ownerUid, fillUpsLogged, updatedAt);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is RiderMetricsRow &&
-          other.ownerUid == this.ownerUid &&
-          other.fillUpsLogged == this.fillUpsLogged &&
-          other.updatedAt == this.updatedAt);
-}
-
-class RiderMetricsCompanion extends UpdateCompanion<RiderMetricsRow> {
-  final Value<String> ownerUid;
-  final Value<int> fillUpsLogged;
-  final Value<DateTime> updatedAt;
-  const RiderMetricsCompanion({
-    this.ownerUid = const Value.absent(),
-    this.fillUpsLogged = const Value.absent(),
-    this.updatedAt = const Value.absent(),
-  });
-  RiderMetricsCompanion.insert({
-    required String ownerUid,
-    this.fillUpsLogged = const Value.absent(),
-    required DateTime updatedAt,
-  })  : ownerUid = Value(ownerUid),
-        updatedAt = Value(updatedAt);
-  static Insertable<RiderMetricsRow> custom({
-    Expression<String>? ownerUid,
-    Expression<int>? fillUpsLogged,
-    Expression<DateTime>? updatedAt,
-  }) {
-    return RawValuesInsertable({
-      if (ownerUid != null) 'owner_uid': ownerUid,
-      if (fillUpsLogged != null) 'fill_ups_logged': fillUpsLogged,
-      if (updatedAt != null) 'updated_at': updatedAt,
-    });
-  }
-
-  RiderMetricsCompanion copyWith({
-    Value<String>? ownerUid,
-    Value<int>? fillUpsLogged,
-    Value<DateTime>? updatedAt,
-  }) {
-    return RiderMetricsCompanion(
-      ownerUid: ownerUid ?? this.ownerUid,
-      fillUpsLogged: fillUpsLogged ?? this.fillUpsLogged,
-      updatedAt: updatedAt ?? this.updatedAt,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (ownerUid.present) {
-      map['owner_uid'] = Variable<String>(ownerUid.value);
-    }
-    if (fillUpsLogged.present) {
-      map['fill_ups_logged'] = Variable<int>(fillUpsLogged.value);
-    }
-    if (updatedAt.present) {
-      map['updated_at'] = Variable<DateTime>(updatedAt.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('RiderMetricsCompanion(')
-          ..write('ownerUid: $ownerUid, ')
-          ..write('fillUpsLogged: $fillUpsLogged, ')
-          ..write('updatedAt: $updatedAt')
-          ..write(')'))
-        .toString();
-  }
-}
-
-typedef $$RiderMetricsTableCreateCompanionBuilder = RiderMetricsCompanion
-    Function({
-  required String ownerUid,
-  Value<int> fillUpsLogged,
-  required DateTime updatedAt,
-});
-typedef $$RiderMetricsTableUpdateCompanionBuilder = RiderMetricsCompanion
-    Function({
-  Value<String> ownerUid,
-  Value<int> fillUpsLogged,
-  Value<DateTime> updatedAt,
-});
-
-class $$RiderMetricsTableFilterComposer
-    extends Composer<_$AppDatabase, $RiderMetricsTable> {
-  $$RiderMetricsTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<String> get ownerUid => $composableBuilder(
-    column: $table.ownerUid,
-    builder: (column) => ColumnFilters(column),
-  );
-  ColumnFilters<int> get fillUpsLogged => $composableBuilder(
-    column: $table.fillUpsLogged,
-    builder: (column) => ColumnFilters(column),
-  );
-  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-}
-
-class $$RiderMetricsTableOrderingComposer
-    extends Composer<_$AppDatabase, $RiderMetricsTable> {
-  $$RiderMetricsTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<String> get ownerUid => $composableBuilder(
-    column: $table.ownerUid,
-    builder: (column) => ColumnOrderings(column),
-  );
-  ColumnOrderings<int> get fillUpsLogged => $composableBuilder(
-    column: $table.fillUpsLogged,
-    builder: (column) => ColumnOrderings(column),
-  );
-  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-}
-
-class $$RiderMetricsTableAnnotationComposer
-    extends Composer<_$AppDatabase, $RiderMetricsTable> {
-  $$RiderMetricsTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<String> get ownerUid => $composableBuilder(
-    column: $table.ownerUid,
-    builder: (column) => column,
-  );
-  GeneratedColumn<int> get fillUpsLogged => $composableBuilder(
-    column: $table.fillUpsLogged,
-    builder: (column) => column,
-  );
-  GeneratedColumn<DateTime> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => column,
-  );
-}
-
-class $$RiderMetricsTableTableManager extends RootTableManager<
-    _$AppDatabase,
-    $RiderMetricsTable,
-    RiderMetricsRow,
-    $$RiderMetricsTableFilterComposer,
-    $$RiderMetricsTableOrderingComposer,
-    $$RiderMetricsTableAnnotationComposer,
-    $$RiderMetricsTableCreateCompanionBuilder,
-    $$RiderMetricsTableUpdateCompanionBuilder,
-    (
-      RiderMetricsRow,
-      BaseReferences<_$AppDatabase, $RiderMetricsTable, RiderMetricsRow>,
-    ),
-    RiderMetricsRow,
-    PrefetchHooks Function()> {
-  $$RiderMetricsTableTableManager(
-    _$AppDatabase db,
-    $RiderMetricsTable table,
-  ) : super(
-          TableManagerState(
-            db: db,
-            table: table,
-            createFilteringComposer: () =>
-                $$RiderMetricsTableFilterComposer($db: db, $table: table),
-            createOrderingComposer: () =>
-                $$RiderMetricsTableOrderingComposer($db: db, $table: table),
-            createComputedFieldsComposer: () =>
-                $$RiderMetricsTableAnnotationComposer($db: db, $table: table),
-            updateCompanionCallback: ({
-              Value<String> ownerUid = const Value.absent(),
-              Value<int> fillUpsLogged = const Value.absent(),
-              Value<DateTime> updatedAt = const Value.absent(),
-            }) => RiderMetricsCompanion(
-              ownerUid: ownerUid,
-              fillUpsLogged: fillUpsLogged,
-              updatedAt: updatedAt,
-            ),
-            createCompanionCallback: ({
-              required String ownerUid,
-              Value<int> fillUpsLogged = const Value.absent(),
-              required DateTime updatedAt,
-            }) => RiderMetricsCompanion.insert(
-              ownerUid: ownerUid,
-              fillUpsLogged: fillUpsLogged,
-              updatedAt: updatedAt,
-            ),
-            withReferenceMapper: (p0) => p0
-                .map(
-                  (e) => (
-                    e.readTable(table),
-                    BaseReferences(db, table, e),
-                  ),
-                )
-                .toList(),
-            prefetchHooksCallback: null,
-          ),
-        );
-}
-
-typedef $$RiderMetricsTableProcessedTableManager = ProcessedTableManager<
-    _$AppDatabase,
-    $RiderMetricsTable,
-    RiderMetricsRow,
-    $$RiderMetricsTableFilterComposer,
-    $$RiderMetricsTableOrderingComposer,
-    $$RiderMetricsTableAnnotationComposer,
-    $$RiderMetricsTableCreateCompanionBuilder,
-    $$RiderMetricsTableUpdateCompanionBuilder,
-    (
-      RiderMetricsRow,
-      BaseReferences<_$AppDatabase, $RiderMetricsTable, RiderMetricsRow>,
-    ),
-    RiderMetricsRow,
-    PrefetchHooks Function()>;

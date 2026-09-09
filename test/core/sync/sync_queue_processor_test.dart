@@ -4,7 +4,6 @@
 // No Firestore, no network.
 
 import 'package:drift/native.dart';
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/core/database/app_database.dart';
 import 'package:mainstnd/core/sync/sync_queue_processor.dart';
@@ -21,7 +20,7 @@ void main() {
     writeCalls.add((path: path, data: data));
   };
 
-  SyncWriter failingWriter(String reason) => (_, __) async {
+  SyncWriter failingWriter(String reason) => (ignoredPath, ignoredData) async {
     throw Exception(reason);
   };
 

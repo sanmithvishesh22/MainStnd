@@ -272,6 +272,14 @@ class FillUps extends Table {
   BoolColumn get isFullTank =>
       boolean().withDefault(const Constant(false))();
 
+  /// T-202: true when the rider recorded that the odometer was reset, rolled
+  /// over, or replaced at this fill-up. Non-nullable, defaults false. It is the
+  /// only signal separating a legitimate reset (stored, anchors a new odometer
+  /// series) from a rejected decreasing reading — mileage is never computed
+  /// across the boundary.
+  BoolColumn get odometerWasReset =>
+      boolean().withDefault(const Constant(false))();
+
   /// Total cost in Indian Rupees. Null when not recorded.
   RealColumn get costInr => real().nullable()();
 
@@ -423,8 +431,9 @@ class AppDatabase extends _$AppDatabase {
   /// v2 adds `unresolved_bike_captures` (T-104). The three reference tables
   /// are untouched by that step. v3 adds `fill_ups` and `sync_queue_entries`
   /// (T-201 Slice 1). v4 adds `rider_metrics` (T-201 Slice 3 / T-207).
+  /// v5 adds `fill_ups.odometer_was_reset` (T-202).
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -446,6 +455,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 4) {
         await m.createTable(riderMetrics);
+      }
+      if (from >= 3 && from < 5) {
+        await m.addColumn(fillUps, fillUps.odometerWasReset);
       }
     },
   );

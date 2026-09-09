@@ -10,7 +10,7 @@
 // lastAttemptedAt + backoffDuration(retryCount) has elapsed. The caller
 // determines how often to call [processPending] — this class never schedules.
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, Expression;
 
 import '../database/app_database.dart';
 
@@ -56,9 +56,10 @@ class SyncQueueProcessor {
   Future<void> processPending(String ownerUid) async {
     final entries = await (_db.select(_db.syncQueueEntries)
           ..where(
-            (t) =>
-                t.ownerUid.equals(ownerUid) &
+            (t) => Expression.and([
+                t.ownerUid.equals(ownerUid),
                 t.syncStatus.isIn(['pending', 'failed']),
+              ]),
           ))
         .get();
 
@@ -113,6 +114,7 @@ class SyncQueueProcessor {
           'litres': row.litres,
           'odometerKm': row.odometerKm,
           'isFullTank': row.isFullTank,
+          'odometerWasReset': row.odometerWasReset,
           if (row.costInr != null) 'costInr': row.costInr,
           if (row.ocrConfidence != null) 'ocrConfidence': row.ocrConfidence,
           'wasManuallyCorrected': row.wasManuallyCorrected,

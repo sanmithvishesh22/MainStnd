@@ -45,7 +45,7 @@ void main() {
     // than on construction. This is what triggers it.
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 3);
+    expect(db.schemaVersion, 5);
 
     final List<QueryRow> rows = await db
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -303,7 +303,7 @@ void main() {
     final QueryRow version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.read<int>('user_version'), 3);
+    expect(version.read<int>('user_version'), 5);
   });
 
   test('the migrated capture table enforces the CHECK constraint', () async {
@@ -371,7 +371,7 @@ void main() {
       final AppDatabase db = openDatabase();
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 3);
+      expect(db.schemaVersion, 5);
     });
 
     test('a fresh database creates fill_ups and sync_queue_entries tables',
@@ -601,7 +601,7 @@ void main() {
 
       final versionRow =
           await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(versionRow.read<int>('user_version'), 3);
+      expect(versionRow.read<int>('user_version'), 5);
     });
 
     test('v1 → v3 migration adds all three incremental tables', () async {

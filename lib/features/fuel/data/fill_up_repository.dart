@@ -1,7 +1,11 @@
 // T-201 Slice 3 — FillUp local persistence.
+// T-202 — write-time odometer validation, reset/replacement handling, and the
+//         minimal local read path for the mileage calculator.
 //
-// Single entry point: create(). Everything else (reading fill-ups, updating
-// the sync lifecycle, marking pushed) lives in later tickets.
+// Single write entry point: create(). T-202 adds a read path
+// (readAllByTimestamp) and odometer-decrease validation; the T-201 write
+// architecture (one runRiderWrite -> one transaction -> insert + queue + counter)
+// is unchanged.
 //
 // D-S3-1/A: bikeId is NOT stored in the FillUps table. It travels only as
 // far as SyncQueueEntries.parentPath = 'users/{ownerUid}/bikes/{bikeId}'.
@@ -22,14 +26,48 @@ const String _entityTypeRiderMetrics = 'rider_metrics';
 const String _operationCreate = 'create';
 const String _syncStatusPending = 'pending';
 
+/// Thrown by [FillUpRepository.create] when a new fill-up's odometer reading is
+/// lower than the most recent stored reading and the rider did NOT mark it as a
+/// reset/replacement ([FillUp.odometerWasReset] == false).
+///
+/// Carries [previousOdometerKm] -- the reading it was compared against -- so
+/// the UI can name it. Thrown before any row is written, inside the create()
+/// transaction, so the write rolls back with no FillUp row, no sync queue
+/// entry, and no counter increment.
+class OdometerDecreasedException implements Exception {
+  const OdometerDecreasedException({
+    required this.previousOdometerKm,
+    required this.attemptedOdometerKm,
+  });
+
+  /// The most recent stored odometer reading (km) this write was compared to.
+  final int previousOdometerKm;
+
+  /// The rejected reading (km) the caller tried to store.
+  final int attemptedOdometerKm;
+
+  @override
+  String toString() =>
+      'OdometerDecreasedException: odometer reading $attemptedOdometerKm km is '
+      'lower than the previous reading of $previousOdometerKm km. Mark the '
+      'fill-up as a reset if the odometer was reset or replaced.';
+}
+
 class FillUpRepository {
   FillUpRepository(this._db);
 
   final AppDatabase _db;
 
   /// Persists [fillUp] locally and enqueues both a fill_up push and a
-  /// rider_metrics push. All three writes are atomic inside one
-  /// runRiderWrite / transaction.
+  /// rider_metrics push. All writes are atomic inside one runRiderWrite /
+  /// transaction.
+  ///
+  /// T-202 validation runs inside that same critical section, before the row
+  /// is inserted: the new [FillUp.odometerKm] is compared against the latest
+  /// existing fill-up (by timestamp). If there is no previous fill-up, or
+  /// [FillUp.odometerWasReset] is true (new odometer series), the write is
+  /// accepted. Otherwise a strictly-decreasing reading throws
+  /// [OdometerDecreasedException] and the transaction rolls back.
   ///
   /// [bikeId] is used only to construct the Firestore parent path; it is
   /// never stored on the FillUps row (D-S3-1/A).
@@ -45,6 +83,23 @@ class FillUpRepository {
       final now = DateTime.now();
 
       await _db.transaction(() async {
+        // 0. T-202 odometer validation, inside the transaction so a rejection
+        //    rolls back with zero side effects. 'previous' is the latest
+        //    existing fill-up by timestamp. No previous -> accept (first
+        //    fill-up). Reset flag -> accept (new series). Strict decrease -> reject.
+        final previous = await (_db.select(_db.fillUps)
+              ..orderBy([(t) => OrderingTerm.desc(t.timestamp)])
+              ..limit(1))
+            .getSingleOrNull();
+        if (previous != null &&
+            !fillUp.odometerWasReset &&
+            fillUp.odometerKm < previous.odometerKm) {
+          throw OdometerDecreasedException(
+            previousOdometerKm: previous.odometerKm,
+            attemptedOdometerKm: fillUp.odometerKm,
+          );
+        }
+
         // 1. Insert the FillUp row.
         await _db.into(_db.fillUps).insert(
           FillUpsCompanion.insert(
@@ -53,6 +108,7 @@ class FillUpRepository {
             litres: fillUp.litres,
             odometerKm: fillUp.odometerKm,
             isFullTank: Value(fillUp.isFullTank),
+            odometerWasReset: Value(fillUp.odometerWasReset),
             costInr: Value(fillUp.costInr?.toDouble()),
             ocrConfidence: Value(fillUp.ocrConfidence),
             wasManuallyCorrected: Value(fillUp.wasManuallyCorrected),
@@ -120,4 +176,34 @@ class FillUpRepository {
       });
     });
   }
+
+  /// T-202: all local fill-ups as domain [FillUp]s, oldest first.
+  ///
+  /// Read-only input for the mileage calculator. Mutates nothing, so it does
+  /// not run under the rider-write mutex. bikeId is intentionally absent
+  /// (D-S3-1/A); per-bike scoping is T-304.
+  Future<List<FillUp>> readAllByTimestamp() async {
+    final rows = await (_db.select(_db.fillUps)
+          ..orderBy([(t) => OrderingTerm.asc(t.timestamp)]))
+        .get();
+    return rows.map(_toDomain).toList();
+  }
+
+  FillUp _toDomain(FillUpRow row) => FillUp(
+        id: row.id,
+        timestamp: row.timestamp,
+        litres: row.litres,
+        odometerKm: row.odometerKm,
+        isFullTank: row.isFullTank,
+        odometerWasReset: row.odometerWasReset,
+        costInr: row.costInr,
+        ocrConfidence: row.ocrConfidence,
+        wasManuallyCorrected: row.wasManuallyCorrected,
+        correctedFields:
+            row.correctedFields.map((e) => e as String).toList(),
+        odometerPhotoUrl: row.odometerPhotoUrl,
+        pumpMeterPhotoUrl: row.pumpMeterPhotoUrl,
+        odometerOcrRawText: row.odometerOcrRawText,
+        pumpMeterOcrRawText: row.pumpMeterOcrRawText,
+      );
 }

@@ -32,6 +32,7 @@ class FillUp {
     required this.litres,
     required this.odometerKm,
     required this.isFullTank,
+    this.odometerWasReset = false,
     this.costInr,
     this.ocrConfidence,
     this.wasManuallyCorrected = false,
@@ -69,6 +70,14 @@ class FillUp {
   /// anomaly check must therefore skip or special-case partial fills
   /// rather than treating every consecutive pair as comparable.
   final bool isFullTank;
+
+  /// T-202: whether the rider marked the odometer as reset, rolled over, or
+  /// replaced at this fill-up. When true, this fill-up starts a new odometer
+  /// series and its reading is not compared against the previous one — the
+  /// only signal separating a legitimate reset from a rejected decreasing
+  /// reading. Defaults false; not enforced by firestore.rules (no hasOnly
+  /// allowlist on this collection, so no rules change is needed to store it).
+  final bool odometerWasReset;
 
   /// Amount paid, in rupees. Optional per firestore.rules (may be
   /// absent or null). Kept as [num] rather than [double] to match
@@ -160,6 +169,8 @@ class FillUp {
       // wrong figure. Not rules-enforced, so absence is a real
       // possibility for any record written before this field existed.
       isFullTank: data['isFullTank'] as bool? ?? false,
+      // Defaults false when absent (older rows / non-allowlisted writes).
+      odometerWasReset: data['odometerWasReset'] as bool? ?? false,
       costInr: data['costInr'] as num?,
       ocrConfidence: (data['ocrConfidence'] as num?)?.toDouble(),
       wasManuallyCorrected: data['wasManuallyCorrected'] as bool? ?? false,
@@ -179,6 +190,7 @@ class FillUp {
       'litres': litres,
       'odometerKm': odometerKm,
       'isFullTank': isFullTank,
+      'odometerWasReset': odometerWasReset,
       'wasManuallyCorrected': wasManuallyCorrected,
       if (costInr != null) 'costInr': costInr,
       if (ocrConfidence != null) 'ocrConfidence': ocrConfidence,
@@ -205,6 +217,7 @@ class FillUp {
     double? litres,
     int? odometerKm,
     bool? isFullTank,
+    bool? odometerWasReset,
     num? costInr,
     double? ocrConfidence,
     bool? wasManuallyCorrected,
@@ -220,6 +233,7 @@ class FillUp {
       litres: litres ?? this.litres,
       odometerKm: odometerKm ?? this.odometerKm,
       isFullTank: isFullTank ?? this.isFullTank,
+      odometerWasReset: odometerWasReset ?? this.odometerWasReset,
       costInr: costInr ?? this.costInr,
       ocrConfidence: ocrConfidence ?? this.ocrConfidence,
       wasManuallyCorrected: wasManuallyCorrected ?? this.wasManuallyCorrected,
