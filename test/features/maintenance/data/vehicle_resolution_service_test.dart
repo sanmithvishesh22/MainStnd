@@ -24,6 +24,7 @@ void main() {
     db = AppDatabase(NativeDatabase.memory());
     captures = UnresolvedCaptureRepository(db);
     service = VehicleResolutionService(
+      db: db,
       vehicles: VehiclesRepository(db),
       captures: captures,
       clock: fixedNow,

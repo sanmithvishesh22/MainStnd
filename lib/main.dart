@@ -10,6 +10,7 @@ import 'features/maintenance/data/bike_repository.dart';
 import 'features/maintenance/presentation/providers/maintenance_providers.dart';
 import 'features/maintenance/presentation/screens/add_bike_screen.dart';
 import 'features/maintenance/presentation/screens/bike_list_screen.dart';
+import 'core/database/database_provider.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
 
 Future<void> main() async {
@@ -122,16 +123,27 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome> {
       _signOutRefusal = null;
     });
     try {
-      final guard = SignOutGuard(
-        hasUnresolvedCapture: ref
-            .read(unresolvedCaptureRepositoryProvider)
-            .hasUnresolved,
-        signOut: ref.read(authRepositoryProvider).signOut,
-      );
-      final outcome = await guard();
+      final db = ref.read(appDatabaseProvider);
+      final captures = ref.read(unresolvedCaptureRepositoryProvider);
+      final auth = ref.read(authRepositoryProvider);
+
+      // D3b: the entire account-transition sequence executes inside exactly
+      // one runRiderWrite acquisition: dirty-check -> (abort if dirty) ->
+      // clearRiderData -> Firebase signOut. The mutex is held until signOut
+      // completes (or throws).
+      String? refusal;
+      await db.runRiderWrite(() async {
+        if (await captures.hasUnresolved()) {
+          refusal = SignOutGuard.refusalMessage;
+          return;
+        }
+        await db.clearRiderData(); // non-acquiring worker, assumes mutex held
+        await auth.signOut();
+      });
+
       if (!mounted) return;
-      if (outcome == SignOutOutcome.refusedUnresolvedCapture) {
-        setState(() => _signOutRefusal = SignOutGuard.refusalMessage);
+      if (refusal != null) {
+        setState(() => _signOutRefusal = refusal);
       }
     } finally {
       if (mounted) setState(() => _signingOut = false);

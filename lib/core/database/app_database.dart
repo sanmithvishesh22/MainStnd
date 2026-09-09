@@ -17,6 +17,7 @@
 // Inferring nullability from the seed data would reject legitimate data on the
 // day the real dataset arrives.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -340,6 +341,50 @@ class SyncQueueEntries extends Table {
   DateTimeColumn get lastAttemptedAt => dateTime().nullable()();
 }
 
+// ---------------------------------------------------------------------------
+// D3b write-barrier mutex (T-201 Slice 2)
+// ---------------------------------------------------------------------------
+
+/// A minimal non-reentrant async mutex.
+///
+/// Hand-rolled per the locked D3b decision (Step 6): no external dependency,
+/// privately owned by [AppDatabase]. Dart is single-threaded so the `_locked`
+/// flag cannot race; it is set synchronously before the first await and cleared
+/// synchronously after the last one, giving FIFO serial behaviour across callers
+/// that chain onto `_tail`.
+class _RiderWriteMutex {
+  bool _locked = false;
+  Future<void> _tail = Future<void>.value();
+
+  /// Acquires the mutex, runs [action], releases the mutex, and returns the
+  /// result. Errors from [action] propagate to the caller and the mutex is
+  /// released regardless.
+  ///
+  /// Non-reentrant: if the caller is already inside an acquisition (i.e.
+  /// [action] calls [protect] again) the inner call will deadlock. This is a
+  /// programming error; the locked D3b contract (point 9) forbids it.
+  Future<T> protect<T>(Future<T> Function() action) {
+    // Chain the new acquisition onto the current tail so callers are serialized
+    // in arrival order (FIFO). The completer bridges the previous chain link to
+    // the new one so the tail never permanently holds a reference to the action.
+    final completer = Completer<void>();
+    final next = _tail.then((_) async {
+      _locked = true;
+      try {
+        return await action();
+      } finally {
+        _locked = false;
+        completer.complete();
+      }
+    });
+    _tail = completer.future;
+    return next;
+  }
+
+  /// True while an acquisition is executing.
+  bool get isLocked => _locked;
+}
+
 @DriftDatabase(
   tables: [
     Vehicles,
@@ -384,4 +429,47 @@ class AppDatabase extends _$AppDatabase {
       }
     },
   );
+
+  // -------------------------------------------------------------------------
+  // D3b write barrier (T-201 Slice 2)
+  // -------------------------------------------------------------------------
+
+  /// The single, app-scoped, non-reentrant mutex that guards every rider-owned
+  /// local write and the complete account-transition sequence.
+  ///
+  /// Private: callers use [runRiderWrite] -- they never touch the mutex directly.
+  final _RiderWriteMutex _riderWriteMutex = _RiderWriteMutex();
+
+  /// Executes [action] inside the single rider-write critical section.
+  ///
+  /// All rider-owned Drift mutations and the account-transition sequence
+  /// (dirty-check -> wipe -> Firebase sign-out) must execute through this entry
+  /// point. This is the ONLY acquisition site (D3b point 9).
+  ///
+  /// Contract (D3b paragraph 3):
+  /// - Serializes all callers in arrival order.
+  /// - Returns the value produced by [action].
+  /// - Propagates any exception thrown by [action] unchanged.
+  /// - Releases the mutex on success and on exception.
+  /// - Does NOT open a Drift transaction; [action] may open its own.
+  /// - Non-reentrant: [action] must never call [runRiderWrite] again.
+  Future<T> runRiderWrite<T>(Future<T> Function() action) =>
+      _riderWriteMutex.protect(action);
+
+  /// Atomically clears every rider-owned Drift table.
+  ///
+  /// This is a lower-level worker -- it ASSUMES the caller already holds the
+  /// rider-write mutex via [runRiderWrite]. It must NEVER be called outside a
+  /// [runRiderWrite] callback (D3b point 4).
+  ///
+  /// Reference tables (Vehicles, ServiceIntervalRules, WarrantyRules) are NOT
+  /// touched.
+  ///
+  /// When a future ticket adds a new rider-owned table it must also add a
+  /// delete call here -- this method is the canonical list of rider data.
+  Future<void> clearRiderData() => transaction(() async {
+    await delete(unresolvedBikeCaptures).go();
+    await delete(fillUps).go();
+    await delete(syncQueueEntries).go();
+  });
 }

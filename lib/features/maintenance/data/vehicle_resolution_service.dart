@@ -38,15 +38,18 @@ class VehicleResolutionOutcome {
 /// Resolves a selection and, when the answer is unresolved, records it.
 class VehicleResolutionService {
   VehicleResolutionService({
+    required AppDatabase db,
     required VehiclesRepository vehicles,
     required UnresolvedCaptureRepository captures,
     VehicleResolver resolver = const VehicleResolver(),
     DateTime Function() clock = DateTime.now,
-  }) : _vehicles = vehicles,
+  }) : _db = db,
+       _vehicles = vehicles,
        _captures = captures,
        _resolver = resolver,
        _clock = clock;
 
+  final AppDatabase _db;
   final VehiclesRepository _vehicles;
   final UnresolvedCaptureRepository _captures;
   final VehicleResolver _resolver;
@@ -84,13 +87,15 @@ class VehicleResolutionService {
       requested: query.variant,
       brandModelCandidates: candidates,
     );
-    final int captureId = await _captures.create(
-      brand: (query.brand ?? '').trim(),
-      model: (query.model ?? '').trim(),
-      variant: variant.variant,
-      requestedVariant: variant.requestedVariant,
-      selectedYear: query.selectedYear,
-      displacement: query.selectedDisplacement,
+    final int captureId = await _db.runRiderWrite(
+      () => _captures.create(
+        brand: (query.brand ?? '').trim(),
+        model: (query.model ?? '').trim(),
+        variant: variant.variant,
+        requestedVariant: variant.requestedVariant,
+        selectedYear: query.selectedYear,
+        displacement: query.selectedDisplacement,
+      ),
     );
     return VehicleResolutionOutcome(
       resolution: resolution,
@@ -127,10 +132,12 @@ class VehicleResolutionService {
       currentYear: _clock().year,
     );
     if (resolution.isResolved) {
-      await _captures.markResolved(
-        captureId: captureId,
-        vehicleId: resolution.vehicleId!,
-        resolvedAt: _clock(),
+      await _db.runRiderWrite(
+        () => _captures.markResolved(
+          captureId: captureId,
+          vehicleId: resolution.vehicleId!,
+          resolvedAt: _clock(),
+        ),
       );
     }
     return resolution;

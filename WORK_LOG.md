@@ -44,6 +44,94 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-09 — Sanmith (with Claude) — T-201 Slice 2: D3b write barrier, account-transition safety
+
+**Branch:** main
+
+**Did:**
+- **Implemented T-201 Slice 2: D3b write barrier and account-transition safety.** This slice is
+  complete. T-201 as a whole is not yet complete — push processing, sync worker, and later slices
+  remain.
+- **Added `_RiderWriteMutex` private class** to `lib/core/database/app_database.dart`. Hand-rolled
+  FIFO non-reentrant async mutex using a Completer-chain (`_tail = completer.future`, not
+  `_tail = next`). The completer is always completed in `finally`, so exceptions from an action
+  never poison subsequent queue entries. No external synchronization dependency — `dart:async` only.
+- **Added `runRiderWrite<T>(Future<T> Function() action)` to `AppDatabase`** — the sole public
+  acquisition entry point (D3b point 9). Delegates to `_riderWriteMutex.protect`. Serializes all
+  callers in arrival order, propagates the callback result, propagates exceptions unchanged, and
+  releases the mutex on both success and exception. Does not open a Drift transaction itself.
+- **Added `clearRiderData()` to `AppDatabase`** — non-acquiring lower-level worker (D3b point 4).
+  Wraps a single Drift `transaction()` that atomically deletes all three rider-owned tables:
+  `unresolvedBikeCaptures`, `fillUps`, `syncQueueEntries`. Reference tables (`vehicles`,
+  `serviceIntervalRules`, `warrantyRules`) are not touched. Must only be called inside a
+  `runRiderWrite` callback.
+- **Protected existing unresolved-capture writes in `VehicleResolutionService`.** Both
+  `_captures.create(...)` (in `resolveAndCapture`) and `_captures.markResolved(...)` (in `retry`)
+  are now wrapped in `_db.runRiderWrite(...)`. Acquisition occurs above the repository layer; the
+  repository methods themselves do not call `runRiderWrite` — no nested acquisition risk.
+  Added `required AppDatabase db` constructor parameter; wired via `maintenance_providers.dart`
+  (`db: ref.watch(appDatabaseProvider)`).
+- **Replaced sign-out implementation in `main.dart` with D3b account-transition critical section.**
+  The old `SignOutGuard(hasUnresolvedCapture:, signOut:)` instantiation is replaced by a single
+  `db.runRiderWrite(() async { ... })` block containing: dirty check
+  (`captures.hasUnresolved()`) → abort if dirty (set refusal, return) → `db.clearRiderData()` →
+  `auth.signOut()`. The mutex is held until `signOut()` completes or throws. `sign_out_guard.dart`
+  import retained — `SignOutGuard.refusalMessage` constant is still used.
+- **Added `import 'core/database/database_provider.dart'`** to `main.dart`.
+- **Added 10 focused D3b tests** (`test/core/database/rider_write_barrier_test.dart`). Tests cover:
+  `runRiderWrite` returns callback result; FIFO serialization (Completer gate, no timing);
+  second caller blocked until first releases; exception releases mutex so next write proceeds;
+  `clearRiderData` wipes all rider-owned tables; `clearRiderData` preserves reference tables;
+  dirty account transition refuses, does not wipe, does not sign out; clean transition wipes,
+  preserves reference tables, calls signOut exactly once; signOut failure propagates, data stays
+  wiped, mutex released; interleave prevention (rider write cannot begin between dirty check and
+  wipe). All concurrency proofs use Completers — no sleep or timing-based synchronization.
+
+**Verification:**
+- Focused rider-write barrier tests: **10/10 passed**
+- `vehicle_resolution_service_test.dart`: **11/11 passed**
+- `flutter analyze`: **no issues**
+- Full `flutter test`: **211/211 passed**
+- `git diff --check`: **clean** (no whitespace errors)
+- Final implementation diff audit: **CLEAN**. Six files changed: five tracked modified +
+  `test/core/database/rider_write_barrier_test.dart` (new, untracked).
+
+**Locked D3b contract honoured (all 10 points):**
+- Single AppDatabase-owned mutex, `runRiderWrite` sole public acquisition entry point (D3b points 1–3).
+- `clearRiderData` is non-acquiring; assumes caller holds mutex (D3b point 4).
+- Account-transition executes as a single `runRiderWrite` acquisition (D3b point 5).
+- Hand-rolled, no external synchronization dependency, private to `AppDatabase` (D3b points 6–7).
+- Completer-chain (`_tail = completer.future`) — not a `synchronized` package (D3b point 8).
+- No nested acquisition in any call path (D3b point 9).
+- `runRiderWrite` itself does not open a Drift transaction (D3b point 10).
+
+**Schema unchanged:**
+- `schemaVersion` remains 3. No table definitions modified. `app_database.g.dart` untouched.
+  No `build_runner` run required.
+
+**Out of scope for this slice (deferred):**
+- FillUp repository write integration.
+- Sync queue processor and push worker.
+- Retry/backoff, server timestamp, Firestore push.
+- Mileage calculation (T-202).
+- OCR integration (T-206).
+- T-110 Phase 2 device gate (blocked on sync queue).
+- Cloud Storage.
+
+**Left in this state:**
+- T-201 Slice 2 COMPLETE. T-201 as a whole is NOT complete.
+- Working tree: six files dirty (five tracked modified + one untracked new test file) + this
+  WORK_LOG entry + Slice 1 WORK_LOG entry. Uncommitted.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Commit T-201 Slices 1 and 2 together (or as separate commits): the six Slice 2 source/test
+  files, the five Slice 1 source/schema files, and both WORK_LOG entries.
+- Begin T-201 Slice 3 (FillUp repository write integration, sync queue processor).
+---
+
 ## 2026-09-09 — Sanmith (with Claude) — T-201 Slice 1: Drift database and sync-foundation schema
 
 **Branch:** main

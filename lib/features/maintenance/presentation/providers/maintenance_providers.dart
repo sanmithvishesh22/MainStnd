@@ -168,6 +168,7 @@ final vehicleResolutionServiceProvider = Provider<VehicleResolutionService>((
   ref,
 ) {
   return VehicleResolutionService(
+    db: ref.watch(appDatabaseProvider),
     vehicles: ref.watch(vehiclesRepositoryProvider),
     captures: ref.watch(unresolvedCaptureRepositoryProvider),
     resolver: ref.watch(vehicleResolverProvider),
