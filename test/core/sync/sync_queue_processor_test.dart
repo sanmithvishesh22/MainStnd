@@ -6,6 +6,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/core/database/app_database.dart';
+import 'package:mainstnd/core/sync/sync_failure.dart';
 import 'package:mainstnd/core/sync/sync_queue_processor.dart';
 import 'package:mainstnd/features/fuel/data/fill_up_repository.dart';
 import 'package:mainstnd/features/fuel/domain/models/fill_up.dart';
@@ -22,6 +23,13 @@ void main() {
 
   SyncWriter failingWriter(String reason) => (ignoredPath, ignoredData) async {
     throw Exception(reason);
+  };
+
+  // A writer that throws an already-classified typed failure, i.e. what the
+  // Firestore edge (firestore_sync_writer.dart) produces in production.
+  SyncWriter classifiedWriter(SyncFailureCode code) =>
+      (ignoredPath, ignoredData) async {
+    throw SyncFailure(code);
   };
 
   setUp(() {
@@ -68,25 +76,112 @@ void main() {
     expect(fillUps.first.pendingSync, isFalse);
   });
 
-  test('failing push marks entry as failed and increments retryCount', () async {
+  test(
+      'an unclassified push error is RETRYABLE: entry stays pending, retryCount++',
+      () async {
+    // Semantic change (T-203 D4): before T-203 any thrown Exception marked the
+    // row 'failed'. Now only a permanent SyncFailure is terminal; a generic
+    // exception (or an unrecognised error) is retryable, so the row stays
+    // 'pending' and will be retried after backoff. retryCount still increments.
     await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
 
     final failProcessor = SyncQueueProcessor(db, failingWriter('network down'));
     await failProcessor.processPending('uid-1');
 
     final entries = await db.select(db.syncQueueEntries).get();
+    expect(entries, isNotEmpty);
     for (final e in entries) {
-      expect(e.syncStatus, 'failed');
+      expect(e.syncStatus, 'pending');
       expect(e.retryCount, 1);
       expect(e.errorReason, isNotNull);
       expect(e.lastAttemptedAt, isNotNull);
+      expect(e.failureCode, isNull); // no terminal classification while retrying
     }
   });
 
-  test('failed entry within backoff window is skipped', () async {
+  test(
+      'a permanent permission-denied failure moves the entry to failed with a '
+      'typed code, leaving the local entity untouched', () async {
     await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
 
-    // First pass: all fail.
+    final proc = SyncQueueProcessor(
+      db,
+      classifiedWriter(SyncFailureCode.permissionDenied),
+    );
+    await proc.processPending('uid-1');
+
+    final entries = await db.select(db.syncQueueEntries).get();
+    expect(entries, isNotEmpty);
+    for (final e in entries) {
+      expect(e.syncStatus, 'failed');
+      expect(e.failureCode, SyncFailureCode.permissionDenied);
+      expect(e.retryCount, 1);
+      expect(e.lastAttemptedAt, isNotNull);
+      expect(e.errorReason, isNotNull);
+    }
+
+    // A rejected push must never destroy the rider local data.
+    final fillUps = await db.select(db.fillUps).get();
+    expect(fillUps, hasLength(1));
+    expect(fillUps.first.pendingSync, isTrue);
+  });
+
+  test('an invalid-argument failure is permanent and stores its own typed code',
+      () async {
+    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+
+    final proc = SyncQueueProcessor(
+      db,
+      classifiedWriter(SyncFailureCode.invalidArgument),
+    );
+    await proc.processPending('uid-1');
+
+    final entries = await db.select(db.syncQueueEntries).get();
+    for (final e in entries) {
+      expect(e.syncStatus, 'failed');
+      expect(e.failureCode, SyncFailureCode.invalidArgument);
+    }
+  });
+
+  test('the failed reason is a typed enum, distinct from the raw errorReason',
+      () async {
+    // The ticket requires the failure be distinguishable WITHOUT string
+    // matching: consumers switch on the typed failureCode; errorReason holds
+    // the raw text for the log only.
+    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+    await SyncQueueProcessor(db, classifiedWriter(SyncFailureCode.permissionDenied))
+        .processPending('uid-1');
+
+    final e = (await db.select(db.syncQueueEntries).get()).first;
+    expect(e.failureCode, isA<SyncFailureCode>());
+    expect(e.failureCode!.isPermanent, isTrue);
+    expect(e.errorReason, isNotNull);
+  });
+
+  test('a permanently failed entry is terminal: a later pass never re-attempts it',
+      () async {
+    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+
+    await SyncQueueProcessor(db, classifiedWriter(SyncFailureCode.permissionDenied))
+        .processPending('uid-1');
+
+    // Second pass with the success stub writer: 'failed' rows are not selected.
+    await processor.processPending('uid-1');
+    expect(writeCalls, isEmpty);
+
+    final entries = await db.select(db.syncQueueEntries).get();
+    for (final e in entries) {
+      expect(e.syncStatus, 'failed');
+      expect(e.retryCount, 1); // not incremented again — never re-attempted
+    }
+  });
+
+  test('a retrying (pending) entry within its backoff window is skipped',
+      () async {
+    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+
+    // First pass: transient (retryable) failure -> entries stay pending with
+    // retryCount 1 and lastAttemptedAt set moments ago.
     final failProcessor = SyncQueueProcessor(db, failingWriter('timeout'));
     await failProcessor.processPending('uid-1');
 

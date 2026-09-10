@@ -1,18 +1,29 @@
 // T-201 Slice 3 — outbound sync queue processor.
+// T-203 — terminal vs retryable failure semantics.
 //
 // Reads pending SyncQueueEntries for a given ownerUid, reconstructs each
 // entity from its Drift table, and pushes it to Firestore via [SyncWriter].
 //
 // [SyncWriter] is a typedef so tests can inject a stub without touching
-// Firestore. Production callers pass [firestoreSyncWriter].
+// Firestore. Production callers pass [firestoreSyncWriter]
+// (core/sync/firestore_sync_writer.dart), which is the only sync file that
+// knows about Firebase. This processor is deliberately Firebase-free: it only
+// ever catches a typed [SyncFailure] (T-203 D1).
 //
-// Backoff: entries that have previously failed are skipped until
+// State machine (T-203 D6): 'pending' means retrying, 'failed' means terminal.
+// This processor selects 'pending' only. A retryable failure leaves the row
+// pending, bumps retryCount and records lastAttemptedAt (so the existing
+// exponential backoff applies). A permanent failure moves the row to 'failed'
+// with a typed failureCode and is never selected again.
+//
+// Backoff: pending entries that have previously failed are skipped until
 // lastAttemptedAt + backoffDuration(retryCount) has elapsed. The caller
 // determines how often to call [processPending] — this class never schedules.
 
-import 'package:drift/drift.dart' show Value, Expression;
+import 'package:drift/drift.dart' show Expression, Value;
 
 import '../database/app_database.dart';
+import 'sync_failure.dart';
 
 /// Writes one document to Firestore at [path] with [data].
 ///
@@ -43,23 +54,29 @@ String _collectionName(String entityType) {
   }
 }
 
+/// Queue status values. 'pending' rows are eligible for a push attempt;
+/// 'failed' rows are terminal and never selected (T-203 D6).
+const String _statusPending = 'pending';
+const String _statusFailed = 'failed';
+
 class SyncQueueProcessor {
   SyncQueueProcessor(this._db, this._write);
 
   final AppDatabase _db;
   final SyncWriter _write;
 
-  /// Processes all pending (and retry-eligible failed) queue entries for
-  /// [ownerUid]. Skips entries still within their backoff window.
+  /// Processes all pending queue entries for [ownerUid]. Skips entries still
+  /// within their backoff window. 'failed' rows are terminal and are never
+  /// selected (T-203 D6).
   ///
   /// Returns normally regardless of individual push failures.
   Future<void> processPending(String ownerUid) async {
     final entries = await (_db.select(_db.syncQueueEntries)
           ..where(
             (t) => Expression.and([
-                t.ownerUid.equals(ownerUid),
-                t.syncStatus.isIn(['pending', 'failed']),
-              ]),
+              t.ownerUid.equals(ownerUid),
+              t.syncStatus.equals(_statusPending),
+            ]),
           ))
         .get();
 
@@ -96,8 +113,14 @@ class SyncQueueProcessor {
     try {
       await _write(path, data);
       await _onSuccess(entry);
+    } on SyncFailure catch (failure) {
+      // The edge classified this: permanent → terminal, retryable → stays
+      // pending (T-203 D1/D6).
+      await _onFailure(entry, attemptedAt, failure);
     } on Exception catch (e) {
-      await _onFailure(entry, attemptedAt, e.toString());
+      // An unclassified error (e.g. a test stub, or an unexpected client-side
+      // error). Retryable by default — never treated as permanent (D1/D4).
+      await _onFailure(entry, attemptedAt, SyncFailure.fromUnclassified(e));
     }
   }
 
@@ -158,20 +181,45 @@ class SyncQueueProcessor {
         .go();
   }
 
+  /// Records the outcome of a failed push (T-203 D6).
+  ///
+  /// Permanent failure → the row moves to the terminal 'failed' state carrying
+  /// the typed [SyncFailure.code]; it is never selected again. Retryable
+  /// failure → the row stays 'pending', retryCount is bumped and
+  /// lastAttemptedAt is recorded so the existing exponential backoff applies.
+  /// Either way the local entity row is left untouched (never destroyed in
+  /// response to an error) and the raw error is preserved in errorReason for
+  /// the log — the rider-facing message is derived from [failureCode], never
+  /// from this string.
   Future<void> _onFailure(
     SyncQueueEntryRow entry,
     DateTime attemptedAt,
-    String reason,
+    SyncFailure failure,
   ) async {
-    await (_db.update(_db.syncQueueEntries)
-          ..where((t) => t.id.equals(entry.id)))
-        .write(
-          SyncQueueEntriesCompanion(
-            syncStatus: const Value('failed'),
-            retryCount: Value(entry.retryCount + 1),
-            errorReason: Value(reason),
-            lastAttemptedAt: Value(attemptedAt),
-          ),
-        );
+    final update = _db.update(_db.syncQueueEntries)
+      ..where((t) => t.id.equals(entry.id));
+
+    if (failure.isPermanent) {
+      await update.write(
+        SyncQueueEntriesCompanion(
+          syncStatus: const Value(_statusFailed),
+          failureCode: Value(failure.code),
+          retryCount: Value(entry.retryCount + 1),
+          errorReason: Value(failure.logRepresentation),
+          lastAttemptedAt: Value(attemptedAt),
+        ),
+      );
+    } else {
+      // Stays pending. syncStatus is intentionally not written — the row keeps
+      // its 'pending' state. failureCode stays null: it is reserved for the
+      // terminal classification only.
+      await update.write(
+        SyncQueueEntriesCompanion(
+          retryCount: Value(entry.retryCount + 1),
+          errorReason: Value(failure.logRepresentation),
+          lastAttemptedAt: Value(attemptedAt),
+        ),
+      );
+    }
   }
 }

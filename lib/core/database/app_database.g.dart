@@ -3941,6 +3941,18 @@ class $SyncQueueEntriesTable extends SyncQueueEntries
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  @override
+  late final GeneratedColumnWithTypeConverter<SyncFailureCode?, String>
+  failureCode =
+      GeneratedColumn<String>(
+        'failure_code',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<SyncFailureCode?>(
+        $SyncQueueEntriesTable.$converterfailureCoden,
+      );
   static const VerificationMeta _errorReasonMeta = const VerificationMeta(
     'errorReason',
   );
@@ -3985,6 +3997,7 @@ class $SyncQueueEntriesTable extends SyncQueueEntries
     operation,
     syncStatus,
     retryCount,
+    failureCode,
     errorReason,
     createdAt,
     lastAttemptedAt,
@@ -4125,6 +4138,12 @@ class $SyncQueueEntriesTable extends SyncQueueEntries
         DriftSqlType.int,
         data['${effectivePrefix}retry_count'],
       )!,
+      failureCode: $SyncQueueEntriesTable.$converterfailureCoden.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}failure_code'],
+        ),
+      ),
       errorReason: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}error_reason'],
@@ -4144,6 +4163,13 @@ class $SyncQueueEntriesTable extends SyncQueueEntries
   $SyncQueueEntriesTable createAlias(String alias) {
     return $SyncQueueEntriesTable(attachedDatabase, alias);
   }
+
+  static JsonTypeConverter2<SyncFailureCode, String, String>
+  $converterfailureCode = const EnumNameConverter<SyncFailureCode>(
+    SyncFailureCode.values,
+  );
+  static JsonTypeConverter2<SyncFailureCode?, String?, String?>
+  $converterfailureCoden = JsonTypeConverter2.asNullable($converterfailureCode);
 }
 
 class SyncQueueEntryRow extends DataClass
@@ -4168,13 +4194,24 @@ class SyncQueueEntryRow extends DataClass
   /// The Firestore operation: 'create', 'update', or 'delete'.
   final String operation;
 
-  /// Current sync status: 'pending' or 'failed'.
+  /// Current sync status: 'pending' (retrying) or 'failed' (terminal). T-203
+  /// D6: the processor only ever selects 'pending'; 'failed' is terminal and
+  /// never auto-retried.
   final String syncStatus;
 
   /// How many push attempts have been made.
   final int retryCount;
 
-  /// Server-side rejection reason. Null while the entry is only pending.
+  /// The typed, terminal failure classification (T-203 D2). Null while the
+  /// entry is pending/retrying; set only when a permanent rejection moves the
+  /// row to 'failed'. Stored as the enum's name via textEnum so reordering the
+  /// enum is safe. Deliberately distinct from [errorReason]: this is the typed
+  /// state permanence is read from, never a parsed string.
+  final SyncFailureCode? failureCode;
+
+  /// Raw server/exception diagnostic text. Null while the entry is only
+  /// pending and has never been attempted. Holds the underlying error for the
+  /// log; the rider-facing message is derived from [failureCode], not this.
   final String? errorReason;
 
   /// When this queue entry was created (local time).
@@ -4191,6 +4228,7 @@ class SyncQueueEntryRow extends DataClass
     required this.operation,
     required this.syncStatus,
     required this.retryCount,
+    this.failureCode,
     this.errorReason,
     required this.createdAt,
     this.lastAttemptedAt,
@@ -4206,6 +4244,11 @@ class SyncQueueEntryRow extends DataClass
     map['operation'] = Variable<String>(operation);
     map['sync_status'] = Variable<String>(syncStatus);
     map['retry_count'] = Variable<int>(retryCount);
+    if (!nullToAbsent || failureCode != null) {
+      map['failure_code'] = Variable<String>(
+        $SyncQueueEntriesTable.$converterfailureCoden.toSql(failureCode),
+      );
+    }
     if (!nullToAbsent || errorReason != null) {
       map['error_reason'] = Variable<String>(errorReason);
     }
@@ -4226,6 +4269,9 @@ class SyncQueueEntryRow extends DataClass
       operation: Value(operation),
       syncStatus: Value(syncStatus),
       retryCount: Value(retryCount),
+      failureCode: failureCode == null && nullToAbsent
+          ? const Value.absent()
+          : Value(failureCode),
       errorReason: errorReason == null && nullToAbsent
           ? const Value.absent()
           : Value(errorReason),
@@ -4250,6 +4296,9 @@ class SyncQueueEntryRow extends DataClass
       operation: serializer.fromJson<String>(json['operation']),
       syncStatus: serializer.fromJson<String>(json['syncStatus']),
       retryCount: serializer.fromJson<int>(json['retryCount']),
+      failureCode: $SyncQueueEntriesTable.$converterfailureCoden.fromJson(
+        serializer.fromJson<String?>(json['failureCode']),
+      ),
       errorReason: serializer.fromJson<String?>(json['errorReason']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       lastAttemptedAt: serializer.fromJson<DateTime?>(json['lastAttemptedAt']),
@@ -4267,6 +4316,9 @@ class SyncQueueEntryRow extends DataClass
       'operation': serializer.toJson<String>(operation),
       'syncStatus': serializer.toJson<String>(syncStatus),
       'retryCount': serializer.toJson<int>(retryCount),
+      'failureCode': serializer.toJson<String?>(
+        $SyncQueueEntriesTable.$converterfailureCoden.toJson(failureCode),
+      ),
       'errorReason': serializer.toJson<String?>(errorReason),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'lastAttemptedAt': serializer.toJson<DateTime?>(lastAttemptedAt),
@@ -4282,6 +4334,7 @@ class SyncQueueEntryRow extends DataClass
     String? operation,
     String? syncStatus,
     int? retryCount,
+    Value<SyncFailureCode?> failureCode = const Value.absent(),
     Value<String?> errorReason = const Value.absent(),
     DateTime? createdAt,
     Value<DateTime?> lastAttemptedAt = const Value.absent(),
@@ -4294,6 +4347,7 @@ class SyncQueueEntryRow extends DataClass
     operation: operation ?? this.operation,
     syncStatus: syncStatus ?? this.syncStatus,
     retryCount: retryCount ?? this.retryCount,
+    failureCode: failureCode.present ? failureCode.value : this.failureCode,
     errorReason: errorReason.present ? errorReason.value : this.errorReason,
     createdAt: createdAt ?? this.createdAt,
     lastAttemptedAt: lastAttemptedAt.present
@@ -4318,6 +4372,9 @@ class SyncQueueEntryRow extends DataClass
       retryCount: data.retryCount.present
           ? data.retryCount.value
           : this.retryCount,
+      failureCode: data.failureCode.present
+          ? data.failureCode.value
+          : this.failureCode,
       errorReason: data.errorReason.present
           ? data.errorReason.value
           : this.errorReason,
@@ -4339,6 +4396,7 @@ class SyncQueueEntryRow extends DataClass
           ..write('operation: $operation, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('retryCount: $retryCount, ')
+          ..write('failureCode: $failureCode, ')
           ..write('errorReason: $errorReason, ')
           ..write('createdAt: $createdAt, ')
           ..write('lastAttemptedAt: $lastAttemptedAt')
@@ -4356,6 +4414,7 @@ class SyncQueueEntryRow extends DataClass
     operation,
     syncStatus,
     retryCount,
+    failureCode,
     errorReason,
     createdAt,
     lastAttemptedAt,
@@ -4372,6 +4431,7 @@ class SyncQueueEntryRow extends DataClass
           other.operation == this.operation &&
           other.syncStatus == this.syncStatus &&
           other.retryCount == this.retryCount &&
+          other.failureCode == this.failureCode &&
           other.errorReason == this.errorReason &&
           other.createdAt == this.createdAt &&
           other.lastAttemptedAt == this.lastAttemptedAt);
@@ -4386,6 +4446,7 @@ class SyncQueueEntriesCompanion extends UpdateCompanion<SyncQueueEntryRow> {
   final Value<String> operation;
   final Value<String> syncStatus;
   final Value<int> retryCount;
+  final Value<SyncFailureCode?> failureCode;
   final Value<String?> errorReason;
   final Value<DateTime> createdAt;
   final Value<DateTime?> lastAttemptedAt;
@@ -4398,6 +4459,7 @@ class SyncQueueEntriesCompanion extends UpdateCompanion<SyncQueueEntryRow> {
     this.operation = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.retryCount = const Value.absent(),
+    this.failureCode = const Value.absent(),
     this.errorReason = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.lastAttemptedAt = const Value.absent(),
@@ -4411,6 +4473,7 @@ class SyncQueueEntriesCompanion extends UpdateCompanion<SyncQueueEntryRow> {
     required String operation,
     required String syncStatus,
     this.retryCount = const Value.absent(),
+    this.failureCode = const Value.absent(),
     this.errorReason = const Value.absent(),
     required DateTime createdAt,
     this.lastAttemptedAt = const Value.absent(),
@@ -4430,6 +4493,7 @@ class SyncQueueEntriesCompanion extends UpdateCompanion<SyncQueueEntryRow> {
     Expression<String>? operation,
     Expression<String>? syncStatus,
     Expression<int>? retryCount,
+    Expression<String>? failureCode,
     Expression<String>? errorReason,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? lastAttemptedAt,
@@ -4443,6 +4507,7 @@ class SyncQueueEntriesCompanion extends UpdateCompanion<SyncQueueEntryRow> {
       if (operation != null) 'operation': operation,
       if (syncStatus != null) 'sync_status': syncStatus,
       if (retryCount != null) 'retry_count': retryCount,
+      if (failureCode != null) 'failure_code': failureCode,
       if (errorReason != null) 'error_reason': errorReason,
       if (createdAt != null) 'created_at': createdAt,
       if (lastAttemptedAt != null) 'last_attempted_at': lastAttemptedAt,
@@ -4458,6 +4523,7 @@ class SyncQueueEntriesCompanion extends UpdateCompanion<SyncQueueEntryRow> {
     Value<String>? operation,
     Value<String>? syncStatus,
     Value<int>? retryCount,
+    Value<SyncFailureCode?>? failureCode,
     Value<String?>? errorReason,
     Value<DateTime>? createdAt,
     Value<DateTime?>? lastAttemptedAt,
@@ -4471,6 +4537,7 @@ class SyncQueueEntriesCompanion extends UpdateCompanion<SyncQueueEntryRow> {
       operation: operation ?? this.operation,
       syncStatus: syncStatus ?? this.syncStatus,
       retryCount: retryCount ?? this.retryCount,
+      failureCode: failureCode ?? this.failureCode,
       errorReason: errorReason ?? this.errorReason,
       createdAt: createdAt ?? this.createdAt,
       lastAttemptedAt: lastAttemptedAt ?? this.lastAttemptedAt,
@@ -4504,6 +4571,11 @@ class SyncQueueEntriesCompanion extends UpdateCompanion<SyncQueueEntryRow> {
     if (retryCount.present) {
       map['retry_count'] = Variable<int>(retryCount.value);
     }
+    if (failureCode.present) {
+      map['failure_code'] = Variable<String>(
+        $SyncQueueEntriesTable.$converterfailureCoden.toSql(failureCode.value),
+      );
+    }
     if (errorReason.present) {
       map['error_reason'] = Variable<String>(errorReason.value);
     }
@@ -4527,6 +4599,7 @@ class SyncQueueEntriesCompanion extends UpdateCompanion<SyncQueueEntryRow> {
           ..write('operation: $operation, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('retryCount: $retryCount, ')
+          ..write('failureCode: $failureCode, ')
           ..write('errorReason: $errorReason, ')
           ..write('createdAt: $createdAt, ')
           ..write('lastAttemptedAt: $lastAttemptedAt')
@@ -6618,6 +6691,7 @@ typedef $$SyncQueueEntriesTableCreateCompanionBuilder =
       required String operation,
       required String syncStatus,
       Value<int> retryCount,
+      Value<SyncFailureCode?> failureCode,
       Value<String?> errorReason,
       required DateTime createdAt,
       Value<DateTime?> lastAttemptedAt,
@@ -6632,6 +6706,7 @@ typedef $$SyncQueueEntriesTableUpdateCompanionBuilder =
       Value<String> operation,
       Value<String> syncStatus,
       Value<int> retryCount,
+      Value<SyncFailureCode?> failureCode,
       Value<String?> errorReason,
       Value<DateTime> createdAt,
       Value<DateTime?> lastAttemptedAt,
@@ -6684,6 +6759,12 @@ class $$SyncQueueEntriesTableFilterComposer
   ColumnFilters<int> get retryCount => $composableBuilder(
     column: $table.retryCount,
     builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<SyncFailureCode?, SyncFailureCode, String>
+  get failureCode => $composableBuilder(
+    column: $table.failureCode,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
   );
 
   ColumnFilters<String> get errorReason => $composableBuilder(
@@ -6751,6 +6832,11 @@ class $$SyncQueueEntriesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get failureCode => $composableBuilder(
+    column: $table.failureCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get errorReason => $composableBuilder(
     column: $table.errorReason,
     builder: (column) => ColumnOrderings(column),
@@ -6807,6 +6893,12 @@ class $$SyncQueueEntriesTableAnnotationComposer
     column: $table.retryCount,
     builder: (column) => column,
   );
+
+  GeneratedColumnWithTypeConverter<SyncFailureCode?, String> get failureCode =>
+      $composableBuilder(
+        column: $table.failureCode,
+        builder: (column) => column,
+      );
 
   GeneratedColumn<String> get errorReason => $composableBuilder(
     column: $table.errorReason,
@@ -6867,6 +6959,7 @@ class $$SyncQueueEntriesTableTableManager
                 Value<String> operation = const Value.absent(),
                 Value<String> syncStatus = const Value.absent(),
                 Value<int> retryCount = const Value.absent(),
+                Value<SyncFailureCode?> failureCode = const Value.absent(),
                 Value<String?> errorReason = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime?> lastAttemptedAt = const Value.absent(),
@@ -6879,6 +6972,7 @@ class $$SyncQueueEntriesTableTableManager
                 operation: operation,
                 syncStatus: syncStatus,
                 retryCount: retryCount,
+                failureCode: failureCode,
                 errorReason: errorReason,
                 createdAt: createdAt,
                 lastAttemptedAt: lastAttemptedAt,
@@ -6893,6 +6987,7 @@ class $$SyncQueueEntriesTableTableManager
                 required String operation,
                 required String syncStatus,
                 Value<int> retryCount = const Value.absent(),
+                Value<SyncFailureCode?> failureCode = const Value.absent(),
                 Value<String?> errorReason = const Value.absent(),
                 required DateTime createdAt,
                 Value<DateTime?> lastAttemptedAt = const Value.absent(),
@@ -6905,6 +7000,7 @@ class $$SyncQueueEntriesTableTableManager
                 operation: operation,
                 syncStatus: syncStatus,
                 retryCount: retryCount,
+                failureCode: failureCode,
                 errorReason: errorReason,
                 createdAt: createdAt,
                 lastAttemptedAt: lastAttemptedAt,

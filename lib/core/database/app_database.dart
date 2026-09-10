@@ -23,6 +23,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import '../sync/sync_failure.dart';
+
 part 'app_database.g.dart';
 
 /// The nested `source` provenance map, held as JSON text.
@@ -349,13 +351,25 @@ class SyncQueueEntries extends Table {
   /// The Firestore operation: 'create', 'update', or 'delete'.
   TextColumn get operation => text()();
 
-  /// Current sync status: 'pending' or 'failed'.
+  /// Current sync status: 'pending' (retrying) or 'failed' (terminal). T-203
+  /// D6: the processor only ever selects 'pending'; 'failed' is terminal and
+  /// never auto-retried.
   TextColumn get syncStatus => text()();
 
   /// How many push attempts have been made.
   IntColumn get retryCount => integer().withDefault(const Constant(0))();
 
-  /// Server-side rejection reason. Null while the entry is only pending.
+  /// The typed, terminal failure classification (T-203 D2). Null while the
+  /// entry is pending/retrying; set only when a permanent rejection moves the
+  /// row to 'failed'. Stored as the enum's name via textEnum so reordering the
+  /// enum is safe. Deliberately distinct from [errorReason]: this is the typed
+  /// state permanence is read from, never a parsed string.
+  TextColumn get failureCode =>
+      textEnum<SyncFailureCode>().nullable()();
+
+  /// Raw server/exception diagnostic text. Null while the entry is only
+  /// pending and has never been attempted. Holds the underlying error for the
+  /// log; the rider-facing message is derived from [failureCode], not this.
   TextColumn get errorReason => text().nullable()();
 
   /// When this queue entry was created (local time).
@@ -432,8 +446,9 @@ class AppDatabase extends _$AppDatabase {
   /// are untouched by that step. v3 adds `fill_ups` and `sync_queue_entries`
   /// (T-201 Slice 1). v4 adds `rider_metrics` (T-201 Slice 3 / T-207).
   /// v5 adds `fill_ups.odometer_was_reset` (T-202).
+  /// v6 adds `sync_queue_entries.failure_code` (T-203).
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -458,6 +473,15 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from >= 3 && from < 5) {
         await m.addColumn(fillUps, fillUps.odometerWasReset);
+      }
+      // sync_queue_entries was created at v3 with the full current schema, so
+      // a device that arrived before v3 already has failure_code and must NOT
+      // re-add it. Only a device that stopped at v3/v4/v5 — which has the
+      // table but not the column — needs this step. Same guarded historical
+      // pattern as the v5 odometer_was_reset step above (T-202 duplicate-column
+      // lesson).
+      if (from >= 3 && from < 6) {
+        await m.addColumn(syncQueueEntries, syncQueueEntries.failureCode);
       }
     },
   );

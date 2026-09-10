@@ -45,7 +45,7 @@ void main() {
     // than on construction. This is what triggers it.
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 5);
+    expect(db.schemaVersion, 6);
 
     final List<QueryRow> rows = await db
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -303,7 +303,7 @@ void main() {
     final QueryRow version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.read<int>('user_version'), 5);
+    expect(version.read<int>('user_version'), 6);
   });
 
   test('the migrated capture table enforces the CHECK constraint', () async {
@@ -367,11 +367,11 @@ void main() {
   // ---------------------------------------------------------------------------
 
   group('T-201 Slice 1 — FillUps and SyncQueueEntries schema', () {
-    test('schema version is 3 after a fresh open', () async {
+    test('schema version is 6 after a fresh open', () async {
       final AppDatabase db = openDatabase();
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 5);
+      expect(db.schemaVersion, 6);
     });
 
     test('a fresh database creates fill_ups and sync_queue_entries tables',
@@ -601,7 +601,7 @@ void main() {
 
       final versionRow =
           await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(versionRow.read<int>('user_version'), 5);
+      expect(versionRow.read<int>('user_version'), 6);
     });
 
     test('v1 → v3 migration adds all three incremental tables', () async {
@@ -628,6 +628,105 @@ void main() {
           'sync_queue_entries',
         ]),
       );
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // T-203 — sync_queue_entries.failure_code (schema v6)
+  // ---------------------------------------------------------------------------
+
+  group('T-203 — failure_code column migration', () {
+    test('v5 → v6 adds failure_code and preserves existing queue rows', () async {
+      // A genuine v5 file, built the drift-safe way: open the current schema
+      // and take away the one thing v6 adds. DROP COLUMN needs SQLite >= 3.35.
+      final AppDatabase v5 = openDatabase();
+      await v5.into(v5.syncQueueEntries).insert(
+            SyncQueueEntriesCompanion.insert(
+              ownerUid: 'uid-1',
+              entityType: 'fill_up',
+              entityId: 'entity-1',
+              parentPath: 'users/uid-1/bikes/bike-1',
+              operation: 'create',
+              syncStatus: 'pending',
+              createdAt: DateTime(2026, 9, 9),
+            ),
+          );
+      await v5.customStatement(
+        'ALTER TABLE sync_queue_entries DROP COLUMN failure_code',
+      );
+      await v5.customStatement('PRAGMA user_version = 5');
+      await v5.close();
+
+      // Reopening runs onUpgrade: the file says 5, the code says 6.
+      final AppDatabase upgraded = openDatabase();
+      addTearDown(upgraded.close);
+
+      final cols = await upgraded
+          .customSelect('PRAGMA table_info(sync_queue_entries)')
+          .get();
+      final colNames = cols.map((r) => r.read<String>('name')).toList();
+      expect(colNames, contains('failure_code'));
+
+      // The pre-existing row survived; its new column defaults to null.
+      final entry =
+          await upgraded.select(upgraded.syncQueueEntries).getSingle();
+      expect(entry.entityId, 'entity-1');
+      expect(entry.syncStatus, 'pending');
+      expect(entry.failureCode, isNull);
+
+      final version =
+          await upgraded.customSelect('PRAGMA user_version').getSingle();
+      expect(version.read<int>('user_version'), 6);
+    });
+
+    test('v3 → v6 runs every intermediate step without duplicate-column errors',
+        () async {
+      // The regression guard for the T-202 duplicate-column lesson: a device
+      // stuck at v3 must gain rider_metrics (v4), odometer_was_reset (v5) and
+      // failure_code (v6) in one upgrade, and the `from >= 3` guards must stop
+      // the v1/v2 createTable path from also re-adding the columns.
+      final AppDatabase v3 = openDatabase();
+      await v3.customSelect('SELECT 1').get();
+      await v3.customStatement('DROP TABLE rider_metrics'); // added at v4
+      await v3.customStatement(
+        'ALTER TABLE fill_ups DROP COLUMN odometer_was_reset', // added at v5
+      );
+      await v3.customStatement(
+        'ALTER TABLE sync_queue_entries DROP COLUMN failure_code', // added at v6
+      );
+      await v3.customStatement('PRAGMA user_version = 3');
+      await v3.close();
+
+      final AppDatabase upgraded = openDatabase();
+      addTearDown(upgraded.close);
+      // Triggers the migration; must not throw "duplicate column name".
+      await upgraded.customSelect('SELECT 1').get();
+
+      final tables = (await upgraded
+              .customSelect(
+                  "SELECT name FROM sqlite_master WHERE type = 'table'")
+              .get())
+          .map((r) => r.read<String>('name'))
+          .toList();
+      expect(tables, contains('rider_metrics'));
+
+      final fillUpCols = (await upgraded
+              .customSelect('PRAGMA table_info(fill_ups)')
+              .get())
+          .map((r) => r.read<String>('name'))
+          .toList();
+      expect(fillUpCols, contains('odometer_was_reset'));
+
+      final queueCols = (await upgraded
+              .customSelect('PRAGMA table_info(sync_queue_entries)')
+              .get())
+          .map((r) => r.read<String>('name'))
+          .toList();
+      expect(queueCols, contains('failure_code'));
+
+      final version =
+          await upgraded.customSelect('PRAGMA user_version').getSingle();
+      expect(version.read<int>('user_version'), 6);
     });
   });
 }
