@@ -129,6 +129,23 @@ service cloud.firestore {
             );
         }
       }
+
+      // -------------------------------------------------------------
+      // Rider metrics (T-204 / T-207)
+      // -------------------------------------------------------------
+      // One metrics document per rider at users/{userId}/riderMetrics/{uid},
+      // written on the ordinary outbound sync queue. Owner isolation is
+      // provided by isOwner(userId) — the ordinary owner rule with no
+      // exception. No metricId == userId invariant, and no hasOnly (sibling
+      // owned records do not use one; only counts and flags are stored).
+      match /riderMetrics/{metricId} {
+        allow read, delete: if isOwner(userId);
+
+        allow create, update: if isOwner(userId)
+          && request.resource.data.fillUpsLogged is number
+          && request.resource.data.fillUpsLogged >= 0
+          && request.resource.data.updatedAt is timestamp;
+      }
     }
 
 

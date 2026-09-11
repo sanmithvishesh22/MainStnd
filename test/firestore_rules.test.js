@@ -666,3 +666,127 @@ describe('Delete behavior', () => {
     );
   });
 });
+
+describe('Rider metrics validation', () => {
+  // T-204 / T-207: one metrics document per rider at
+  // users/{uid}/riderMetrics/{uid}, written on the ordinary sync queue.
+  // Owner isolation comes from isOwner(userId); there is deliberately no
+  // metricId == uid invariant (D-T204-2). Validation: fillUpsLogged is a
+  // number >= 0 and updatedAt is a timestamp.
+  const metricsPath = `/users/${OWNER_UID}/riderMetrics/${OWNER_UID}`;
+
+  const validMetrics = {
+    fillUpsLogged: 3,
+    updatedAt: new Date('2026-09-10T00:00:00Z'),
+  };
+
+  // Seed the metrics document via admin so read/update/delete tests have a
+  // pre-existing doc, mirroring the profile tests' withSecurityRulesDisabled.
+  async function seedMetrics() {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), metricsPath), validMetrics);
+    });
+  }
+
+  it('allows the owner to create their metrics document', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      setDoc(doc(db, metricsPath), validMetrics),
+    );
+  });
+
+  it('allows the owner to update their metrics document', async () => {
+    await seedMetrics();
+
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      updateDoc(doc(db, metricsPath), {
+        fillUpsLogged: 4,
+        updatedAt: new Date('2026-09-11T00:00:00Z'),
+      }),
+    );
+  });
+
+  it('allows the owner to read their metrics document', async () => {
+    await seedMetrics();
+
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      getDoc(doc(db, metricsPath)),
+    );
+  });
+
+  it('allows the owner to delete their metrics document', async () => {
+    await seedMetrics();
+
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      deleteDoc(doc(db, metricsPath)),
+    );
+  });
+
+  it('denies another rider reading the owner metrics document', async () => {
+    await seedMetrics();
+
+    const db = dbFor(OTHER_UID);
+
+    await assertFails(
+      getDoc(doc(db, metricsPath)),
+    );
+  });
+
+  it('denies another rider writing under the owner path', async () => {
+    const db = dbFor(OTHER_UID);
+
+    await assertFails(
+      setDoc(doc(db, metricsPath), validMetrics),
+    );
+  });
+
+  it('denies unauthenticated access to the metrics document', async () => {
+    await seedMetrics();
+
+    const db = anonymousDb();
+
+    await assertFails(
+      getDoc(doc(db, metricsPath)),
+    );
+  });
+
+  it('denies negative fillUpsLogged', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, metricsPath), {
+        ...validMetrics,
+        fillUpsLogged: -1,
+      }),
+    );
+  });
+
+  it('denies wrong-type fillUpsLogged', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, metricsPath), {
+        ...validMetrics,
+        fillUpsLogged: 'three',
+      }),
+    );
+  });
+
+  it('denies wrong-type updatedAt', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, metricsPath), {
+        ...validMetrics,
+        updatedAt: 'yesterday',
+      }),
+    );
+  });
+});
