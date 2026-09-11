@@ -44,6 +44,52 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-11 — Sanmith (with Claude) — T-205 CLOSED — Rules regression tests for the owned-record zone
+
+**Branch:** main
+
+**Did:**
+- **Closed T-205 in `46b9032`** ("Add Firestore rules regression tests for the owned-record zone"),
+  1 file changed, **test-only**: `test/firestore_rules.test.js` (+65). `firestore.rules`,
+  `package.json` and `firebase.json` are unchanged by the implementation, and there are no `DOC/`
+  changes.
+- **Added the `T-205 owned-zone regression` describe block** with 4 focused tests: *denies another
+  rider creating a bike under the owner path*; *denies another rider creating a fill-up under the
+  owner path*; *allows a rider an unconstrained query over their own collection path*; *denies a
+  broad cross-rider query over another rider collection path*.
+- **Broad-query coverage (locked decision D-T205-2):** proves both halves — an authenticated
+  rider's unconstrained query over their **own** collection path succeeds and returns data, while a
+  broad/unconstrained query across **another rider's** path is rejected whole (the rules refuse the
+  query, they do not silently filter it). The security model is path ownership; **no
+  `collectionGroup` rules were added** and `firestore.rules` was not weakened.
+- **Authoritative validation:** `firebase emulators:exec --only firestore "npx vitest run
+  test/firestore_rules.test.js"` — **60/60 passed**, 1 test file passed, 12 describe blocks,
+  emulator started and shut down cleanly.
+- **Deliberate rules-loosening regression experiment:** temporarily weakened **only** the Bikes
+  rule to `allow read, delete: if true;` and reran the exact authoritative command — **4 failed,
+  56 passed, 60 total**. The four failures were exactly (1) *User ownership > denies another user
+  access to the bike*, (2) *User ownership > denies unauthenticated access to the bike*, (3)
+  *Delete behavior > denies another user from deleting the bike*, and (4) *T-205 owned-zone
+  regression > denies a broad cross-rider query over another rider collection path*. This
+  demonstrates the regression suite detects the deliberate security-rule weakening.
+- **Restoration:** restored `firestore.rules` exactly to HEAD (`git restore firestore.rules`),
+  reran the same authoritative command — **60/60 passed**. Working tree clean; `git diff --check`
+  clean; `git diff HEAD -- firestore.rules` empty.
+
+**Left in this state:**
+- `main` at the T-205 implementation commit `46b9032` plus this work-log closeout commit; tree
+  clean, ahead of `origin/main` — nothing pushed.
+- The regression experiment was validation-only and fully reverted — `firestore.rules` is
+  byte-for-byte the T-204 (`c36c9f0`) version, still **not deployed** to Firebase.
+
+**Firebase console changes made (if any):**
+- None. No rule was deployed; the deliberate weakening was local and reverted.
+
+**Next person should:**
+- Deploy `firestore.rules` when ready, and pick up the next open ticket in `Tickets.md`.
+
+---
+
 ## 2026-09-11 — Sanmith (with Claude) — T-204 CLOSED — riderMetrics Firestore security rules
 
 **Branch:** main
