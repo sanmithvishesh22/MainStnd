@@ -44,6 +44,50 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-11 — Sanmith (with Claude) — T-204 CLOSED — riderMetrics Firestore security rules
+
+**Branch:** main
+
+**Did:**
+- **Closed T-204 in `c36c9f0`** ("Add rider metrics Firestore rules"), 2 files changed,
+  141 insertions, 0 deletions: `firestore.rules` (+17) and `test/firestore_rules.test.js` (+124).
+- **Added the `riderMetrics` owned-record rule** at `users/{userId}/riderMetrics/{metricId}`,
+  nested directly under `match /users/{userId}` as a sibling of the `bikes` rule (the synced path
+  is `users/{uid}/riderMetrics/{uid}`). **Owner-scoped read and delete:** `allow read, delete: if
+  isOwner(userId)`. **Create and update:** `allow create, update: if isOwner(userId)` AND
+  `request.resource.data.fillUpsLogged is number` AND `fillUpsLogged >= 0` AND
+  `request.resource.data.updatedAt is timestamp`. Both create and update are allowed because the
+  sync processor writes with `set()`.
+- **No `metricId == userId` invariant** — cross-rider isolation is provided entirely by
+  `isOwner(userId)` (locked decision D-T204-2). No `hasOnly` (only the `bikes` rule uses one).
+- **Documents rule deferred to T-311** (locked decision D-T204-1) — no documents-collection rule
+  was added, and the default-deny catch-all was left unchanged.
+- **10 new focused riderMetrics tests** appended to the existing suite
+  (`test/firestore_rules.test.js`), exercising the real path
+  `users/{OWNER_UID}/riderMetrics/{OWNER_UID}`: owner create, update, read and delete; another
+  rider cannot read; another rider cannot write under the owner path; unauthenticated denied;
+  negative `fillUpsLogged` rejected; wrong-type `fillUpsLogged` rejected; wrong-type `updatedAt`
+  rejected.
+- **Validation:** `firebase emulators:exec --only firestore "npx vitest run
+  test/firestore_rules.test.js"` — **56/56 passed** (46 pre-existing + 10 new), exit code 0. The
+  full suite ran, so the existing bikes/rides/fillUps/serviceRecords/server-authoritative coverage
+  did not regress.
+
+**Left in this state:**
+- `main` at `c36c9f0`, tree clean, ahead of `origin/main` — nothing pushed.
+- riderMetrics sync writes (`users/{uid}/riderMetrics/{uid}`) now have a matching rule; documents
+  rules remain deferred to **T-311**.
+- The rule is committed to `firestore.rules` in the repo but **not deployed** to Firebase.
+
+**Firebase console changes made (if any):**
+- None. No rule was deployed; the change lives in `firestore.rules` in the repo only.
+
+**Next person should:**
+- Deploy `firestore.rules` when ready, and pick up the next open ticket in `Tickets.md` (T-205
+  formalizes re-running the rules-regression suite on any `firestore.rules` change).
+
+---
+
 ## 2026-09-09 — Sanmith (with Claude) — T-201 Slice 3: FillUp persistence, sync processor, counter
 
 **Branch:** main
