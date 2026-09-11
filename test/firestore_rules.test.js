@@ -10,6 +10,9 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  collection,
+  getDocs,
+  query,
 } from 'firebase/firestore';
 import fs from 'node:fs';
 
@@ -787,6 +790,68 @@ describe('Rider metrics validation', () => {
         ...validMetrics,
         updatedAt: 'yesterday',
       }),
+    );
+  });
+});
+
+describe('T-205 owned-zone regression', () => {
+  // D-T205-1: broad owned-record-zone regression coverage. The five cases —
+  // cross-rider read, cross-rider write, unauthenticated, malformed write,
+  // broad query — are already covered above EXCEPT (a) cross-rider write to the
+  // bike subcollections and (b) the unconstrained-query pair. These close both.
+  //
+  // D-T205-2: a rider's query over their OWN ownership path must succeed, and a
+  // broad/unconstrained query that reaches ACROSS the ownership boundary must be
+  // rejected whole — Firestore rules do not trim query results, they refuse the
+  // query. The model is path ownership; firestore.rules is unchanged and no
+  // collectionGroup rules are added.
+
+  // --- Cross-rider write across the owned subcollections ---
+  // validBike / validFillUp are otherwise valid, so the denial is ownership
+  // (isOwner(userId) with userId = OWNER, requester = OTHER), not shape.
+  it('denies another rider creating a bike under the owner path', async () => {
+    const db = dbFor(OTHER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `/users/${OWNER_UID}/bikes/hijacked-bike`), validBike),
+    );
+  });
+
+  it('denies another rider creating a fill-up under the owner path', async () => {
+    const db = dbFor(OTHER_UID);
+
+    await assertFails(
+      setDoc(doc(db, `${bikePath}/fillUps/hijacked-fillup`), validFillUp),
+    );
+  });
+
+  // --- Unconstrained / broad query (D-T205-2) ---
+  it('allows a rider an unconstrained query over their own collection path', async () => {
+    // beforeEach seeds a bike under the owner, so this list query must run and
+    // return it — non-vacuous proof the own-path query is permitted.
+    const db = dbFor(OWNER_UID);
+
+    const snap = await assertSucceeds(
+      getDocs(query(collection(db, `/users/${OWNER_UID}/bikes`))),
+    );
+    expect(snap.empty).toBe(false);
+  });
+
+  it('denies a broad cross-rider query over another rider collection path', async () => {
+    // Seed a document under the OTHER rider so the target collection is
+    // non-empty: this proves the rules REFUSE the whole query, rather than the
+    // query merely returning an empty result set.
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(
+        doc(context.firestore(), `/users/${OTHER_UID}/bikes/other-bike`),
+        validBike,
+      );
+    });
+
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      getDocs(query(collection(db, `/users/${OTHER_UID}/bikes`))),
     );
   });
 });
