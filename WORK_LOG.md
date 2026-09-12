@@ -122,6 +122,126 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-12 — Sanmith (with Claude) — T-206 IMPLEMENTED / DEFERRED — NOT CLOSED — On-device receipt OCR layer (form and device validation deferred)
+
+**Branch:** main
+
+**Did:**
+- **Implemented T-206** ("On-device receipt OCR") in **`69537da`** as a deliberately **decoupled
+  on-device OCR / recognition layer**. The real fill-up form is teammate-owned and does not exist in
+  this repository, so the layer was built behind an engine-agnostic `FuelTextRecognizer` port rather
+  than blocking on the form or inventing a placeholder screen. `data/mlkit_text_recognizer.dart` is
+  the only file that touches Google ML Kit; everything else is pure Dart and testable without a
+  device.
+- **Receipt parsing** (`_parseReceipt`): litres, cost and date, with litres taking precedence over
+  cost on the same line so "Total Litres 32.5" is a volume and not an amount.
+- **Pump-meter parsing** (`_parsePump`): price/L, cost and volume, resolved by per-line label
+  precedence (most specific first) so "PRICE PER LITRE 100" becomes a rate and never a volume.
+- **Odometer / gauge parsing** (`_parseOdometer`): odometer reading from either "ODO 12450" or
+  "12450 km", plus a coarse fuel-gauge read (percentages snapped to 0/25/50/75/100, fractions and
+  F/E markers mapped directly — no false precision). Tank-full is a **hint only**; the rider
+  confirms `isFullTank`.
+- **Structured suggestions**: `FieldSuggestion<T>` carries value, nullable confidence, the source
+  photo type and an auto-correction flag; `FuelOcrSuggestions` aggregates the fields, the raw text
+  per photo type, and non-blocking `OcrWarning`s, with a `FuelOcrSuggestions.empty` for the
+  nothing-recognized case.
+- **Confidence handling**: one gate, `kOcrConfidenceThreshold = 0.70` via `isConfidenceEligible`, and
+  an unknown confidence is admitted **as unknown** rather than as certainty.
+- **Normalization** (`ocr_normalization.dart`, pure): comma-vs-dot decimals, thousands separators,
+  unit stripping, OCR character correction, day-first date parsing with invalid dates rejected
+  (never invented), and impossible-value gates for litres, cost, price/L and odometer.
+- **Candidate selection** (`_better`): when one photo offers several readings for the same field the
+  strongest wins — higher reported confidence first, then the more specific label.
+- **Cross-photo consistency** (`fuel_ocr_analysis.dart`): `mergeAndCheck` merges per-photo
+  suggestions highest-confidence-first and **warns** on cross-photo disagreement beyond 2% and on
+  pump-math mismatch — advisory only, it never rewrites a recognized value and never blocks a save.
+  `resolveFillUpDate` picks OCR date > photo metadata > none, flagging a future date but still
+  returning it. `computeCorrections` records what the rider actually changed for the existing
+  `wasManuallyCorrected` / `correctedFields` model fields.
+- **Retry / replacement**: `FuelOcrService.processPhoto` is stateless per call, so retrying after a
+  failure re-runs recognition and replacing a photo re-parses it for the new type (both proven by
+  the service tests). A recognition failure degrades to `FuelOcrSuggestions.empty` — manual entry,
+  never an error state.
+- **No OCR-to-DB direct write**: the OCR layer has **no database, Firestore or repository
+  dependency** and returns suggestions only. The sole `lib/` wiring added is two read-only Riverpod
+  providers (`fuelTextRecognizerProvider`, `fuelOcrServiceProvider`), appended without touching the
+  three existing fuel providers.
+- **Validation — previously observed during implementation, NOT re-executed in this closeout task**:
+  `flutter analyze` — **No issues found**; OCR-focused tests — **61/61 passed**;
+  `flutter build apk --debug` — **successful**. The read-only audit that preceded this entry ran
+  nothing (the Linux side has no Flutter toolchain), so these three results are recorded as the
+  authoritative Mac results observed when `69537da` was built, not as fresh runs.
+- **Corrective pass carried in the same commit** — three earlier hazards fixed and each pinned by a
+  named test group: **(a)** a nullable ML Kit confidence is no longer fabricated as `1.0` — the
+  adapter passes `line.confidence` straight through and `confidence` stays `double?` end to end, so
+  an unscored line is never read as 100% certain (group *unreported confidence is never fabricated*);
+  **(b)** pump self-consistency is **per photo and source-gated** — the volume × price/L vs total
+  check runs over a single pump photo's own readings, never over merged values, so a receipt's
+  litres can never be paired with a pump's price/L to "discover" a mismatch neither photo shows
+  (group *pump self-consistency uses one pump photo only*); **(c)** multiple candidates for one
+  field are resolved by **confidence and label context rather than first-match**, replacing the old
+  `??=` / `== null` guards that let a weak or vaguely-labelled early line lock a field just by
+  appearing first (group *multiple candidates for one field*).
+- **Scope of `69537da`** — 15 files, **+1722 / −1** (the single deletion is the replaced `minSdk`
+  line): **8 production files** (the recognizer port, the ML Kit adapter, the suggestion contract,
+  normalization, parser, analysis, service, and the purely additive `fuel_providers.dart`),
+  **4 OCR test files** under `test/features/fuel/domain/ocr/`, the **ML Kit dependency**
+  (`google_mlkit_text_recognition ^0.13.0`, locking 0.13.1 plus transitive
+  `google_mlkit_commons 0.8.1` — nothing else), and **`minSdk` pinned explicitly to 24** in
+  `android/app/build.gradle.kts` instead of inheriting the Flutter default, exactly as
+  `Phases.md` requires.
+- **No collateral changes:** no T-201 / T-202 / T-203 / T-204 / T-205 production code touched (the
+  commit contains no `core/database`, `core/sync`, `mileage`, `fill_up_repository` or
+  `app_database` path), no `firestore.rules` change, no schema change, and no generated code
+  regenerated.
+
+**Left in this state:**
+- **T-206 is IMPLEMENTED as a decoupled OCR layer but NOT CLOSED.** Form-dependent and
+  device-dependent acceptance remains deferred to the end-of-Phase-2 validation / integration gate.
+  The ticket's four acceptance criteria are **not** claimed as fully satisfied.
+- **Deferred, and the reason T-206 stays open:**
+  - **Real fill-up form integration** — the teammate-owned form does not exist in the repository, so
+    `mergeAndCheck`, `resolveFillUpDate` and `computeCorrections` currently have no production
+    caller and `fuelOcrServiceProvider` is wired but unconsumed.
+  - **AC1b** — OCR values pre-filling the form with every field editable before saving: unverifiable
+    without the form.
+  - **AC2b** — the explicit rider confirmation gate before a value is written: unverifiable without
+    the form (the layer cannot write at all, which is necessary but not the same thing).
+  - **AC3b** — falling back to the manual form with no error state: the service-level degradation to
+    empty is proven, the form-level fallback is not.
+  - **AC4b** — physical verification with device networking disabled: **not performed**. The
+    no-network guarantee currently rests on static and dependency evidence only.
+  - **The ticket's physical Check** — photographing two real receipts, one clear and one poor: needs
+    both a device and the form.
+  - **Photo capture / storage / retention / deletion lifecycle** — entirely form-side; the service
+    accepts an `imagePath` string and the commit adds no camera, picker or storage dependency.
+  - **Cancellation behaviour** — no implementation and no test exists anywhere in the fuel feature;
+    this is a genuine gap, not merely untested.
+  - **Device-only exercise of `MlKitTextRecognizer`** — no unit test by design (platform channel).
+  - **Writing OCR correction metadata into the final record** — `ocrConfidence`,
+    `wasManuallyCorrected`, `correctedFields` and the `*OcrRawText` / `*PhotoUrl` fields already
+    exist on `FillUp` and were not modified, but nothing populates them until the real form does.
+- **Documentation gap:** the implementation cites decision IDs `D206-*` throughout, but **no D206
+  decision register exists in `DOC/decisions/`** (which holds only the D3b, T-104 and T-108
+  registers) and `INDEX.md` lists none. This entry deliberately does **not** invent or reconstruct
+  that register; it requires later documentation reconciliation before T-206 can be audited against
+  its own decisions.
+- `Tickets.md` and `Phases.md` are untouched — the Phase 2 OCR checklist item remains unchecked,
+  which is correct while T-206 is open.
+
+**Firebase console changes made (if any):**
+- None. T-206 is entirely on-device; nothing was deployed and no console setting was touched.
+
+**Next person should:**
+- Leave T-206 open. When the teammate's fill-up form lands, integrate the existing
+  `fuelOcrServiceProvider` behind it and close out AC1b / AC2b / AC3b plus the photo lifecycle and
+  cancellation behaviour.
+- Run the physical Android checks at the end-of-Phase-2 gate: OCR with networking disabled (AC4b)
+  and the two-real-receipt Check.
+- Reconcile the `D206-*` references into a proper `DOC/decisions/` register.
+
+---
+
 ## 2026-09-11 — Sanmith (with Claude) — T-205 CLOSED — Rules regression tests for the owned-record zone
 
 **Branch:** main
