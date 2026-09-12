@@ -45,6 +45,11 @@ dependencies:
   drift_flutter: ^0.3.1
   uuid: ^4.5.1
 
+  # T-206 — on-device (no-network) fuel/receipt OCR. Latin text recognition
+  # runs entirely on the device; requires Android minSdk 24 (pinned in
+  # android/app/build.gradle.kts).
+  google_mlkit_text_recognition: ^0.13.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

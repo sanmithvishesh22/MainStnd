@@ -22,7 +22,10 @@ android {
         applicationId = "com.rgclabs.mainstnd"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // T-206: ML Kit on-device text recognition requires API 24+. Pinned
+        // here (Flutter's default minSdkVersion can be lower) so the OCR
+        // dependency resolves and runs.
+        minSdk = 24
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
