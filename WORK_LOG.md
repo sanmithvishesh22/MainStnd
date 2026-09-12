@@ -44,6 +44,84 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-12 — Sanmith (with Claude) — T-207 CLOSED — Fill-up counter synced to the rider-owned metrics document
+
+**Branch:** main
+
+**Did:**
+- **Audited T-207** ("Sync the existing fill-up counter to the rider-owned Firestore metrics
+  document") at HEAD `69537da` and found the **production implementation already delivered by the
+  existing T-201 / T-203 / T-204 architecture**. Every acceptance criterion is met by merged code:
+  the atomic counter increment inside the single `runRiderWrite` / `db.transaction` in
+  `FillUpRepository.create()`, the coalescing `rider_metrics` queue entry, payload reconstruction
+  and the `set()` push to `users/{uid}/riderMetrics/{uid}` in `SyncQueueProcessor` (all T-201
+  Slice 3), the typed retry/terminal failure semantics (T-203), and the matching `riderMetrics`
+  security rule (T-204). **No production code was written for T-207** — deliberately: a later
+  ticket whose objective is already satisfied by merged work is closed by proving the behaviour,
+  not by re-plumbing it.
+- **Closed the remaining delta test-only:** 4 files changed, **+76 / −4**, all under `test/`. The
+  audit named exactly five behaviours that T-207 asserts but which no existing test proved.
+- **(1) Restart persistence** — `test/core/database/app_database_test.dart` (+28): new T-207
+  section with *the fill-up counter survives a close/reopen cycle*, reusing the file's existing
+  temp-file `openDatabase()` restart pattern — write `fillUpsLogged: 3`, close, open a second
+  `AppDatabase` over the same file, read the row back. Proves the counter is genuinely local-first
+  and not memory-resident.
+- **(2) Account-wipe coverage** — `test/core/database/rider_write_barrier_test.dart` (+9): the
+  existing *clearRiderData clears all rider-owned tables* test now seeds a `riderMetrics` row and
+  asserts the table is empty after the wipe, so the D3b account transition is proven to take the
+  counter with it. Needed `import 'package:drift/drift.dart' show Value;` — `Value` is not
+  reachable through `package:drift/native.dart`.
+- **(3) Queue coalescing** — `test/features/fuel/data/fill_up_repository_test.dart` (+20/−1):
+  three `create()` calls now assert **exactly one** `rider_metrics` queue entry alongside the three
+  `fill_up` entries, with exact `ownerUid` / `entityId` / `entityType` / `operation` /
+  `syncStatus`. Proves the delete-then-insert coalescing (latest counter snapshot wins), which the
+  previous `metrics.single` assertion never covered.
+- **(4) Exact destination path** — `test/core/sync/sync_queue_processor_test.dart`: the metrics
+  write call is now selected by **payload shape** (`data.containsKey('fillUpsLogged')`, a key the
+  `fill_up` payload never carries), so the path itself becomes the assertion —
+  `users/uid-1/riderMetrics/uid-1` exactly, not a `path.contains(...)` substring check.
+- **(5) Permanent failure preserves the local counter** — same file (+23/−3 including (4)): the
+  permission-denied test now asserts the `rider_metrics` entry specifically went terminal with
+  `SyncFailureCode.permissionDenied` **and** that the local `riderMetrics` row survives with
+  `fillUpsLogged == 1`. The pre-existing `for (final e in entries)` loop would have passed
+  vacuously if the metrics entry had vanished.
+- **Authoritative validation on the Mac** (nothing was claimed green from the Linux side, which has
+  no Flutter toolchain): `flutter analyze` — **No issues found!** (ran in 3.4s); focused T-207
+  suite (`app_database_test.dart`, `rider_write_barrier_test.dart`, `fill_up_repository_test.dart`,
+  `sync_queue_processor_test.dart`) — **+58: All tests passed!**; full `flutter test` — **+334: All
+  tests passed!**, including the expected `Reference refresh skipped, keeping local cache:
+  Exception: network unavailable` log line from `reference_data_hydrator_test.dart`, whose test
+  passes; `git diff --check` — **clean**.
+- **Scope confirmed clean:** no `lib/` changes, no architecture changes, no `firestore.rules`
+  changes, no generated code touched (`app_database.g.dart` unchanged, no `build_runner` run), no
+  schema change (`schemaVersion` stays 6), no dependency changes, no `DOC/` changes, and no
+  unrelated files. No locked T-201 / T-203 / T-204 decision was reopened.
+- **Three architecture findings named in the audit and deliberately NOT changed:** (a) the
+  repository's unconditional delete-then-insert also clears a *terminally failed* `rider_metrics`
+  entry, resurrecting its sync and resetting `retryCount` / backoff — a local deviation from T-203
+  terminality, coherent here because metrics is an idempotent `set()` of a monotonic counter;
+  (b) `SyncQueueProcessor` runs outside `runRiderWrite`, so a concurrent `create()` can orphan an
+  in-flight entry's success-delete — safe, it converges on the next pass; (c) sign-out's dirty
+  check covers unresolved captures only, so an unsynced counter is discarded by `clearRiderData` —
+  a pre-existing T-201 Slice 2 gap already documented in `sign_out_guard.dart`.
+
+**Left in this state:**
+- **T-207 is CLOSED.** The four test files and this work-log entry are uncommitted, ready for a
+  dedicated T-207 closeout commit; nothing pushed.
+- `firestore.rules` unchanged since T-204 (`c36c9f0`) and still **not deployed** to Firebase.
+- The T-206 implementation commit `69537da` still has no work-log closeout entry of its own — left
+  untouched here, since this session was T-207 only.
+
+**Firebase console changes made (if any):**
+- None. Nothing was deployed; no rules, indexes or console settings were touched.
+
+**Next person should:**
+- Commit the four T-207 test files as the dedicated T-207 closeout commit.
+- Write the missing T-206 work-log entry for `69537da`, then pick up the next open ticket in
+  `Tickets.md`.
+
+---
+
 ## 2026-09-11 — Sanmith (with Claude) — T-205 CLOSED — Rules regression tests for the owned-record zone
 
 **Branch:** main

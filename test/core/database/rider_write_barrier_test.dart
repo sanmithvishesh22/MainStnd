@@ -7,6 +7,7 @@
 
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/core/database/app_database.dart';
@@ -130,12 +131,20 @@ void main() {
         createdAt: now,
       ),
     );
+    await db.into(db.riderMetrics).insert(
+      RiderMetricsCompanion.insert(
+        ownerUid: 'test-uid',
+        fillUpsLogged: const Value(3),
+        updatedAt: now,
+      ),
+    );
 
     await db.runRiderWrite(() => db.clearRiderData());
 
     expect(await db.select(db.unresolvedBikeCaptures).get(), isEmpty);
     expect(await db.select(db.fillUps).get(), isEmpty);
     expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+    expect(await db.select(db.riderMetrics).get(), isEmpty);
   });
 
   test('clearRiderData leaves reference tables untouched', () async {

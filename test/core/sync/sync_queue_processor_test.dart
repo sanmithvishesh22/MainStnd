@@ -124,6 +124,18 @@ void main() {
     final fillUps = await db.select(db.fillUps).get();
     expect(fillUps, hasLength(1));
     expect(fillUps.first.pendingSync, isTrue);
+
+    // Including the counter: the metrics entry is terminally failed, but the
+    // local rider_metrics row it was carrying is left exactly as it was.
+    final metricsEntry =
+        entries.singleWhere((e) => e.entityType == 'rider_metrics');
+    expect(metricsEntry.syncStatus, 'failed');
+    expect(metricsEntry.failureCode, SyncFailureCode.permissionDenied);
+
+    final metrics = await db.select(db.riderMetrics).get();
+    expect(metrics, hasLength(1));
+    expect(metrics.single.ownerUid, 'uid-1');
+    expect(metrics.single.fillUpsLogged, 1);
   });
 
   test('an invalid-argument failure is permanent and stores its own typed code',
@@ -209,13 +221,18 @@ void main() {
     expect(fillUpCall.path, startsWith('users/uid-1/bikes/bike-99/fillUps/'));
   });
 
-  test('rider_metrics payload contains fillUpsLogged', () async {
+  test('rider_metrics is written to the exact rider-owned metrics path',
+      () async {
     await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
     await processor.processPending('uid-1');
 
-    final metricsCall = writeCalls.firstWhere(
-      (c) => c.path.contains('/riderMetrics/'),
+    // Selected by payload shape, not by path, so the path itself is the thing
+    // under assertion: users/{uid}/riderMetrics/{uid}. Only the metrics payload
+    // carries fillUpsLogged (the fill_up payload has no such key).
+    final metricsCall = writeCalls.singleWhere(
+      (c) => c.data.containsKey('fillUpsLogged'),
     );
+    expect(metricsCall.path, 'users/uid-1/riderMetrics/uid-1');
     expect(metricsCall.data['fillUpsLogged'], 1);
   });
 }

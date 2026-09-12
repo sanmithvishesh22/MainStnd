@@ -77,7 +77,8 @@ void main() {
     expect(metrics.first.fillUpsLogged, 1);
   });
 
-  test('create() three times increments counter to 3', () async {
+  test('create() three times increments counter to 3 and coalesces the queue',
+      () async {
     for (var i = 0; i < 3; i++) {
       await repo.create(
         fillUp: makeFillUp(),
@@ -87,7 +88,24 @@ void main() {
     }
 
     final metrics = await db.select(db.riderMetrics).get();
+    expect(metrics, hasLength(1));
     expect(metrics.single.fillUpsLogged, 3);
+
+    // The delete-then-insert in create() must leave exactly ONE rider_metrics
+    // entry: the queue carries the latest counter snapshot, not one entry per
+    // fill-up. The three fill_up entries are untouched by that coalescing.
+    final entries = await db.select(db.syncQueueEntries).get();
+    expect(entries.where((e) => e.entityType == 'fill_up'), hasLength(3));
+    final metricsEntries =
+        entries.where((e) => e.entityType == 'rider_metrics').toList();
+    expect(metricsEntries, hasLength(1));
+
+    final metricsEntry = metricsEntries.single;
+    expect(metricsEntry.ownerUid, 'uid-1');
+    expect(metricsEntry.entityId, 'uid-1');
+    expect(metricsEntry.entityType, 'rider_metrics');
+    expect(metricsEntry.operation, 'create');
+    expect(metricsEntry.syncStatus, 'pending');
   });
 
   test('create() enqueues a rider_metrics sync entry', () async {

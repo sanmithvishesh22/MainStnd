@@ -729,4 +729,32 @@ void main() {
       expect(version.read<int>('user_version'), 6);
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // T-207 — the fill-up counter is local-first, so it must survive a restart
+  // ---------------------------------------------------------------------------
+
+  test('the fill-up counter survives a close/reopen cycle', () async {
+    // Same restart technique as the rows test above: write, close, then open a
+    // second AppDatabase over the same file. Nothing is carried in memory, so
+    // what comes back is what SQLite actually persisted.
+    final AppDatabase first = openDatabase();
+    await first.into(first.riderMetrics).insert(
+          RiderMetricsCompanion.insert(
+            ownerUid: 'uid-1',
+            fillUpsLogged: const Value(3),
+            updatedAt: DateTime(2026, 9, 12, 9),
+          ),
+        );
+    await first.close();
+
+    final AppDatabase second = openDatabase();
+    addTearDown(second.close);
+
+    final row = await (second.select(second.riderMetrics)
+          ..where((t) => t.ownerUid.equals('uid-1')))
+        .getSingle();
+    expect(row.ownerUid, 'uid-1');
+    expect(row.fillUpsLogged, 3);
+  });
 }
