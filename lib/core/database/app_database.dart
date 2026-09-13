@@ -24,6 +24,9 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../sync/sync_failure.dart';
+import 'rider_dirty_state.dart';
+
+export 'rider_dirty_state.dart' show RiderDirtyState;
 
 part 'app_database.g.dart';
 
@@ -529,4 +532,37 @@ class AppDatabase extends _$AppDatabase {
     await delete(syncQueueEntries).go();
     await delete(riderMetrics).go();
   });
+
+  /// Counts rider-owned rows that have not been confirmed backed up (T-110
+  /// Phase 2). This is the predicate [clearRiderData] is gated on: it lives
+  /// beside the wipe deliberately, so the "what is rider data" list and the
+  /// "what would be destroyed" list cannot drift apart.
+  ///
+  /// Non-acquiring, exactly like [clearRiderData]: it is a gating read that
+  /// runs inside the caller's held [runRiderWrite] section (D3b point 8) and
+  /// must NEVER acquire the mutex itself.
+  ///
+  /// [ownerUid] scopes the queue, which is the only rider-owned table carrying
+  /// an owner (D3a). The entity tables are single-rider-owned by invariant, so
+  /// another rider's rows cannot be present to be miscounted.
+  ///
+  /// riderMetrics has no dirty column of its own: an unsynced counter is
+  /// represented by its queue entry, so a surviving metrics row after a
+  /// successful push is clean and must not block sign-out forever.
+  Future<RiderDirtyState> dirtyRiderData(String ownerUid) async {
+    final captures = await (select(unresolvedBikeCaptures)
+          ..where((t) => t.status.equals(captureStatusUnresolved)))
+        .get();
+    final fills = await (select(fillUps)
+          ..where((t) => t.pendingSync.equals(true)))
+        .get();
+    final queued = await (select(syncQueueEntries)
+          ..where((t) => t.ownerUid.equals(ownerUid)))
+        .get();
+    return RiderDirtyState(
+      unresolvedCaptures: captures.length,
+      pendingFillUps: fills.length,
+      queuedWrites: queued.length,
+    );
+  }
 }

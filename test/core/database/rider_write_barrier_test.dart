@@ -188,20 +188,31 @@ void main() {
 
   /// Helper that runs the account-transition sequence exactly as main.dart
   /// does, returning the refusal message (or null if transition completed).
+  ///
+  /// T-110 Phase 2 moved the sequence itself into SignOutGuard; this helper now
+  /// composes the guard the way the composition root does, so what it proves
+  /// about the barrier is proved about the real transition and not a copy of it.
   Future<String?> runAccountTransition({
     required bool Function() hasDirtyState,
     required Future<void> Function() signOut,
   }) async {
-    String? refusal;
-    await db.runRiderWrite(() async {
-      if (hasDirtyState()) {
-        refusal = SignOutGuard.refusalMessage;
-        return;
-      }
-      await db.clearRiderData();
-      await signOut();
-    });
-    return refusal;
+    final guard = SignOutGuard(
+      dirtyRiderData: () async => hasDirtyState()
+          ? const RiderDirtyState(
+              unresolvedCaptures: 1,
+              pendingFillUps: 0,
+              queuedWrites: 0,
+            )
+          : const RiderDirtyState(
+              unresolvedCaptures: 0,
+              pendingFillUps: 0,
+              queuedWrites: 0,
+            ),
+      clearRiderData: db.clearRiderData,
+      signOut: signOut,
+    );
+    final result = await db.runRiderWrite(guard.call);
+    return result.refusal;
   }
 
   test('dirty account transition: refuses, does not wipe, does not sign out',

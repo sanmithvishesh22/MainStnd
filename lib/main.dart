@@ -95,9 +95,10 @@ class _AuthGate extends ConsumerWidget {
 /// defaultBikeId-update callback as arguments instead of importing
 /// `auth_providers.dart` for them (T-111).
 ///
-/// T-110's Phase 1 half is wired here for the same reason: the refusal needs a
-/// fact from maintenance and an action from auth, and neither feature may
-/// import the other.
+/// T-110 is wired here for the same reason: the transition needs a fact and a
+/// wipe from the database and an action from auth. Phase 2's dirty check lives
+/// in `core`, so the cross-feature question Phase 1 had to ask is gone -- what
+/// remains is composition, which is this file's job.
 class _SignedInHome extends ConsumerStatefulWidget {
   const _SignedInHome({required this.uid});
 
@@ -124,26 +125,22 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome> {
     });
     try {
       final db = ref.read(appDatabaseProvider);
-      final captures = ref.read(unresolvedCaptureRepositoryProvider);
       final auth = ref.read(authRepositoryProvider);
 
-      // D3b: the entire account-transition sequence executes inside exactly
-      // one runRiderWrite acquisition: dirty-check -> (abort if dirty) ->
-      // clearRiderData -> Firebase signOut. The mutex is held until signOut
-      // completes (or throws).
-      String? refusal;
-      await db.runRiderWrite(() async {
-        if (await captures.hasUnresolved()) {
-          refusal = SignOutGuard.refusalMessage;
-          return;
-        }
-        await db.clearRiderData(); // non-acquiring worker, assumes mutex held
-        await auth.signOut();
-      });
+      // T-110 Phase 2: the guard owns the sequence (dirty-check -> abort if
+      // dirty -> clearRiderData -> Firebase signOut). Both database workers are
+      // non-acquiring, so D3b holds: exactly one runRiderWrite acquisition,
+      // held until signOut completes (or throws).
+      final guard = SignOutGuard(
+        dirtyRiderData: () => db.dirtyRiderData(widget.uid),
+        clearRiderData: db.clearRiderData,
+        signOut: auth.signOut,
+      );
+      final result = await db.runRiderWrite(guard.call);
 
       if (!mounted) return;
-      if (refusal != null) {
-        setState(() => _signOutRefusal = refusal);
+      if (result.refusal != null) {
+        setState(() => _signOutRefusal = result.refusal);
       }
     } finally {
       if (mounted) setState(() => _signingOut = false);
