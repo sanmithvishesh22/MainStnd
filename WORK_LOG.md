@@ -44,6 +44,63 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-13 — Sanmith (with Claude) — T-201 outbound sync — implementation validated; physical Android acceptance pending
+
+**Branch:** main
+
+**Did:**
+- **Completed T-201 outbound sync through automated validation.** The final acceptance surface —
+  server-write timestamp, per-`ownerUid` single-flight, and the three foreground drain triggers —
+  is implemented and its full decision set **D1–D8 is satisfied** (the authoritative T-201 decision
+  register in `DOC/` is unchanged; no new register was created here).
+- **D1** `serverStampedWriter` adds `syncedAt: FieldValue.serverTimestamp()` at the Firestore edge
+  only, coexisting with `FillUp.timestamp`/`updatedAt` and reinterpreting neither. **D2** `fill_up`
+  is the acceptance surface; `rider_metrics` receives `syncedAt` incidentally. **D3** the sentinel
+  lives solely in `firestore_sync_writer.dart` — `SyncQueueProcessor` stays Firebase-free and
+  `FillUp.toFirestore()` sentinel-free. **D4** three foreground triggers (debounced local-write,
+  `AppLifecycleState.resumed`, ~30 s poll) in the new `SyncDrainCoordinator`; no new dependency, no
+  background execution, timers cancelled on stop/dispose. **D5** one in-flight `Future` per
+  `ownerUid`, same-owner callers join, no `runRiderWrite` around network I/O. **D6** the uid is
+  captured by the drain callback, the processor never reads auth, and sign-out stops the coordinator
+  before the wipe. **D7** per-entry writes, no batching. **D8** server timestamp only — no local
+  `syncedAt` column/readback/ordering (that remains T-313).
+- **Wired the production local-write debounce trigger.** `FillUpRepository` now takes an optional
+  plain `void Function()? onSyncEnqueued` (no Riverpod/Flutter dependency); `create()` awaits
+  `runRiderWrite` and invokes it exactly once **after** the atomic commit, outside the mutex and
+  transaction — so a rejected odometer reading or a transaction failure never fires it.
+  `fuel_providers.dart` supplies `ref.read(syncTriggerProvider).requestDrain`, giving exactly one
+  production integration point into the coordinator that `main.dart` owns for the signed-in session.
+- **Automated validation, run on the Mac (the Linux side has no Flutter toolchain and claimed
+  nothing green):** `flutter analyze` — **0 errors, 4 informational `prefer_initializing_formals`**
+  only (the coordinator's public named params backing private fields — an accepted API shape);
+  **fuel tests 123/123**; **core/sync tests 54/54**; **full suite 373/373**; `git diff --check` —
+  **clean**.
+- Added six focused `FillUpRepository` callback tests (success → one drain; two queue entries →
+  still one drain; odometer rejection → zero; transaction failure → zero; optional no-callback
+  construction still commits; atomic row + counter + queue behaviour unchanged). No existing test
+  weakened — all three modified test files are pure additions.
+
+**Left in this state:**
+- **T-201 implementation is validated, but NOT device-accepted.** The physical Android acceptance —
+  a real on-device fill-up reaching Firestore with a server `syncedAt`, the resume/poll/debounce
+  triggers observed live, and sign-out safety on hardware — has **not** been run. Treat this as
+  *implementation validated / physical acceptance pending*, **not** device-level closure. No
+  Firestore or device evidence exists yet.
+- Bundled with the ten audited T-201 files in the `Complete T-201 outbound sync` commit; nothing
+  pushed.
+- `firestore.rules` unchanged and still not deployed; schema unchanged (`schemaVersion` 6); no
+  dependency, generated-code, `Phases.md`, or `Tickets.md` changes in this pass.
+
+**Firebase console changes made (if any):**
+- None. Nothing deployed; no rules, indexes, or console settings touched.
+
+**Next person should:**
+- Run the physical Android acceptance for T-201 on a real device and capture the Firestore
+  evidence, then record device-level closure — T-201 is not fully accepted until that on-device pass
+  is green.
+
+---
+
 ## 2026-09-12 — Sanmith (with Claude) — T-207 CLOSED — Fill-up counter synced to the rider-owned metrics document
 
 **Branch:** main

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/database_provider.dart';
 import '../../../../core/sync/firestore_sync_writer.dart';
+import '../../../../core/sync/sync_drain_coordinator.dart';
 import '../../../../core/sync/sync_queue_processor.dart';
 import '../../data/fill_up_repository.dart';
 import '../../data/mlkit_text_recognizer.dart';
@@ -11,7 +12,13 @@ import '../../domain/ocr/fuel_ocr_service.dart';
 import '../../domain/ocr/recognized_text.dart';
 
 final fillUpRepositoryProvider = Provider<FillUpRepository>((ref) {
-  return FillUpRepository(ref.watch(appDatabaseProvider));
+  // Inject the debounced-drain seam (T-201 D4, trigger 1). ref.read (not watch):
+  // syncTriggerProvider is an app-scoped singleton that never rebuilds, so the
+  // .requestDrain tear-off is captured once and stays valid for the repo's life.
+  return FillUpRepository(
+    ref.watch(appDatabaseProvider),
+    onSyncEnqueued: ref.read(syncTriggerProvider).requestDrain,
+  );
 });
 
 /// The production SyncWriter: a Firestore set() at the deterministic document
@@ -26,6 +33,17 @@ final syncQueueProcessorProvider = Provider<SyncQueueProcessor>((ref) {
     ref.watch(appDatabaseProvider),
     ref.watch(syncWriterProvider),
   );
+});
+
+/// The explicit seam (T-201 D4, trigger 1) the fill-up write path calls after a
+/// write enqueues sync work: `ref.read(syncTriggerProvider).requestDrain()`.
+/// The signed-in coordinator in main.dart listens to this and debounces, so
+/// repositories never import the drain machinery or call processPending
+/// directly. App-scoped: one instance for the container's life.
+final syncTriggerProvider = Provider<SyncTrigger>((ref) {
+  final trigger = SyncTrigger();
+  ref.onDispose(trigger.dispose);
+  return trigger;
 });
 
 /// On-device text recognizer (Google ML Kit). Held as the domain port so the

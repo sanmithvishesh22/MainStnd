@@ -65,12 +65,31 @@ class SyncQueueProcessor {
   final AppDatabase _db;
   final SyncWriter _write;
 
-  /// Processes all pending queue entries for [ownerUid]. Skips entries still
-  /// within their backoff window. 'failed' rows are terminal and are never
-  /// selected (T-203 D6).
+  /// One in-flight drain per [ownerUid] (T-201 D5). A second call for a uid
+  /// already draining joins the running Future instead of starting a second
+  /// pass; the entry is cleared on completion (success or throw) so the next
+  /// call runs a fresh pass. Keyed by uid, so two different owners drain
+  /// independently. This is the only single-flight guard — no `runRiderWrite`
+  /// is held around the network I/O (T-201 D5).
+  final Map<String, Future<void>> _inFlight = <String, Future<void>>{};
+
+  /// Processes all pending queue entries for [ownerUid], single-flighted per
+  /// uid (T-201 D5). Skips entries still within their backoff window. 'failed'
+  /// rows are terminal and are never selected (T-203 D6).
   ///
-  /// Returns normally regardless of individual push failures.
-  Future<void> processPending(String ownerUid) async {
+  /// Returns normally regardless of individual push failures; a pass that
+  /// throws still clears the in-flight entry via [Future.whenComplete].
+  Future<void> processPending(String ownerUid) {
+    // Block body (not `=> _inFlight.remove(...)`): whenComplete awaits any
+    // Future its action returns, and Map.remove returns the very Future being
+    // completed here — an arrow would make it await itself and hang. The block
+    // discards that return, so the entry clears and the pass completes.
+    return _inFlight[ownerUid] ??= _run(ownerUid).whenComplete(() {
+      _inFlight.remove(ownerUid);
+    });
+  }
+
+  Future<void> _run(String ownerUid) async {
     final entries = await (_db.select(_db.syncQueueEntries)
           ..where(
             (t) => Expression.and([

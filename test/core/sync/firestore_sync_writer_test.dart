@@ -8,10 +8,14 @@
 
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/core/sync/firestore_sync_writer.dart';
 import 'package:mainstnd/core/sync/sync_failure.dart';
+// SyncWriter is declared in sync_queue_processor.dart; firestore_sync_writer.dart
+// imports it with `show` and re-exports nothing, so the test needs it directly.
+import 'package:mainstnd/core/sync/sync_queue_processor.dart' show SyncWriter;
 
 void main() {
   group('deadlineSyncWriter', () {
@@ -116,6 +120,80 @@ void main() {
       final f = syncFailureFromFirebaseException(fe('permission-denied'));
       expect(f.detail, contains('permission-denied'));
       expect(f.detail, contains('cloud_firestore'));
+    });
+  });
+
+  // T-201 — the server-timestamp decorator (D1/D3). A recording inner captures
+  // exactly what the decorator forwards, so the sentinel is proven at the writer
+  // layer with no live Firebase (FieldValue.serverTimestamp() is a plain
+  // sentinel value, like FirebaseException above).
+  group('serverStampedWriter (T-201 D1/D3)', () {
+    ({String path, Map<String, dynamic> data})? seen;
+    SyncWriter recorder() => (path, data) async => seen = (path: path, data: data);
+
+    setUp(() => seen = null);
+
+    test('1. adds a syncedAt field to the payload delivered to the inner writer',
+        () async {
+      await serverStampedWriter(recorder())('p', const {'litres': 12.0});
+      expect(seen!.data.containsKey('syncedAt'), isTrue);
+    });
+
+    test('2. the syncedAt value is a Firestore server sentinel, not a client clock',
+        () async {
+      await serverStampedWriter(recorder())('p', const {});
+      expect(seen!.data['syncedAt'], isA<FieldValue>());
+    });
+
+    test('3. preserves the caller fields and path unchanged alongside the stamp',
+        () async {
+      await serverStampedWriter(recorder())(
+        'users/u/bikes/b/fillUps/x',
+        const {'litres': 12.0, 'odometerKm': 6000, 'isFullTank': true},
+      );
+      expect(seen!.path, 'users/u/bikes/b/fillUps/x');
+      expect(seen!.data['litres'], 12.0);
+      expect(seen!.data['odometerKm'], 6000);
+      expect(seen!.data['isFullTank'], true);
+    });
+
+    test('4. leaves device timestamps intact — syncedAt is an independent server '
+        'field (T-201 D1)', () async {
+      final t = DateTime(2026, 9, 9, 10);
+      await serverStampedWriter(recorder())('p', {'timestamp': t, 'updatedAt': t});
+      expect(seen!.data['timestamp'], t); // device event time untouched
+      expect(seen!.data['updatedAt'], t); // device row time untouched
+      expect(seen!.data['syncedAt'], isA<FieldValue>()); // server time added
+    });
+
+    test('5. does not mutate the caller\'s map', () async {
+      final original = <String, dynamic>{'litres': 12.0};
+      await serverStampedWriter(recorder())('p', original);
+      expect(original.containsKey('syncedAt'), isFalse);
+    });
+
+    test('6. composed outside the deadline: the deadline still wraps the stamped '
+        'write (T-201 D3)', () async {
+      // A fast stamped write succeeds and still carries the sentinel...
+      await serverStampedWriter(
+        deadlineSyncWriter(recorder(), deadline: const Duration(seconds: 5)),
+      )('p', const {'litres': 1.0});
+      expect(seen!.data['syncedAt'], isA<FieldValue>());
+      expect(seen!.data['litres'], 1.0);
+
+      // ...and a hanging inner still times out as a retryable SyncFailure,
+      // proving the deadline wraps the (stamped) network call.
+      final hangs = serverStampedWriter(
+        deadlineSyncWriter(
+          (_, _) => Completer<void>().future,
+          deadline: const Duration(milliseconds: 20),
+        ),
+      );
+      await expectLater(
+        () => hangs('p', const {}),
+        throwsA(isA<SyncFailure>()
+            .having((f) => f.code, 'code', SyncFailureCode.timeout)),
+      );
     });
   });
 }

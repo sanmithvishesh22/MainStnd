@@ -321,4 +321,95 @@ void main() {
       expect(row.odometerWasReset, isFalse);
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // T-201 D4 — onSyncEnqueued fires once per successful create (trigger 1).
+  //
+  // The callback is the seam SyncTrigger.requestDrain plugs into. Here we inject
+  // a plain counter, so the repository is exercised with no Riverpod and no sync
+  // coordinator — proving the write path stays independent of the drain machinery.
+  // ---------------------------------------------------------------------------
+  group('T-201 onSyncEnqueued drain trigger', () {
+    test('a successful create fires the callback exactly once', () async {
+      var calls = 0;
+      final r = FillUpRepository(db, onSyncEnqueued: () => calls++);
+      await r.create(fillUp: makeFillUp(), bikeId: 'b', ownerUid: 'u');
+      expect(calls, 1);
+    });
+
+    test('one create fires the callback once despite two queue entries',
+        () async {
+      var calls = 0;
+      final r = FillUpRepository(db, onSyncEnqueued: () => calls++);
+      await r.create(fillUp: makeFillUp(), bikeId: 'b', ownerUid: 'u');
+
+      // The write enqueues two rows (fill_up + rider_metrics) but must request
+      // only ONE drain: the trigger is per-create, not per-queue-entry.
+      expect(await db.select(db.syncQueueEntries).get(), hasLength(2));
+      expect(calls, 1);
+    });
+
+    test('a rejected decreasing-odometer create never fires the callback',
+        () async {
+      var calls = 0;
+      final r = FillUpRepository(db, onSyncEnqueued: () => calls++);
+      await r.create(
+          fillUp: makeAt(odometerKm: 12500, timestamp: DateTime(2026, 9, 1)),
+          bikeId: 'b',
+          ownerUid: 'u');
+      calls = 0; // isolate the rejected call from the seeding one
+
+      await expectLater(
+        r.create(
+            fillUp: makeAt(odometerKm: 9000, timestamp: DateTime(2026, 9, 2)),
+            bikeId: 'b',
+            ownerUid: 'u'),
+        throwsA(isA<OdometerDecreasedException>()),
+      );
+      expect(calls, 0); // rolled back before commit -> no drain requested
+    });
+
+    test('a transaction failure never fires the callback', () async {
+      var calls = 0;
+      final r = FillUpRepository(db, onSyncEnqueued: () => calls++);
+      final fillUp = makeFillUp(id: 'dup');
+      await r.create(fillUp: fillUp, bikeId: 'b', ownerUid: 'u');
+      calls = 0;
+
+      // Re-inserting the same primary key throws inside the transaction — a real
+      // commit failure, distinct from the odometer guard. Equal odometer passes
+      // validation, so what fails is the duplicate-id insert, not the guard.
+      await expectLater(
+        r.create(fillUp: fillUp, bikeId: 'b', ownerUid: 'u'),
+        throwsA(anything),
+      );
+      expect(calls, 0); // transaction rolled back -> no drain requested
+    });
+
+    test('the callback is optional: a create with no callback still commits',
+        () async {
+      // Guards the processor/test construction sites that build the repo with no
+      // callback — the write path must never depend on the trigger being wired.
+      final r = FillUpRepository(db);
+      await r.create(fillUp: makeFillUp(), bikeId: 'b', ownerUid: 'u');
+      expect(await db.select(db.fillUps).get(), hasLength(1));
+    });
+
+    test('a successful create still writes row + counter + two queue entries',
+        () async {
+      // The atomic behaviour is unchanged by the added callback: same row, same
+      // counter, same two queue entries as before the trigger existed.
+      var calls = 0;
+      final r = FillUpRepository(db, onSyncEnqueued: () => calls++);
+      await r.create(fillUp: makeFillUp(), bikeId: 'bike-9', ownerUid: 'u');
+
+      expect(await db.select(db.fillUps).get(), hasLength(1));
+      expect((await db.select(db.riderMetrics).get()).single.fillUpsLogged, 1);
+      final entries = await db.select(db.syncQueueEntries).get();
+      expect(entries.where((e) => e.entityType == 'fill_up'), hasLength(1));
+      expect(
+          entries.where((e) => e.entityType == 'rider_metrics'), hasLength(1));
+      expect(calls, 1);
+    });
+  });
 }

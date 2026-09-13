@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'firebase_options.dart';
 import 'core/firebase/firestore_config.dart';
 import 'core/sync/reference_data_hydrator.dart';
+import 'core/sync/sync_drain_coordinator.dart';
 import 'features/auth/domain/sign_out_guard.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
+import 'features/fuel/presentation/providers/fuel_providers.dart';
 import 'features/maintenance/data/bike_repository.dart';
 import 'features/maintenance/presentation/providers/maintenance_providers.dart';
 import 'features/maintenance/presentation/screens/add_bike_screen.dart';
@@ -108,9 +110,44 @@ class _SignedInHome extends ConsumerStatefulWidget {
   ConsumerState<_SignedInHome> createState() => _SignedInHomeState();
 }
 
-class _SignedInHomeState extends ConsumerState<_SignedInHome> {
+class _SignedInHomeState extends ConsumerState<_SignedInHome>
+    with WidgetsBindingObserver {
   String? _signOutRefusal;
   bool _signingOut = false;
+
+  /// The three foreground outbound-sync triggers for this signed-in session
+  /// (T-201 D4). Created here because only the composition root can bind the
+  /// uid into the drain callback (T-201 D6) and reach the fuel providers.
+  late final SyncDrainCoordinator _coordinator;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // The drain closure captures widget.uid, so the coordinator never reads
+    // current auth (T-201 D6). The processor is app-scoped, so its per-uid
+    // single-flight (T-201 D5) coalesces overlapping triggers.
+    _coordinator = SyncDrainCoordinator(
+      drain: () =>
+          ref.read(syncQueueProcessorProvider).processPending(widget.uid),
+      localWriteTrigger: ref.read(syncTriggerProvider),
+    );
+    _coordinator.start();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Trigger 2: an app resume drains immediately (T-201 D4).
+    if (state == AppLifecycleState.resumed) _coordinator.onResume();
+  }
+
+  @override
+  void dispose() {
+    // The session-scoped triggers end with the session (T-201 D6).
+    WidgetsBinding.instance.removeObserver(this);
+    _coordinator.dispose();
+    super.dispose();
+  }
 
   Future<void> _updateDefaultBikeId(String bikeId) {
     return ref
@@ -123,6 +160,10 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome> {
       _signingOut = true;
       _signOutRefusal = null;
     });
+    // No outbound drain may run during the wipe/sign-out sequence (T-201 D6).
+    // A successful sign-out unmounts this widget, so dispose() finalises it;
+    // a refused sign-out restarts the triggers below.
+    _coordinator.stop();
     try {
       final db = ref.read(appDatabaseProvider);
       final auth = ref.read(authRepositoryProvider);
@@ -140,6 +181,8 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome> {
 
       if (!mounted) return;
       if (result.refusal != null) {
+        // Sign-out refused: the session continues, so the triggers resume.
+        _coordinator.start();
         setState(() => _signOutRefusal = result.refusal);
       }
     } finally {

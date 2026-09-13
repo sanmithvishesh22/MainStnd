@@ -3,6 +3,8 @@
 // All tests use an in-memory Drift database and a stub SyncWriter.
 // No Firestore, no network.
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/core/database/app_database.dart';
@@ -17,8 +19,17 @@ void main() {
   late List<({String path, Map<String, dynamic> data})> writeCalls;
   late SyncQueueProcessor processor;
 
+  // When set, a write blocks on this gate after recording — used to force two
+  // passes to overlap deterministically for the single-flight tests (T-201 D5).
+  Completer<void>? gate;
+
   SyncWriter stubWriter() => (path, data) async {
     writeCalls.add((path: path, data: data));
+  };
+
+  SyncWriter gatedWriter() => (path, data) async {
+    writeCalls.add((path: path, data: data));
+    if (gate != null) await gate!.future;
   };
 
   SyncWriter failingWriter(String reason) => (ignoredPath, ignoredData) async {
@@ -35,6 +46,7 @@ void main() {
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     writeCalls = [];
+    gate = null;
     processor = SyncQueueProcessor(db, stubWriter());
   });
 
@@ -234,5 +246,87 @@ void main() {
     );
     expect(metricsCall.path, 'users/uid-1/riderMetrics/uid-1');
     expect(metricsCall.data['fillUpsLogged'], 1);
+  });
+
+  // ---- T-201 single-flight per ownerUid (D5) ----
+
+  test('7. two concurrent passes for one uid run exactly one pass', () async {
+    // seedFillUp enqueues 2 entries (fill_up + rider_metrics). One pass => 2
+    // writes; a second pass would re-select the same pending rows => 4.
+    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+    gate = Completer<void>();
+    final p = SyncQueueProcessor(db, gatedWriter());
+
+    final f1 = p.processPending('uid-1');
+    final f2 = p.processPending('uid-1');
+    gate!.complete();
+    await Future.wait([f1, f2]);
+
+    expect(writeCalls, hasLength(2));
+  });
+
+  test('8. a concurrent same-uid call joins the in-flight Future', () async {
+    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+    gate = Completer<void>();
+    final p = SyncQueueProcessor(db, gatedWriter());
+
+    final f1 = p.processPending('uid-1');
+    final f2 = p.processPending('uid-1');
+    expect(identical(f1, f2), isTrue);
+
+    gate!.complete();
+    await Future.wait([f1, f2]);
+  });
+
+  test('9. after a pass completes, a later call runs a fresh pass', () async {
+    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+    final p = SyncQueueProcessor(db, stubWriter());
+
+    await p.processPending('uid-1'); // pass 1: 2 writes, queue cleared
+    expect(writeCalls, hasLength(2));
+
+    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-2'); // new work
+    await p.processPending('uid-1'); // fresh pass (not a stale join)
+    expect(writeCalls.length, greaterThan(2));
+  });
+
+  test('10/11. a thrown pass clears the in-flight entry so a later call runs again',
+      () async {
+    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+    var passes = 0;
+    // A non-Exception Error is not caught inside _processEntry, so the whole
+    // pass throws — exercising the whenComplete cleanup on the error path.
+    final p = SyncQueueProcessor(db, (ignoredPath, ignoredData) async {
+      passes++;
+      throw StateError('boom');
+    });
+
+    await expectLater(p.processPending('uid-1'), throwsA(isA<StateError>()));
+    expect(passes, 1);
+    // If the entry had leaked it would return the same completed-with-error
+    // Future and never invoke the writer again; passes==2 proves a fresh pass.
+    await expectLater(p.processPending('uid-1'), throwsA(isA<StateError>()));
+    expect(passes, 2);
+  });
+
+  test('12. different ownerUids drain independently and do not join', () async {
+    await seedFillUp(ownerUid: 'uid-1', bikeId: 'b1');
+    await seedFillUp(ownerUid: 'uid-2', bikeId: 'b2');
+    gate = Completer<void>();
+    final p = SyncQueueProcessor(db, gatedWriter());
+
+    final f1 = p.processPending('uid-1');
+    final f2 = p.processPending('uid-2');
+    expect(identical(f1, f2), isFalse);
+
+    gate!.complete();
+    await Future.wait([f1, f2]);
+    expect(writeCalls, hasLength(4)); // 2 entries per owner
+  });
+
+  test('an empty queue drains without error and writes nothing (D5)', () async {
+    // No seeding: single-flight must not special-case an empty queue.
+    await processor.processPending('nobody');
+    expect(writeCalls, isEmpty);
   });
 }

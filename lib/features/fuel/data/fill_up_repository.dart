@@ -54,9 +54,16 @@ class OdometerDecreasedException implements Exception {
 }
 
 class FillUpRepository {
-  FillUpRepository(this._db);
+  FillUpRepository(this._db, {this.onSyncEnqueued});
 
   final AppDatabase _db;
+
+  /// Called once after a create() successfully commits, to request a debounced
+  /// outbound-sync drain (T-201 D4, trigger 1). A plain nullable Dart callback
+  /// keeps the repository free of Riverpod, Flutter, and the sync coordinator,
+  /// and lets tests construct it without one. The composition layer supplies
+  /// `ref.read(syncTriggerProvider).requestDrain`.
+  final void Function()? onSyncEnqueued;
 
   /// Persists [fillUp] locally and enqueues both a fill_up push and a
   /// rider_metrics push. All writes are atomic inside one runRiderWrite /
@@ -78,8 +85,8 @@ class FillUpRepository {
     required FillUp fillUp,
     required String bikeId,
     required String ownerUid,
-  }) {
-    return _db.runRiderWrite(() async {
+  }) async {
+    await _db.runRiderWrite(() async {
       final now = DateTime.now();
 
       await _db.transaction(() async {
@@ -175,6 +182,13 @@ class FillUpRepository {
         );
       });
     });
+
+    // The atomic write committed. Request a debounced drain here — OUTSIDE the
+    // rider-write mutex and the transaction — so it fires only on success: a
+    // rejected odometer reading or any transaction failure rethrows above and
+    // never reaches this line. One drain request per create(), no matter how
+    // many queue entries the write produced (T-201 D4, trigger 1).
+    onSyncEnqueued?.call();
   }
 
   /// T-202: all local fill-ups as domain [FillUp]s, oldest first.

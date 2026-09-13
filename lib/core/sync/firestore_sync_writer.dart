@@ -73,11 +73,30 @@ SyncWriter deadlineSyncWriter(
   };
 }
 
+/// Stamps every outbound write with the server's own clock (T-201 D1): adds
+/// [field] = `FieldValue.serverTimestamp()` to the payload so Firestore fills
+/// it with the time it accepts the write — independent of `FillUp.timestamp`
+/// (device event time) and `FillUp.updatedAt` (device row time).
+///
+/// This is where the Firebase sentinel lives (T-201 D3): the processor and
+/// `FillUp.toFirestore()` stay Firebase-free and never see it. The decorator is
+/// entity-agnostic, so rider_metrics receives `syncedAt` incidentally too; that
+/// is expected and not suppressed (T-201 D2). Composed *outside*
+/// [deadlineSyncWriter] below so the 10 s write deadline still wraps the actual
+/// `set()` of the stamped payload.
+SyncWriter serverStampedWriter(SyncWriter inner, {String field = 'syncedAt'}) {
+  return (String path, Map<String, dynamic> data) =>
+      inner(path, {...data, field: FieldValue.serverTimestamp()});
+}
+
 /// The production [SyncWriter]: a Firestore `set()` at the deterministic
 /// document path (idempotent retries), wrapped with the client deadline and
-/// typed-failure translation. `FirebaseFirestore.instance` is read lazily,
-/// inside the closure, so importing this file never touches Firebase.
-final SyncWriter firestoreSyncWriter = deadlineSyncWriter(
-  (String path, Map<String, dynamic> data) =>
-      FirebaseFirestore.instance.doc(path).set(data),
+/// typed-failure translation, then decorated with the server timestamp
+/// (T-201 D1/D3). `FirebaseFirestore.instance` is read lazily, inside the
+/// closure, so importing this file never touches Firebase.
+final SyncWriter firestoreSyncWriter = serverStampedWriter(
+  deadlineSyncWriter(
+    (String path, Map<String, dynamic> data) =>
+        FirebaseFirestore.instance.doc(path).set(data),
+  ),
 );
