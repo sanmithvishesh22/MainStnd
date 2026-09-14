@@ -2,9 +2,12 @@
 //
 // All tests use an in-memory Drift database; no Firestore, no network.
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/core/database/app_database.dart';
+import 'package:mainstnd/core/sync/sync_failure.dart';
+import 'package:mainstnd/core/sync/sync_queue_repository.dart';
 import 'package:mainstnd/features/fuel/data/fill_up_repository.dart';
 import 'package:mainstnd/features/fuel/domain/models/fill_up.dart';
 import 'package:uuid/uuid.dart';
@@ -410,6 +413,153 @@ void main() {
       expect(
           entries.where((e) => e.entityType == 'rider_metrics'), hasLength(1));
       expect(calls, 1);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // T-201 D10 (WP3) — rider_metrics coalescing preserves terminal failures.
+  //
+  // Coalescing deletes PENDING rider_metrics entries only. A terminal 'failed'
+  // entry is a permanent rejection the rider has not yet seen (T-203 D6);
+  // it must survive a later create(), keep its failureCode, and stay counted by
+  // SyncQueueRepository.failedCount. The new metric state is a new operation and
+  // gets its own pending entry. No processor/schema/Firebase change is involved.
+  // ---------------------------------------------------------------------------
+  group('T-201 D10 rider_metrics coalescing preserves terminal failures', () {
+    Future<int> seedTerminalMetricsFailure(String ownerUid) {
+      return db.into(db.syncQueueEntries).insert(
+            SyncQueueEntriesCompanion.insert(
+              ownerUid: ownerUid,
+              entityType: 'rider_metrics',
+              entityId: ownerUid,
+              parentPath: 'users/$ownerUid',
+              operation: 'create',
+              syncStatus: 'failed',
+              retryCount: const Value(1),
+              failureCode: const Value(SyncFailureCode.permissionDenied),
+              errorReason: const Value(
+                'SyncFailure(permissionDenied): '
+                'cloud_firestore/permission-denied',
+              ),
+              createdAt: DateTime(2026, 9, 8, 9),
+              lastAttemptedAt: Value(DateTime(2026, 9, 8, 9)),
+            ),
+          );
+    }
+
+    test(
+        'a terminal failed metrics entry survives create() with its failure '
+        'intact and is still counted by failedCount', () async {
+      await seedTerminalMetricsFailure('uid-1');
+
+      await repo.create(
+        fillUp: makeFillUp(),
+        bikeId: 'bike-1',
+        ownerUid: 'uid-1',
+      );
+
+      final metricsEntries = (await db.select(db.syncQueueEntries).get())
+          .where((e) => e.entityType == 'rider_metrics')
+          .toList();
+
+      // The original terminal failure is preserved verbatim.
+      final failed =
+          metricsEntries.where((e) => e.syncStatus == 'failed').toList();
+      expect(failed, hasLength(1));
+      expect(failed.single.failureCode, SyncFailureCode.permissionDenied);
+      expect(failed.single.syncStatus, 'failed');
+      expect(failed.single.retryCount, 1);
+      expect(failed.single.errorReason, isNotNull);
+
+      // The new metric state is a new pending operation.
+      final pending =
+          metricsEntries.where((e) => e.syncStatus == 'pending').toList();
+      expect(pending, hasLength(1));
+      expect(pending.single.entityId, 'uid-1');
+      expect(pending.single.operation, 'create');
+
+      // failedCount still surfaces the surviving terminal failure.
+      final count = await SyncQueueRepository(db).failedCount('uid-1').first;
+      expect(count, 1);
+    });
+
+    test(
+        'pending rider_metrics entries still coalesce to exactly one pending '
+        'entry', () async {
+      await repo.create(
+        fillUp: makeFillUp(),
+        bikeId: 'bike-1',
+        ownerUid: 'uid-1',
+      );
+      await repo.create(
+        fillUp: makeFillUp(),
+        bikeId: 'bike-1',
+        ownerUid: 'uid-1',
+      );
+
+      final metricsEntries = (await db.select(db.syncQueueEntries).get())
+          .where((e) => e.entityType == 'rider_metrics')
+          .toList();
+      expect(metricsEntries, hasLength(1));
+      expect(metricsEntries.single.syncStatus, 'pending');
+    });
+
+    test(
+        'a terminal failure is not auto-retried: repeated creates leave it '
+        'failed and untouched', () async {
+      await seedTerminalMetricsFailure('uid-1');
+
+      await repo.create(
+        fillUp: makeFillUp(),
+        bikeId: 'bike-1',
+        ownerUid: 'uid-1',
+      );
+      await repo.create(
+        fillUp: makeFillUp(),
+        bikeId: 'bike-1',
+        ownerUid: 'uid-1',
+      );
+
+      final failed = (await db.select(db.syncQueueEntries).get())
+          .where(
+            (e) => e.entityType == 'rider_metrics' && e.syncStatus == 'failed',
+          )
+          .toList();
+      expect(failed, hasLength(1));
+      expect(failed.single.retryCount, 1); // never re-attempted
+
+      // Exactly one pending operation for the current metric snapshot.
+      final pending = (await db.select(db.syncQueueEntries).get())
+          .where(
+            (e) => e.entityType == 'rider_metrics' && e.syncStatus == 'pending',
+          )
+          .toList();
+      expect(pending, hasLength(1));
+    });
+
+    test(
+        'fill_up queue entries and the atomic write are unaffected by metrics '
+        'coalescing', () async {
+      await seedTerminalMetricsFailure('uid-1');
+
+      await repo.create(
+        fillUp: makeFillUp(),
+        bikeId: 'bike-1',
+        ownerUid: 'uid-1',
+      );
+      await repo.create(
+        fillUp: makeFillUp(),
+        bikeId: 'bike-1',
+        ownerUid: 'uid-1',
+      );
+
+      final entries = await db.select(db.syncQueueEntries).get();
+      expect(entries.where((e) => e.entityType == 'fill_up'), hasLength(2));
+
+      // The atomic transaction still commits row + counter together.
+      expect(await db.select(db.fillUps).get(), hasLength(2));
+      expect(
+          (await db.select(db.riderMetrics).get()).single.fillUpsLogged, 2);
     });
   });
 }

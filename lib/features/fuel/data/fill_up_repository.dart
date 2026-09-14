@@ -159,14 +159,23 @@ class FillUpRepository {
 
         // 4. Enqueue the rider_metrics push so the counter syncs to Firestore.
         //    entityId = ownerUid (one metrics doc per rider, keyed by uid).
-        //    Delete-then-insert keeps only one pending metrics entry: the queue
+        //    Delete-then-insert keeps only one PENDING metrics entry: the queue
         //    table uses an autoincrement PK so insertOnConflictUpdate would
         //    always insert a new row, never replace a pending one.
+        //
+        //    Only 'pending' rows are coalesced (T-201 D10, WP3). A terminal
+        //    'failed' metrics entry is a permanent rejection the rider has not
+        //    yet seen (T-203 D6 / Architecture.md § "a rejected write must
+        //    surface"): it is preserved with its failureCode, still counted by
+        //    SyncQueueRepository.failedCount, and never auto-retried. The new
+        //    metric state below is a genuinely new outbound operation and gets
+        //    its own pending entry.
         await (_db.delete(_db.syncQueueEntries)
               ..where(
                 (t) =>
                     t.ownerUid.equals(ownerUid) &
-                    t.entityType.equals(_entityTypeRiderMetrics),
+                    t.entityType.equals(_entityTypeRiderMetrics) &
+                    t.syncStatus.equals(_syncStatusPending),
               ))
             .go();
         await _db.into(_db.syncQueueEntries).insert(
