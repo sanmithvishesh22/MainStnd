@@ -11,8 +11,8 @@ const parser = FuelOcrParser();
 RecognizedText lines(List<RecognizedLine> l) => RecognizedText(l);
 
 void main() {
-  group('receipt (D206-12: litres, cost, date only)', () {
-    test('extracts litres, cost and date; never price/L', () {
+  group('receipt (D206-12: litres, cost, date, explicit rate)', () {
+    test('extracts litres, cost and date; no rate label means no price/L', () {
       final s = parser.parse(
         lines([
           const RecognizedLine('Indian Oil Corp'),
@@ -28,6 +28,46 @@ void main() {
       expect(s.date!.value, DateTime(2026, 9, 10));
       expect(s.pricePerLitre, isNull);
       expect(s.litres!.source, FuelPhotoType.receipt);
+    });
+
+    test('extracts an explicit receipt rate as price/L (D206-12)', () {
+      // Real-pump receipt fields, including ML Kit's space after the decimal.
+      final s = parser.parse(
+        lines([
+          const RecognizedLine('Rate (Rs/L) : 110. 89'),
+          const RecognizedLine('Volume(L): 00005. 00'),
+          const RecognizedLine('Amount (Rs) : 00554. 45'),
+        ]),
+        FuelPhotoType.receipt,
+      );
+
+      expect(s.litres!.value, 5.0);
+      expect(s.pricePerLitre!.value, 110.89);
+      expect(s.cost!.value, 554.45);
+      expect(s.pricePerLitre!.source, FuelPhotoType.receipt);
+    });
+
+    test('price/L is read from the rate label, never inferred from cost/litres',
+        () {
+      final s = parser.parse(
+        lines([
+          const RecognizedLine('Rate (Rs/L) : 110.89'),
+          const RecognizedLine('Volume(L): 5.00'),
+          const RecognizedLine('Amount (Rs) : 500.00'), // inconsistent on purpose
+        ]),
+        FuelPhotoType.receipt,
+      );
+      expect(s.pricePerLitre!.value, 110.89); // the label, not 500 / 5 = 100
+      expect(s.cost!.value, 500.00);
+    });
+
+    test('a receipt bare "Total Price" is the total, never price/L', () {
+      final s = parser.parse(
+        lines([const RecognizedLine('Total Price 554.45')]),
+        FuelPhotoType.receipt,
+      );
+      expect(s.cost!.value, 554.45);
+      expect(s.pricePerLitre, isNull);
     });
 
     test('handles "value unit" order (32.50 Litres)', () {

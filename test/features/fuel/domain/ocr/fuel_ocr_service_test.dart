@@ -89,7 +89,7 @@ void main() {
       imagePath: 'r.jpg',
       type: FuelPhotoType.receipt,
     );
-    expect(r.pricePerLitre, isNull); // receipts don't yield price/L
+    expect(r.pricePerLitre, isNull); // this receipt has no explicit rate label
 
     final p = await service.processPhoto(
       imagePath: 'p.jpg',

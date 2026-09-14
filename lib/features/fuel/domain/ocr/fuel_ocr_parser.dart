@@ -3,7 +3,7 @@
 // Pure Dart: takes engine-agnostic RecognizedText (never ML Kit) and produces
 // FuelOcrSuggestions. A photo is parsed ONLY by the parser for its selected
 // type (D206-48). Each type extracts only the fields that photo can carry:
-//   receipt   -> litres, cost, date            (D206-12)
+//   receipt   -> litres, cost, date, explicit price/L   (D206-12)
 //   pumpMeter -> litres (volume), price/L, cost (D206-13)
 //   odometer  -> odometer reading, fuel gauge   (D206-14/15)
 //
@@ -30,11 +30,20 @@ const List<String> _costLabels = [
 ];
 // On a pump, a line naming the rate ("PRICE/L", "RATE", bare "PRICE") is the
 // price per litre. 'price' lives ONLY here and is only consulted for pump
-// photos, so it can't steal a receipt's "Total Price" (receipts never parse
-// price/L — D206-12). It is last because it is the least specific of these.
+// photos, so it can't steal a receipt's "Total Price". A receipt's explicit
+// rate is handled by [_receiptPricePerLitreLabels] below (D206-12).
 const List<String> _pricePerLitreLabels = [
   'price/l', 'price /l', 'per litre', 'per liter', 'rate', '/ltr', '₹/l',
   'rs/l', 'price',
+];
+// A receipt may carry an EXPLICIT rate field ("Rate (Rs/L)", "Price/L",
+// "Rate per litre", "Rs/L"). This list is the pump rate list MINUS a bare
+// 'price': on a receipt "Total Price" is the TOTAL, so only an explicit
+// per-litre label may yield a receipt price/L (D206-12). A rate is read
+// directly from the label — it is never inferred from cost / litres.
+const List<String> _receiptPricePerLitreLabels = [
+  'price/l', 'price /l', 'per litre', 'per liter', 'rate', '/ltr', '₹/l',
+  'rs/l',
 ];
 const List<String> _odometerLabels = ['odometer', 'odo', 'kms', 'km'];
 
@@ -53,6 +62,7 @@ class FuelOcrParser {
   FuelOcrSuggestions _parseReceipt(RecognizedText text) {
     _Candidate<double>? litres;
     _Candidate<double>? cost;
+    _Candidate<double>? pricePerLitre;
     _Candidate<DateTime>? date;
 
     for (final line in text.lines) {
@@ -66,8 +76,16 @@ class FuelOcrParser {
         date = _better(date, _unlabelled(d, line, FuelPhotoType.receipt));
       }
 
-      // Litres before cost: "Total Litres 32.5" is a volume line, not a cost.
-      if (_hasAny(lower, _litreLabels)) {
+      // Precedence per line, most specific first. An explicit rate ("Rate
+      // (Rs/L) 110.89", "Price/L 100") is price/L and must not become a volume
+      // just because its line also says "litre" (D206-12).
+      if (_hasAny(lower, _receiptPricePerLitreLabels)) {
+        pricePerLitre = _better(
+          pricePerLitre,
+          _number(line, _receiptPricePerLitreLabels, FuelPhotoType.receipt,
+              isPlausiblePricePerLitre),
+        );
+      } else if (_hasAny(lower, _litreLabels)) {
         litres = _better(
           litres,
           _number(line, _litreLabels, FuelPhotoType.receipt, isPlausibleLitres),
@@ -83,6 +101,7 @@ class FuelOcrParser {
     return FuelOcrSuggestions(
       litres: litres?.field,
       cost: cost?.field,
+      pricePerLitre: pricePerLitre?.field,
       date: date?.field,
       rawTextByType: {FuelPhotoType.receipt: text.fullText},
     );

@@ -57,7 +57,17 @@ ParsedNumber? extractNumber(String text) {
   ).firstMatch(text);
   if (match == null) return null;
 
-  final raw = match.group(0)!;
+  var raw = match.group(0)!;
+  // OCR sometimes inserts a space between the decimal separator and the
+  // fractional digits ("00554. 45", "110. 89"). A token that ends on a
+  // separator is extended over an immediately following (space/tab-separated)
+  // digit run, so the fraction is normalized instead of silently dropped
+  // (D206-18). Normal decimals and integers are untouched.
+  if (raw.endsWith('.') || raw.endsWith(',')) {
+    final fraction =
+        RegExp(r'^[ \t]*\d+').firstMatch(text.substring(match.end));
+    if (fraction != null) raw += fraction.group(0)!.trimLeft();
+  }
   final corrected = applyDigitCorrections(raw);
   final value = normalizeNumber(corrected);
   if (value == null) return null;

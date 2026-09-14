@@ -69,6 +69,18 @@ void main() {
       expect(extractNumber('OO'), isNull); // pure letters never become a number
       expect(extractNumber('litres'), isNull);
     });
+
+    test('absorbs a space OCR inserted after the decimal point (D206-18)', () {
+      expect(extractNumber('00554. 45')!.value, 554.45);
+      expect(extractNumber('110. 89')!.value, 110.89);
+      expect(extractNumber('00005. 00')!.value, 5.00);
+    });
+
+    test('normal decimals and integers are unchanged by the space fix', () {
+      expect(extractNumber('554.45')!.value, 554.45);
+      expect(extractNumber('110.89')!.value, 110.89);
+      expect(extractNumber('554')!.value, 554);
+    });
   });
 
   group('impossible-value gates (D206-25)', () {
