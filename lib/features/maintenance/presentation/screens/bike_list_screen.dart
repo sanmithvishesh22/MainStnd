@@ -7,7 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/bike_repository.dart';
+import '../../../../core/bikes/bike_repository.dart';
 import '../providers/maintenance_providers.dart';
 import 'bike_detail_screen.dart';
 

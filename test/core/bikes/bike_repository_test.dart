@@ -17,7 +17,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/core/database/app_database.dart';
-import 'package:mainstnd/features/maintenance/data/bike_repository.dart';
+import 'package:mainstnd/core/bikes/bike_repository.dart';
 import 'package:mainstnd/features/maintenance/data/vehicles_repository.dart';
 
 // ---------------------------------------------------------------------------

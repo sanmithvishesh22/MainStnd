@@ -10,7 +10,7 @@
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-import '../../../core/firestore/timestamps.dart';
+import '../firestore/timestamps.dart';
 
 /// A `users/{userId}/bikes/{bikeId}` Firestore document.
 class Bike {

@@ -8,7 +8,7 @@ import 'core/sync/sync_drain_coordinator.dart';
 import 'features/auth/domain/sign_out_guard.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
 import 'features/fuel/presentation/providers/fuel_providers.dart';
-import 'features/maintenance/data/bike_repository.dart';
+import 'core/bikes/bike_repository.dart';
 import 'features/maintenance/presentation/providers/maintenance_providers.dart';
 import 'features/maintenance/presentation/screens/add_bike_screen.dart';
 import 'features/maintenance/presentation/screens/bike_list_screen.dart';

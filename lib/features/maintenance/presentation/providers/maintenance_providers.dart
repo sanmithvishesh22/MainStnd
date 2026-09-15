@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/database_provider.dart';
-import '../../data/bike_repository.dart';
+import '../../../../core/bikes/bike_repository.dart';
 import '../../data/service_interval_rules_repository.dart';
 import '../../data/service_records_repository.dart';
 import '../../data/unresolved_capture_repository.dart';
