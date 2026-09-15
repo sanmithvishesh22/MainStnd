@@ -44,6 +44,129 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-09-15 — Sanmith (with Claude) — Phase 2 CLOSED (documentation closeout, no code)
+
+**Branch:** main
+
+> **Closure entry.** Phase 2 — fuel logging and the sync engine — is closed this session against
+> `Phases.md` v2.24 / `Tickets.md` v1.22. No application, test, Gradle, `.vscode`, rule, hook, or
+> version file was modified in this pass; the only repo file touched is this log. Previous
+> entries below are preserved verbatim — including the 2026-09-14 entry's "Phase 2 is NOT
+> closed" line, which was true when written (the Fill-up UI had not landed) and is superseded
+> by this entry, not edited.
+
+**Did:**
+- **Closed Phase 2 in the planning documents.** `DOC/Phases.md` v2.23 → v2.24 (closure banner,
+  seven exit boxes ticked, closure marker, teammate fuel-screens dependency marked satisfied by
+  `67de682`); `DOC/Tickets.md` v1.21 → v1.22 (Phase 2 header marker + dated DONE notes for the
+  T-110 Phase 2 half and T-201–T-207); `DOC/decisions/T-201-outbound-sync-decisions.md` v1.2 →
+  v1.3 (**D9 amended and re-locked**: caller-side UUID minting at the UI boundary accepted —
+  the landed `67de682` UI mints `Uuid().v4()` per confirmed fill-up; the invariant — local v4,
+  once, unchanged as PK/document ID/queue entity_id — holds and every canonical T-201 AC holds;
+  D1–D8 untouched); `DOC/decisions/T-206-fuel-ocr-decisions.md` v1.1 → v1.2 (closure annotation,
+  no decision text recovered or added; cancellation still out of scope); `DOC/INDEX.md` (version
+  table, T-201/T-206/D3b rows, nineteenth archive-log entry — including correcting the stale
+  "D3b not yet built" wording). `Architecture.md` deliberately untouched again.
+- **Archive-first discipline honoured.** Five byte-identical snapshots verified with `cmp`
+  before any live line changed: `archive/Phases-v2.23.md`, `archive/Tickets-v1.21.md`,
+  `archive/T-201-outbound-sync-decisions-v1.2.md`,
+  `archive/T-206-fuel-ocr-decisions-v1.1.md`, `archive/INDEX-pre-2026-09-15-phase2-closure.md`
+  (88 files in `archive/`).
+- **Recorded the validation this closure rests on.** `flutter test` **389/389** (382 + 7 Fill-up
+  widget tests); `flutter analyze` reports **No issues found** (the four
+  `prefer_initializing_formals` infos fixed in `75d7dc7` — no waiver carried); Firestore rules
+  tests **60/60**; architecture hook exit 0; `git diff --check` clean. Clean-install physical
+  acceptance, vivo 1920, 15 Sep 2026: manual 5000 km / 10.5 L with explicit "Confirm fill-up",
+  offline 5100 km / 11 L, refusal "1 fillup and 2 pending uploads" with nothing cleared, sync,
+  clean sign-out; fresh fill-up previously in console with server-side `syncedAt`; riderMetrics
+  with `fillUpsLogged`/`syncedAt`/`updatedAt` likewise; clear-receipt OCR prefill/editability
+  and poor-receipt no-fabrication physically validated; offline ML Kit byte-identical.
+- **Recorded the literal-device exceptions honestly (none marked performed):** mileage dialog
+  not viewed on device; literal three-offline-fill-ups Check not run (one online + one
+  offline); app-restart legs not repeated; combined poor-receipt-to-UI physical run not
+  repeated; second-rider isolation, reference-data-after-sign-out, midway-failure, and
+  permission-denied device scenarios not repeated (automated/code-covered). Gradle CLI
+  verifies clean (`./gradlew help` BUILD SUCCESSFUL); the IDE Gradle init-script error was
+  IDE/tooling state, not a repo defect — no Gradle file changed.
+
+**Left in this state:**
+- Phase 2 is CLOSED on paper as of this entry. Repo HEAD `75d7dc7`; working tree carries only
+  this log's own modifications (the 2026-09-14 retrospective entry was already uncommitted
+  before this pass and is preserved untouched below).
+- `DOC/` is not version-controlled; its archive copies are the only undo path and were taken
+  first per the index rule.
+
+**Firebase console changes made (if any):**
+- None in this pass. (T-204 owned-zone rules deployed earlier; acceptance observations above
+  were made against them.)
+
+**Next person should:**
+- Commit the planning-document closeout and this log entry together, then open Phase 3 per
+  `Phases.md` (depends on Phase 2; teammate maintenance screens).
+
+---
+
+## 2026-09-14 — Sanmith (with Claude) — Phase 2 documentation closeout — retrospective records (no code)
+
+**Branch:** main
+
+> **Retrospective entry.** Added 14 September 2026 during the Phase 2 documentation closeout. This
+> session wrote no production code; it reconciles the work log with commits that landed without their
+> own session entries. Every statement below is drawn only from the named commit, its
+> `git show --stat`, the current test files, and the Phase 2 exit audit run at `0dfb84b`.
+
+**Did:**
+- **T-202 — mileage from full tank to full tank — implemented in `9b88dd5`** ("Implement T-202
+  mileage calculation and odometer reset", 9 September 2026; 11 files, +1317/−688). Added the pure
+  `lib/features/fuel/domain/mileage_calculator.dart` (full-tank-to-full-tank intervals; partials
+  stored but excluded; the first full yields no figure; a reset breaks the series), the
+  `odometerWasReset` flag and schema v5, write-time decreasing-odometer rejection in
+  `FillUpRepository.create`, and tests (`mileage_calculator_test.dart` plus the odometer-validation
+  group in `fill_up_repository_test.dart`). No dedicated work-log entry existed before this record.
+- **T-203 — make a rejected sync visible — implemented in `d5434c9`** ("Implement T-203 terminal sync
+  failures", 10 September 2026; 12 files, +907/−42). Added `sync_failure.dart` (typed
+  `SyncFailureCode`; permission-denied/invalid-argument permanent, everything else retryable),
+  `firestore_sync_writer.dart` (Firebase edge: 10 s deadline + typed-failure translation),
+  `sync_queue_repository.dart` (`failedCount` over terminal 'failed' rows), the terminal/retryable
+  state machine in `sync_queue_processor.dart`, and schema v6 (`failure_code`). Tests:
+  `firestore_sync_writer_test.dart`, `sync_failure_test.dart`, `sync_queue_repository_test.dart`, and
+  an extended `sync_queue_processor_test.dart`. No dedicated work-log entry existed before this
+  record.
+- **T-206 — receipt OCR parser correction — implemented in `8244ad9`** ("Fix T-206 receipt OCR decimal
+  precision and explicit rate extraction", 14 September 2026; 5 files, +90/−9). `extractNumber` now
+  absorbs a space OCR inserts after the decimal separator (`00554. 45` → `554.45`), and the receipt
+  parser reads an explicitly labelled rate (`Rate (Rs/L)`, `Price/L`, …) into `pricePerLitre` while
+  still excluding a bare `Total Price` (new `_receiptPricePerLitreLabels`, the pump list minus bare
+  `price`). Validated on a real Android device: a clear receipt yielded litres 5.0 / pricePerLitre
+  110.89 / cost 554.45 / date 2026-09-07; a poor receipt yielded the date only, with no fabrication
+  and no error. This is the parser correction referenced by the T-206 register v1.1; the T-206 entry
+  below predates it.
+- **T-201 D10 / G7 — rider_metrics terminality — implemented in `0dfb84b`** ("Preserve terminal
+  rider_metrics failures during T-201 coalescing", 14 September 2026; 2 files, +161/−2). The
+  `rider_metrics` coalescing delete in `FillUpRepository.create` is now scoped to
+  `syncStatus == 'pending'`, so a terminal 'failed' entry survives with its `failureCode`, remains
+  counted by `failedCount`, and is never auto-retried; new metric state still enqueues its own pending
+  entry. Covered by the `T-201 D10 …` regression group in `fill_up_repository_test.dart`. Locked as
+  **T-201 D10** in `DOC/decisions/T-201-outbound-sync-decisions.md` v1.2.
+- **Reconciled the stale T-207 finding** in the 2026-09-12 entry below: its claim that coalescing
+  clears a terminally failed `rider_metrics` entry is now **SUPERSEDED** by T-201 D10 / `0dfb84b`.
+
+**Left in this state:**
+- Documentation-only. No source, test, `firestore.rules`, `pubspec`, schema, generated file or
+  dependency changed. The repo diff for this pass is this `WORK_LOG.md` entry alone; `DOC/` lives
+  outside the repository.
+- **Phase 2 is NOT closed.** The exit test is UI- and device-gated on the teammate-owned Fill-up
+  screens, which are absent; T-201 device acceptance remains pending.
+
+**Firebase console changes made (if any):**
+- None.
+
+**Next person should:**
+- Add the Phase 2 closure marker to `Tickets.md` and tick `Phases.md` only after the teammate's
+  Fill-up UI exists and the device exit test passes.
+
+---
+
 ## 2026-09-13 — Sanmith (with Claude) — T-201 outbound sync — implementation validated; physical Android acceptance pending
 
 **Branch:** main
@@ -157,6 +280,9 @@ is always `main` (see `Rules.md`).**
   repository's unconditional delete-then-insert also clears a *terminally failed* `rider_metrics`
   entry, resurrecting its sync and resetting `retryCount` / backoff — a local deviation from T-203
   terminality, coherent here because metrics is an idempotent `set()` of a monotonic counter;
+  **SUPERSEDED 14 September 2026 by T-201 D10 / `0dfb84b` (documentation closeout): this finding no
+  longer holds** — the coalescing delete is now scoped to `'pending'`, so a terminally failed entry
+  survives with its `failureCode`, stays counted by `failedCount`, and is never auto-retried;
   (b) `SyncQueueProcessor` runs outside `runRiderWrite`, so a concurrent `create()` can orphan an
   in-flight entry's success-delete — safe, it converges on the next pass; (c) sign-out's dirty
   check covers unresolved captures only, so an unsynced counter is discarded by `clearRiderData` —
