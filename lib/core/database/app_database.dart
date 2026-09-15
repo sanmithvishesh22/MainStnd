@@ -30,35 +30,36 @@ export 'rider_dirty_state.dart' show RiderDirtyState;
 
 part 'app_database.g.dart';
 
+/// Generic JSON-text column converter: encodes a Dart value to a JSON string
+/// and decodes it back with the same cast the two named converters used before
+/// this consolidation. One implementation; the named subclasses below keep
+/// every existing Drift declaration and call site unchanged.
+class JsonConverter<T> extends TypeConverter<T, String> {
+  const JsonConverter();
+
+  @override
+  T fromSql(String fromDb) => jsonDecode(fromDb) as T;
+
+  @override
+  String toSql(T value) => jsonEncode(value);
+}
+
 /// The nested `source` provenance map, held as JSON text.
 ///
 /// Kept as JSON rather than promoted to its own table deliberately:
 /// `vehicles.source` carries `sourcePage` as a number while the other two
 /// collections carry `sourcePages` as an array, so one shared table would need
 /// a column meaning two different things. Nothing queries inside it.
-class JsonMapConverter extends TypeConverter<Map<String, dynamic>, String> {
+class JsonMapConverter extends JsonConverter<Map<String, dynamic>> {
   const JsonMapConverter();
-
-  @override
-  Map<String, dynamic> fromSql(String fromDb) =>
-      jsonDecode(fromDb) as Map<String, dynamic>;
-
-  @override
-  String toSql(Map<String, dynamic> value) => jsonEncode(value);
 }
 
 /// The nested arrays -- `serviceSchedule` and `conditions` -- held as JSON
 /// text. The repository layer decodes them into domain models (T-102), which
 /// is also why the element type stays `dynamic`: `core/` must not import a
 /// feature's models.
-class JsonListConverter extends TypeConverter<List<dynamic>, String> {
+class JsonListConverter extends JsonConverter<List<dynamic>> {
   const JsonListConverter();
-
-  @override
-  List<dynamic> fromSql(String fromDb) => jsonDecode(fromDb) as List<dynamic>;
-
-  @override
-  String toSql(List<dynamic> value) => jsonEncode(value);
 }
 
 /// `vehicles/{vehicleId}` -- the canonical vehicle master.
