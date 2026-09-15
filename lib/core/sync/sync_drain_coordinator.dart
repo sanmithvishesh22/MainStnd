@@ -35,14 +35,11 @@ class SyncTrigger extends ChangeNotifier {
 /// sign-out or after the session ends.
 class SyncDrainCoordinator {
   SyncDrainCoordinator({
-    required Future<void> Function() drain,
-    Listenable? localWriteTrigger,
-    Duration debounce = const Duration(seconds: 2),
-    Duration pollInterval = const Duration(seconds: 30),
-  })  : _drain = drain,
-        _localWriteTrigger = localWriteTrigger,
-        _debounce = debounce,
-        _pollInterval = pollInterval;
+    required this._drain,
+    this._localWriteTrigger,
+    this._debounce = const Duration(seconds: 2),
+    this._pollInterval = const Duration(seconds: 30),
+  });
 
   final Future<void> Function() _drain;
   final Listenable? _localWriteTrigger;
