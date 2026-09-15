@@ -28,6 +28,7 @@ import '../../../../core/firestore/timestamps.dart';
 class FillUp {
   const FillUp({
     required this.id,
+    this.bikeId,
     required this.timestamp,
     required this.litres,
     required this.odometerKm,
@@ -44,6 +45,14 @@ class FillUp {
   });
 
   final String id;
+
+  /// The bike this fill-up belongs to (T-304 Slice 1, T-304 D1).
+  ///
+  /// Null means *unattributed*: a row written before the local bikeId column
+  /// existed. Never fabricated, never defaulted. Deliberately excluded from
+  /// [toFirestore] — the bike travels as the document path, not the payload,
+  /// so the sync payload is unchanged.
+  final String? bikeId;
 
   /// When the fill-up happened. Not rules-enforced, but load-bearing:
   /// mileage is computed between consecutive fill-ups, so ordering is
@@ -160,6 +169,9 @@ class FillUp {
 
     return FillUp(
       id: id,
+      // Firestore documents carry no bikeId field (the bike is the document
+      // path), so this reads null for cloud rows — unattributed, not missing.
+      bikeId: data['bikeId'] as String?,
       timestamp: timestamp,
       litres: rawLitres.toDouble(),
       odometerKm: rawOdometerKm.toInt(),
@@ -213,6 +225,7 @@ class FillUp {
   }
 
   FillUp copyWith({
+    String? bikeId,
     DateTime? timestamp,
     double? litres,
     int? odometerKm,
@@ -229,6 +242,7 @@ class FillUp {
   }) {
     return FillUp(
       id: id,
+      bikeId: bikeId ?? this.bikeId,
       timestamp: timestamp ?? this.timestamp,
       litres: litres ?? this.litres,
       odometerKm: odometerKm ?? this.odometerKm,

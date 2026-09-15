@@ -2795,6 +2795,15 @@ class $FillUpsTable extends FillUps with TableInfo<$FillUpsTable, FillUpRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _bikeIdMeta = const VerificationMeta('bikeId');
+  @override
+  late final GeneratedColumn<String> bikeId = GeneratedColumn<String>(
+    'bike_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _timestampMeta = const VerificationMeta(
     'timestamp',
   );
@@ -2988,6 +2997,7 @@ class $FillUpsTable extends FillUps with TableInfo<$FillUpsTable, FillUpRow> {
   @override
   List<GeneratedColumn> get $columns => [
     id,
+    bikeId,
     timestamp,
     litres,
     odometerKm,
@@ -3021,6 +3031,12 @@ class $FillUpsTable extends FillUps with TableInfo<$FillUpsTable, FillUpRow> {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
       context.missing(_idMeta);
+    }
+    if (data.containsKey('bike_id')) {
+      context.handle(
+        _bikeIdMeta,
+        bikeId.isAcceptableOrUnknown(data['bike_id']!, _bikeIdMeta),
+      );
     }
     if (data.containsKey('timestamp')) {
       context.handle(
@@ -3160,6 +3176,10 @@ class $FillUpsTable extends FillUps with TableInfo<$FillUpsTable, FillUpRow> {
         DriftSqlType.string,
         data['${effectivePrefix}id'],
       )!,
+      bikeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bike_id'],
+      ),
       timestamp: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}timestamp'],
@@ -3243,6 +3263,17 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
   /// Firestore document ID used for idempotent sync retries.
   final String id;
 
+  /// The bike this fill-up belongs to (T-304 Slice 1, T-304 D1).
+  ///
+  /// Nullable: rows written before this column existed (schema v6 and
+  /// earlier) read back as NULL, which means *unattributed* — never silently
+  /// assigned to the active/default bike and never fabricated. Every row
+  /// written from v7 on carries the bikeId the repository's create() already
+  /// receives as a required parameter. The queue parentPath already carried
+  /// the same value; this column makes it readable locally after the queue
+  /// row is drained.
+  final String? bikeId;
+
   /// When the fill-up occurred. Stored as a Drift DateTime (epoch ms).
   final DateTime timestamp;
 
@@ -3293,6 +3324,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
   final int retryCount;
   const FillUpRow({
     required this.id,
+    this.bikeId,
     required this.timestamp,
     required this.litres,
     required this.odometerKm,
@@ -3314,6 +3346,9 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
+    if (!nullToAbsent || bikeId != null) {
+      map['bike_id'] = Variable<String>(bikeId);
+    }
     map['timestamp'] = Variable<DateTime>(timestamp);
     map['litres'] = Variable<double>(litres);
     map['odometer_km'] = Variable<int>(odometerKm);
@@ -3352,6 +3387,9 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
   FillUpsCompanion toCompanion(bool nullToAbsent) {
     return FillUpsCompanion(
       id: Value(id),
+      bikeId: bikeId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bikeId),
       timestamp: Value(timestamp),
       litres: Value(litres),
       odometerKm: Value(odometerKm),
@@ -3390,6 +3428,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return FillUpRow(
       id: serializer.fromJson<String>(json['id']),
+      bikeId: serializer.fromJson<String?>(json['bikeId']),
       timestamp: serializer.fromJson<DateTime>(json['timestamp']),
       litres: serializer.fromJson<double>(json['litres']),
       odometerKm: serializer.fromJson<int>(json['odometerKm']),
@@ -3423,6 +3462,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
+      'bikeId': serializer.toJson<String?>(bikeId),
       'timestamp': serializer.toJson<DateTime>(timestamp),
       'litres': serializer.toJson<double>(litres),
       'odometerKm': serializer.toJson<int>(odometerKm),
@@ -3444,6 +3484,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
 
   FillUpRow copyWith({
     String? id,
+    Value<String?> bikeId = const Value.absent(),
     DateTime? timestamp,
     double? litres,
     int? odometerKm,
@@ -3462,6 +3503,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
     int? retryCount,
   }) => FillUpRow(
     id: id ?? this.id,
+    bikeId: bikeId.present ? bikeId.value : this.bikeId,
     timestamp: timestamp ?? this.timestamp,
     litres: litres ?? this.litres,
     odometerKm: odometerKm ?? this.odometerKm,
@@ -3492,6 +3534,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
   FillUpRow copyWithCompanion(FillUpsCompanion data) {
     return FillUpRow(
       id: data.id.present ? data.id.value : this.id,
+      bikeId: data.bikeId.present ? data.bikeId.value : this.bikeId,
       timestamp: data.timestamp.present ? data.timestamp.value : this.timestamp,
       litres: data.litres.present ? data.litres.value : this.litres,
       odometerKm: data.odometerKm.present
@@ -3539,6 +3582,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
   String toString() {
     return (StringBuffer('FillUpRow(')
           ..write('id: $id, ')
+          ..write('bikeId: $bikeId, ')
           ..write('timestamp: $timestamp, ')
           ..write('litres: $litres, ')
           ..write('odometerKm: $odometerKm, ')
@@ -3562,6 +3606,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
   @override
   int get hashCode => Object.hash(
     id,
+    bikeId,
     timestamp,
     litres,
     odometerKm,
@@ -3584,6 +3629,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
       identical(this, other) ||
       (other is FillUpRow &&
           other.id == this.id &&
+          other.bikeId == this.bikeId &&
           other.timestamp == this.timestamp &&
           other.litres == this.litres &&
           other.odometerKm == this.odometerKm &&
@@ -3604,6 +3650,7 @@ class FillUpRow extends DataClass implements Insertable<FillUpRow> {
 
 class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
   final Value<String> id;
+  final Value<String?> bikeId;
   final Value<DateTime> timestamp;
   final Value<double> litres;
   final Value<int> odometerKm;
@@ -3623,6 +3670,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
   final Value<int> rowid;
   const FillUpsCompanion({
     this.id = const Value.absent(),
+    this.bikeId = const Value.absent(),
     this.timestamp = const Value.absent(),
     this.litres = const Value.absent(),
     this.odometerKm = const Value.absent(),
@@ -3643,6 +3691,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
   });
   FillUpsCompanion.insert({
     required String id,
+    this.bikeId = const Value.absent(),
     required DateTime timestamp,
     required double litres,
     required int odometerKm,
@@ -3667,6 +3716,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
        updatedAt = Value(updatedAt);
   static Insertable<FillUpRow> custom({
     Expression<String>? id,
+    Expression<String>? bikeId,
     Expression<DateTime>? timestamp,
     Expression<double>? litres,
     Expression<int>? odometerKm,
@@ -3687,6 +3737,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
+      if (bikeId != null) 'bike_id': bikeId,
       if (timestamp != null) 'timestamp': timestamp,
       if (litres != null) 'litres': litres,
       if (odometerKm != null) 'odometer_km': odometerKm,
@@ -3712,6 +3763,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
 
   FillUpsCompanion copyWith({
     Value<String>? id,
+    Value<String?>? bikeId,
     Value<DateTime>? timestamp,
     Value<double>? litres,
     Value<int>? odometerKm,
@@ -3732,6 +3784,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
   }) {
     return FillUpsCompanion(
       id: id ?? this.id,
+      bikeId: bikeId ?? this.bikeId,
       timestamp: timestamp ?? this.timestamp,
       litres: litres ?? this.litres,
       odometerKm: odometerKm ?? this.odometerKm,
@@ -3757,6 +3810,9 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
     final map = <String, Expression>{};
     if (id.present) {
       map['id'] = Variable<String>(id.value);
+    }
+    if (bikeId.present) {
+      map['bike_id'] = Variable<String>(bikeId.value);
     }
     if (timestamp.present) {
       map['timestamp'] = Variable<DateTime>(timestamp.value);
@@ -3822,6 +3878,7 @@ class FillUpsCompanion extends UpdateCompanion<FillUpRow> {
   String toString() {
     return (StringBuffer('FillUpsCompanion(')
           ..write('id: $id, ')
+          ..write('bikeId: $bikeId, ')
           ..write('timestamp: $timestamp, ')
           ..write('litres: $litres, ')
           ..write('odometerKm: $odometerKm, ')
@@ -6236,6 +6293,7 @@ typedef $$UnresolvedBikeCapturesTableProcessedTableManager =
 typedef $$FillUpsTableCreateCompanionBuilder =
     FillUpsCompanion Function({
       required String id,
+      Value<String?> bikeId,
       required DateTime timestamp,
       required double litres,
       required int odometerKm,
@@ -6257,6 +6315,7 @@ typedef $$FillUpsTableCreateCompanionBuilder =
 typedef $$FillUpsTableUpdateCompanionBuilder =
     FillUpsCompanion Function({
       Value<String> id,
+      Value<String?> bikeId,
       Value<DateTime> timestamp,
       Value<double> litres,
       Value<int> odometerKm,
@@ -6287,6 +6346,11 @@ class $$FillUpsTableFilterComposer
   });
   ColumnFilters<String> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bikeId => $composableBuilder(
+    column: $table.bikeId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6386,6 +6450,11 @@ class $$FillUpsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get bikeId => $composableBuilder(
+    column: $table.bikeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get timestamp => $composableBuilder(
     column: $table.timestamp,
     builder: (column) => ColumnOrderings(column),
@@ -6478,6 +6547,9 @@ class $$FillUpsTableAnnotationComposer
   });
   GeneratedColumn<String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get bikeId =>
+      $composableBuilder(column: $table.bikeId, builder: (column) => column);
 
   GeneratedColumn<DateTime> get timestamp =>
       $composableBuilder(column: $table.timestamp, builder: (column) => column);
@@ -6582,6 +6654,7 @@ class $$FillUpsTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> id = const Value.absent(),
+                Value<String?> bikeId = const Value.absent(),
                 Value<DateTime> timestamp = const Value.absent(),
                 Value<double> litres = const Value.absent(),
                 Value<int> odometerKm = const Value.absent(),
@@ -6601,6 +6674,7 @@ class $$FillUpsTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => FillUpsCompanion(
                 id: id,
+                bikeId: bikeId,
                 timestamp: timestamp,
                 litres: litres,
                 odometerKm: odometerKm,
@@ -6622,6 +6696,7 @@ class $$FillUpsTableTableManager
           createCompanionCallback:
               ({
                 required String id,
+                Value<String?> bikeId = const Value.absent(),
                 required DateTime timestamp,
                 required double litres,
                 required int odometerKm,
@@ -6641,6 +6716,7 @@ class $$FillUpsTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => FillUpsCompanion.insert(
                 id: id,
+                bikeId: bikeId,
                 timestamp: timestamp,
                 litres: litres,
                 odometerKm: odometerKm,

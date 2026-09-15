@@ -263,6 +263,17 @@ class FillUps extends Table {
   /// Firestore document ID used for idempotent sync retries.
   TextColumn get id => text()();
 
+  /// The bike this fill-up belongs to (T-304 Slice 1, T-304 D1).
+  ///
+  /// Nullable: rows written before this column existed (schema v6 and
+  /// earlier) read back as NULL, which means *unattributed* — never silently
+  /// assigned to the active/default bike and never fabricated. Every row
+  /// written from v7 on carries the bikeId the repository's create() already
+  /// receives as a required parameter. The queue parentPath already carried
+  /// the same value; this column makes it readable locally after the queue
+  /// row is drained.
+  TextColumn get bikeId => text().nullable()();
+
   /// When the fill-up occurred. Stored as a Drift DateTime (epoch ms).
   DateTimeColumn get timestamp => dateTime()();
 
@@ -451,8 +462,9 @@ class AppDatabase extends _$AppDatabase {
   /// (T-201 Slice 1). v4 adds `rider_metrics` (T-201 Slice 3 / T-207).
   /// v5 adds `fill_ups.odometer_was_reset` (T-202).
   /// v6 adds `sync_queue_entries.failure_code` (T-203).
+  /// v7 adds `fill_ups.bike_id`, nullable (T-304 Slice 1, T-304 D1).
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -486,6 +498,13 @@ class AppDatabase extends _$AppDatabase {
       // lesson).
       if (from >= 3 && from < 6) {
         await m.addColumn(syncQueueEntries, syncQueueEntries.failureCode);
+      }
+      // Same guarded historical pattern as the two steps above: fill_ups was
+      // created at v3 with the full current schema, so only a device that
+      // stopped at v3/v4/v5/v6 — which has the table but not the column —
+      // needs this step (T-304 Slice 1, T-304 D1).
+      if (from >= 3 && from < 7) {
+        await m.addColumn(fillUps, fillUps.bikeId);
       }
     },
   );

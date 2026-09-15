@@ -7,8 +7,12 @@
 // architecture (one runRiderWrite -> one transaction -> insert + queue + counter)
 // is unchanged.
 //
-// D-S3-1/A: bikeId is NOT stored in the FillUps table. It travels only as
-// far as SyncQueueEntries.parentPath = 'users/{ownerUid}/bikes/{bikeId}'.
+// D-S3-1/A (amended by T-304 Slice 1, T-304 D1): bikeId was originally NOT
+// stored in the FillUps table and travelled only as SyncQueueEntries.
+// parentPath = 'users/{ownerUid}/bikes/{bikeId}'. From schema v7 on it is
+// ALSO stored on the FillUps row itself, so rows stay attributable after
+// their queue entry is drained. Pre-v7 rows read NULL (unattributed, never
+// fabricated). The parentPath routing is unchanged.
 //
 // D-S3-2/A: fill-up counter is incremented atomically inside the same
 // transaction as the FillUp insert, using an upsert on RiderMetrics.
@@ -76,8 +80,9 @@ class FillUpRepository {
   /// accepted. Otherwise a strictly-decreasing reading throws
   /// [OdometerDecreasedException] and the transaction rolls back.
   ///
-  /// [bikeId] is used only to construct the Firestore parent path; it is
-  /// never stored on the FillUps row (D-S3-1/A).
+  /// [bikeId] is used to construct the Firestore parent path AND is stored
+  /// on the FillUps row itself (T-304 Slice 1, T-304 D1), so the row stays
+  /// attributable after its queue entry drains.
   ///
   /// [ownerUid] is the authenticated rider's Firebase UID, captured now
   /// so the sync worker never has to look it up later.
@@ -111,6 +116,7 @@ class FillUpRepository {
         await _db.into(_db.fillUps).insert(
           FillUpsCompanion.insert(
             id: fillUp.id,
+            bikeId: Value(bikeId),
             timestamp: fillUp.timestamp,
             litres: fillUp.litres,
             odometerKm: fillUp.odometerKm,
@@ -203,8 +209,8 @@ class FillUpRepository {
   /// T-202: all local fill-ups as domain [FillUp]s, oldest first.
   ///
   /// Read-only input for the mileage calculator. Mutates nothing, so it does
-  /// not run under the rider-write mutex. bikeId is intentionally absent
-  /// (D-S3-1/A); per-bike scoping is T-304.
+  /// not run under the rider-write mutex. Per-bike scoping is T-304 Slice 2;
+  /// until then this stays global and callers must not assume one bike.
   Future<List<FillUp>> readAllByTimestamp() async {
     final rows = await (_db.select(_db.fillUps)
           ..orderBy([(t) => OrderingTerm.asc(t.timestamp)]))
@@ -212,8 +218,23 @@ class FillUpRepository {
     return rows.map(_toDomain).toList();
   }
 
+  /// T-304 Slice 1: local fill-ups for one bike as domain [FillUp]s, in the
+  /// same order as [readAllByTimestamp]. Rows whose bikeId is NULL (pre-v7,
+  /// unattributed per T-304 D1) never match: unknown history is excluded,
+  /// not assigned.
+  ///
+  /// Read-only like [readAllByTimestamp]; no mutex.
+  Future<List<FillUp>> readByBike(String bikeId) async {
+    final rows = await (_db.select(_db.fillUps)
+          ..where((t) => t.bikeId.equals(bikeId))
+          ..orderBy([(t) => OrderingTerm.asc(t.timestamp)]))
+        .get();
+    return rows.map(_toDomain).toList();
+  }
+
   FillUp _toDomain(FillUpRow row) => FillUp(
         id: row.id,
+        bikeId: row.bikeId,
         timestamp: row.timestamp,
         litres: row.litres,
         odometerKm: row.odometerKm,

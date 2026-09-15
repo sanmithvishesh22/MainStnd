@@ -127,19 +127,19 @@ void main() {
     expect(metricsEntry.syncStatus, 'pending');
   });
 
-  test('bikeId is NOT stored on the FillUp row', () async {
+  test('bikeId IS stored on the FillUp row (T-304 Slice 1, T-304 D1)',
+      () async {
+    // Supersedes the v6-era 'bikeId is NOT stored' proof that stood here:
+    // T-304 Slice 1 amends D-S3-1/A, and locked T-304 D1 requires local
+    // attribution so rows stay attributable after their queue entry drains.
     await repo.create(
       fillUp: makeFillUp(),
-      bikeId: 'should-not-appear',
+      bikeId: 'bike-1',
       ownerUid: 'uid-1',
     );
 
     final row = (await db.select(db.fillUps).get()).first;
-    // Verify the row-level fields — none should reference the bikeId.
-    expect(row.id, isNot(contains('should-not-appear')));
-    // The schema has no bikeId column; this test ensures we never add one.
-    final columns = db.fillUps.$columns.map((c) => c.name);
-    expect(columns, isNot(contains('bike_id')));
+    expect(row.bikeId, 'bike-1');
   });
 
   test('create() is atomic: counter and fill_up row are committed together',
@@ -560,6 +560,83 @@ void main() {
       expect(await db.select(db.fillUps).get(), hasLength(2));
       expect(
           (await db.select(db.riderMetrics).get()).single.fillUpsLogged, 2);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // T-304 Slice 1 — local bike attribution (T-304 D1, D4)
+  // ---------------------------------------------------------------------------
+
+  group('T-304 Slice 1 — local bike attribution', () {
+    test('reconstruction preserves bikeId on the domain object', () async {
+      await repo.create(
+        fillUp: makeFillUp(),
+        bikeId: 'bike-7',
+        ownerUid: 'uid-1',
+      );
+
+      final fillUps = await repo.readAllByTimestamp();
+      expect(fillUps, hasLength(1));
+      expect(fillUps.single.bikeId, 'bike-7');
+    });
+
+    test('readByBike returns only rows for that bike', () async {
+      await repo.create(
+        fillUp: makeFillUp(),
+        bikeId: 'bike-A',
+        ownerUid: 'uid-1',
+      );
+      await repo.create(
+        // Increasing odometer so the (still global, Slice 2) T-202
+        // validation accepts the second write.
+        fillUp: makeFillUp().copyWith(odometerKm: 5100),
+        bikeId: 'bike-B',
+        ownerUid: 'uid-1',
+      );
+
+      final a = await repo.readByBike('bike-A');
+      expect(a, hasLength(1));
+      expect(a.single.bikeId, 'bike-A');
+
+      final b = await repo.readByBike('bike-B');
+      expect(b, hasLength(1));
+      expect(b.single.bikeId, 'bike-B');
+
+      expect(await repo.readByBike('bike-unknown'), isEmpty);
+    });
+
+    test('pre-v7 rows with NULL bikeId are unattributed, never fabricated',
+        () async {
+      // A historical row as the v6 → v7 migration leaves it: present, with
+      // no bike attribution (T-304 D1).
+      await db.into(db.fillUps).insert(
+            FillUpsCompanion.insert(
+              id: const Uuid().v4(),
+              timestamp: DateTime(2026, 9, 1, 10),
+              litres: 8.0,
+              odometerKm: 4000,
+              updatedAt: DateTime(2026, 9, 1, 10),
+            ),
+          );
+
+      final all = await repo.readAllByTimestamp();
+      expect(all, hasLength(1));
+      expect(all.single.bikeId, isNull);
+
+      // Unknown history is excluded from bike-scoped reads, not assigned.
+      expect(await repo.readByBike('bike-1'), isEmpty);
+    });
+
+    test('queue parentPath remains bike-scoped and unchanged', () async {
+      await repo.create(
+        fillUp: makeFillUp(),
+        bikeId: 'bike-42',
+        ownerUid: 'uid-1',
+      );
+
+      final entries = await db.select(db.syncQueueEntries).get();
+      final fillUpEntry = entries.firstWhere((e) => e.entityType == 'fill_up');
+      expect(fillUpEntry.parentPath, 'users/uid-1/bikes/bike-42');
     });
   });
 }
