@@ -7,8 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/maintenance_providers.dart';
+import '../../../../core/bikes/bike_repository.dart';
 
-class BikeDetailScreen extends StatelessWidget {
+class BikeDetailScreen extends ConsumerWidget {
   const BikeDetailScreen({
     super.key,
     required this.uid,
@@ -21,12 +22,26 @@ class BikeDetailScreen extends StatelessWidget {
   final String bikeName;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Live status so the Sell action disappears the moment the bike is
+    // sold (T-304 D6). The stream remains the source of truth.
+    final bikeAsync = ref.watch(
+      bikeStreamProvider((uid: uid, bikeId: bikeId)),
+    );
+    final isActive = bikeAsync.valueOrNull?.status == BikeStatus.active;
+
     return DefaultTabController(
       length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: Text(bikeName),
+          actions: [
+            if (isActive)
+              TextButton(
+                onPressed: () => _confirmSell(context, ref),
+                child: const Text('Sell'),
+              ),
+          ],
           bottom: const TabBar(
             tabs: [
               Tab(text: 'Service'),
@@ -46,6 +61,36 @@ class BikeDetailScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// Confirm-then-sell. Selling touches only the bike's `status` field
+  /// (T-304 D9/D10: no history is modified or deleted). If this was the
+  /// default bike, the composition root shows the D7 resolution prompt
+  /// after this screen pops.
+  Future<void> _confirmSell(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Mark bike as sold?'),
+        content: const Text(
+          'The bike stays in your history with all its records. '
+          'This cannot be undone from here.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Sell'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    await ref.read(bikeRepositoryProvider).markSold(uid: uid, bikeId: bikeId);
+    if (context.mounted) Navigator.of(context).pop();
   }
 }
 

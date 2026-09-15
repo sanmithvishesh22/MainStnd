@@ -314,7 +314,7 @@ class _NoBikesHome extends StatelessWidget {
 
 /// Shown when the user already has bikes. Delegates to BikeListScreen and
 /// adds the sign-out button and developer debug access in the app bar.
-class _BikeListHome extends StatelessWidget {
+class _BikeListHome extends ConsumerStatefulWidget {
   const _BikeListHome({
     required this.uid,
     required this.bikes,
@@ -334,7 +334,40 @@ class _BikeListHome extends StatelessWidget {
   final VoidCallback onSignOut;
 
   @override
+  ConsumerState<_BikeListHome> createState() => _BikeListHomeState();
+}
+
+class _BikeListHomeState extends ConsumerState<_BikeListHome> {
+  /// The defaultBikeId value the resolution prompt was last shown for.
+  /// Guards against re-showing on every rebuild; reset once resolved.
+  String? _resolutionShownFor;
+
+  /// T-304 D7: the default bike is sold (or its document is gone). The
+  /// explicit resolution flow takes precedence over the D2 fallback: no
+  /// silent reassignment, no silent `bikes.first` switch.
+  bool get _needsResolution {
+    final defaultBikeId = widget.defaultBikeId;
+    if (defaultBikeId == null) return false;
+    return !widget.bikes.any(
+      (b) => b.bikeId == defaultBikeId && b.status == BikeStatus.active,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final uid = widget.uid;
+    final bikes = widget.bikes;
+    final defaultBikeId = widget.defaultBikeId;
+
+    if (_needsResolution && _resolutionShownFor != defaultBikeId) {
+      _resolutionShownFor = defaultBikeId;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _showResolutionDialog(context),
+      );
+    } else if (!_needsResolution) {
+      _resolutionShownFor = null;
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Bikes'),
@@ -366,18 +399,18 @@ class _BikeListHome extends StatelessWidget {
           ),
           IconButton(
             icon: const Icon(Icons.logout),
-            tooltip: signingOut ? 'Signing out...' : 'Sign out',
-            onPressed: signingOut ? null : onSignOut,
+            tooltip: widget.signingOut ? 'Signing out...' : 'Sign out',
+            onPressed: widget.signingOut ? null : widget.onSignOut,
           ),
         ],
       ),
       body: Column(
         children: [
-          if (signOutRefusal != null)
+          if (widget.signOutRefusal != null)
             Padding(
               padding: const EdgeInsets.all(12),
               child: Text(
-                signOutRefusal!,
+                widget.signOutRefusal!,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.red),
               ),
@@ -387,7 +420,7 @@ class _BikeListHome extends StatelessWidget {
               uid: uid,
               defaultBikeId: defaultBikeId,
               bikes: bikes,
-              updateDefaultBikeId: updateDefaultBikeId,
+              updateDefaultBikeId: widget.updateDefaultBikeId,
             ),
           ),
         ],
@@ -397,12 +430,83 @@ class _BikeListHome extends StatelessWidget {
           MaterialPageRoute(
             builder: (_) => AddBikeScreen(
               uid: uid,
-              updateDefaultBikeId: updateDefaultBikeId,
+              updateDefaultBikeId: widget.updateDefaultBikeId,
               onBikeAdded: (_) => Navigator.of(context).pop(),
             ),
           ),
         ),
         child: const Icon(Icons.add),
+      ),
+    );
+  }
+
+  /// T-304 D7/D8 blocking resolution prompt. Non-dismissible: the user
+  /// must pick an unsold bike or add a new one. The stream remains the
+  /// source of truth -- this dialog only writes `defaultBikeId` and
+  /// closes once the stream no longer needs resolution.
+  Future<void> _showResolutionDialog(BuildContext context) async {
+    final uid = widget.uid;
+    final bikes = widget.bikes;
+    final available = bikes
+        .where((b) => b.status == BikeStatus.active)
+        .toList();
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Choose your active bike'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Your selected bike was marked as sold. '
+                'Pick which bike to use from now on. '
+                'The sold bike keeps all its history.',
+              ),
+              const SizedBox(height: 12),
+              if (available.isEmpty)
+                const Text(
+                  'No other bikes yet. Add a new bike to continue.',
+                )
+              else
+                for (final bike in available)
+                  ListTile(
+                    title: Text(bike.registrationNumber ?? bike.vehicleId),
+                    onTap: () async {
+                      await widget.updateDefaultBikeId(bike.bikeId);
+                      if (dialogContext.mounted) {
+                        Navigator.of(dialogContext).pop();
+                      }
+                    },
+                  ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).push(
+                MaterialPageRoute(
+                  builder: (_) => AddBikeScreen(
+                    uid: uid,
+                    updateDefaultBikeId: widget.updateDefaultBikeId,
+                    // AddBike sets the new bike as default; then close
+                    // the resolution prompt behind it.
+                    onBikeAdded: (_) {
+                      Navigator.of(dialogContext).pop();
+                      Navigator.of(dialogContext).pop();
+                    },
+                  ),
+                ),
+              );
+            },
+            child: const Text('Add new bike'),
+          ),
+        ],
       ),
     );
   }

@@ -77,7 +77,13 @@ class _BikeCard extends ConsumerWidget {
     return Card(
       child: ListTile(
         title: Text(displayText),
-        subtitle: isDefault ? const Text('Default') : null,
+        // Sold state is truthful display (T-304 D6): a sold bike that is
+        // transiently still the default shows Sold, not Default.
+        subtitle: bike.status == BikeStatus.sold
+            ? const Text('Sold')
+            : isDefault
+                ? const Text('Default')
+                : null,
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(

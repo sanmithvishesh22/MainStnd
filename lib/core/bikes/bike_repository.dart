@@ -12,6 +12,17 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../firestore/timestamps.dart';
 
+/// Lifecycle state of a bike (T-304 D6).
+///
+/// The enum value names are the canonical Firestore representation
+/// (`BikeStatus.sold.name == 'sold'`), so there is no mapping table to
+/// drift from the rules allowlist. `status` is lifecycle state only --
+/// the UI-selected bike remains `defaultBikeId` on the user profile.
+enum BikeStatus {
+  active,
+  sold,
+}
+
 /// A `users/{userId}/bikes/{bikeId}` Firestore document.
 class Bike {
   const Bike({
@@ -22,6 +33,7 @@ class Bike {
     this.createdAt,
     this.purchaseDate,
     this.photoUrl,
+    this.status = BikeStatus.active,
   });
 
   final String bikeId;
@@ -48,12 +60,29 @@ class Bike {
   /// Not collected during Add Bike (D18).
   final String? photoUrl;
 
+  /// Lifecycle state (T-304 D6). Non-nullable in the model: documents
+  /// written before `status` existed read back as [BikeStatus.active].
+  final BikeStatus status;
+
   factory Bike.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
     if (data == null) {
       throw StateError(
         'Bike.fromFirestore called on a non-existent document',
       );
+    }
+    final rawStatus = data['status'] as String?;
+    final BikeStatus status;
+    if (rawStatus == null) {
+      // Pre-T-304-Slice-4 documents carry no status; they were fully
+      // usable bikes, so they read as active rather than failing.
+      status = BikeStatus.active;
+    } else if (rawStatus == BikeStatus.sold.name) {
+      status = BikeStatus.sold;
+    } else if (rawStatus == BikeStatus.active.name) {
+      status = BikeStatus.active;
+    } else {
+      throw StateError('Bike.fromFirestore: unknown status "$rawStatus"');
     }
     return Bike(
       bikeId: doc.id,
@@ -63,6 +92,7 @@ class Bike {
       createdAt: asDateTime(data['createdAt']),
       purchaseDate: asDateTime(data['purchaseDate']),
       photoUrl: data['photoUrl'] as String?,
+      status: status,
     );
   }
 }
@@ -96,8 +126,24 @@ class BikeRepository {
       'currentOdometer': currentOdometer,
       'registrationNumber': registrationNumber,
       'createdAt': FieldValue.serverTimestamp(),
+      // New bikes are always active (T-304 D6).
+      'status': BikeStatus.active.name,
     });
     return ref.id;
+  }
+
+  /// Marks a bike sold (T-304 D6–D9).
+  ///
+  /// Updates only the `status` field. No fill-up, service record, ride, or
+  /// other historical document is touched (D10: no cascade). Ownership is
+  /// enforced by `firestore.rules` (owner-only update). Idempotent:
+  /// marking an already-sold bike sold is a no-op write with no side
+  /// effects. Direct Firestore write, online-only -- D3 keeps offline
+  /// bike operations out of scope.
+  Future<void> markSold({required String uid, required String bikeId}) {
+    return _collection(uid).doc(bikeId).update({
+      'status': BikeStatus.sold.name,
+    });
   }
 
   /// All bikes for a user. The stream fires on any change to the collection.

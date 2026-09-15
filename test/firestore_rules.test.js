@@ -35,6 +35,8 @@ const validBike = {
   registrationNumber: null,
   photoUrl: null,
   createdAt: new Date('2026-08-01T00:00:00Z'),
+  // T-304 Slice 4: new bikes are always active (D6).
+  status: 'active',
 };
 
 const validRide = {
@@ -274,6 +276,89 @@ describe('Bike validation', () => {
   });
 });
 
+describe('Bike status lifecycle (T-304 D6/D10)', () => {
+  it('accepts marking a bike sold', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      updateDoc(
+        doc(db, bikePath),
+        {
+          status: 'sold',
+        },
+      ),
+    );
+  });
+
+  it('rejects an invalid status value on update', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      updateDoc(
+        doc(db, bikePath),
+        {
+          status: 'archived',
+        },
+      ),
+    );
+  });
+
+  it('denies bike creation with status sold', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/pre-sold`),
+        {
+          ...validBike,
+          status: 'sold',
+        },
+      ),
+    );
+  });
+
+  it('denies bike creation with an invalid status', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/bad-status`),
+        {
+          ...validBike,
+          status: 'archived',
+        },
+      ),
+    );
+  });
+
+  it('denies bike creation without status', async () => {
+    const db = dbFor(OWNER_UID);
+
+    const data = { ...validBike };
+    delete data.status;
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/no-status`),
+        data,
+      ),
+    );
+  });
+
+  it('denies another user from marking the bike sold', async () => {
+    const db = dbFor(OTHER_UID);
+
+    await assertFails(
+      updateDoc(
+        doc(db, bikePath),
+        {
+          status: 'sold',
+        },
+      ),
+    );
+  });
+});
+
 describe('Ride validation', () => {
   it('allows a valid ride', async () => {
     const db = dbFor(OWNER_UID);
@@ -498,13 +583,15 @@ describe('Server-authoritative collections', () => {
 describe('Add Bike D18 field set', () => {
   // D18: Add Bike writes exactly vehicleId + currentOdometer +
   // registrationNumber + createdAt. purchaseDate and photoUrl are NOT
-  // collected. The rules use hasOnly() so this subset must be accepted.
+  // collected. T-304 Slice 4 adds status: 'active' (D6). The rules use
+  // hasOnly() so this subset must be accepted.
 
   const d18Bike = {
     vehicleId: 'test_vehicle',
     currentOdometer: 0,
     registrationNumber: 'KA02LN1123',
     createdAt: new Date('2026-09-07T00:00:00Z'),
+    status: 'active',
   };
 
   it('accepts the 4-field D18 shape on create', async () => {
@@ -653,10 +740,13 @@ describe('Removed / unknown collections', () => {
 });
 
 describe('Delete behavior', () => {
-  it('allows owner to delete their bike', async () => {
+  // T-304 D9/D10: physical bike deletion is denied for everyone, because
+  // the rules cannot prove a bike has no historical records and no
+  // application flow deletes a bike. Selling is the lifecycle operation.
+  it('denies the owner physical deletion of their bike', async () => {
     const db = dbFor(OWNER_UID);
 
-    await assertSucceeds(
+    await assertFails(
       deleteDoc(doc(db, bikePath)),
     );
   });

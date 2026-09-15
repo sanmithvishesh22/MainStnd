@@ -28,11 +28,20 @@ service cloud.firestore {
       // -------------------------------------------------------------
       match /bikes/{bikeId} {
 
-        allow read, delete: if isOwner(userId);
+        // Reads stay owner-only. Physical deletion is denied (T-304 D9/D10):
+        // no application flow deletes a bike, and the rules cannot prove a
+        // bike has no historical records, so allowing delete would risk
+        // orphaning FillUps, ServiceRecords, and Rides. Selling
+        // (`status = "sold"`) is the lifecycle operation for bikes with
+        // history; bikes without history are likewise never deleted until
+        // an enforcement mechanism exists.
+        allow read: if isOwner(userId);
+        allow delete: if false;
 
         // Create:
         // vehicleId is assigned by MainStnd's vehicle resolver.
         // The user does not provide brand/model/variant directly.
+        // New bikes are always active (T-304 D6).
         allow create: if isOwner(userId)
           && request.resource.data.keys().hasOnly([
             'vehicleId',
@@ -40,15 +49,19 @@ service cloud.firestore {
             'currentOdometer',
             'registrationNumber',
             'photoUrl',
-            'createdAt'
+            'createdAt',
+            'status'
           ])
           && request.resource.data.vehicleId is string
           && request.resource.data.vehicleId.size() > 0
           && request.resource.data.currentOdometer is number
-          && request.resource.data.currentOdometer >= 0;
+          && request.resource.data.currentOdometer >= 0
+          && request.resource.data.status == 'active';
 
         // Update:
         // vehicleId must remain unchanged after creation.
+        // status is the T-304 D6 lifecycle state: only its two values
+        // are accepted, on both create and update.
         allow update: if isOwner(userId)
           && request.resource.data.keys().hasOnly([
             'vehicleId',
@@ -56,7 +69,8 @@ service cloud.firestore {
             'currentOdometer',
             'registrationNumber',
             'photoUrl',
-            'createdAt'
+            'createdAt',
+            'status'
           ])
           && request.resource.data.vehicleId is string
           && request.resource.data.vehicleId == resource.data.vehicleId
@@ -64,7 +78,8 @@ service cloud.firestore {
           && request.resource.data.currentOdometer >= 0
           // Odometer should never go backwards.
           && request.resource.data.currentOdometer
-             >= resource.data.currentOdometer;
+             >= resource.data.currentOdometer
+          && request.resource.data.status in ['active', 'sold'];
 
 
         // -----------------------------------------------------------

@@ -137,6 +137,56 @@ void main() {
         throwsA(isA<StateError>()),
       );
     });
+
+    test('status active round-trips', () {
+      final bike = Bike.fromFirestore(_FakeDocumentSnapshot('bike_6', {
+        'vehicleId': 'ktm_390_duke_399',
+        'currentOdometer': 100,
+        'registrationNumber': 'KA01AB0001',
+        'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+        'status': 'active',
+      }));
+
+      expect(bike.status, BikeStatus.active);
+    });
+
+    test('status sold round-trips', () {
+      final bike = Bike.fromFirestore(_FakeDocumentSnapshot('bike_7', {
+        'vehicleId': 'ktm_390_duke_399',
+        'currentOdometer': 100,
+        'registrationNumber': 'KA01AB0001',
+        'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+        'status': 'sold',
+      }));
+
+      expect(bike.status, BikeStatus.sold);
+    });
+
+    test('legacy document without status reads as active', () {
+      // Pre-T-304-Slice-4 bikes carry no status field; they were fully
+      // usable bikes, so they must remain readable as active (T-304 D6).
+      final bike = Bike.fromFirestore(_FakeDocumentSnapshot('bike_8', {
+        'vehicleId': 'ktm_390_duke_399',
+        'currentOdometer': 100,
+        'registrationNumber': 'KA01AB0001',
+        'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+      }));
+
+      expect(bike.status, BikeStatus.active);
+    });
+
+    test('unknown status value throws rather than misreading', () {
+      expect(
+        () => Bike.fromFirestore(_FakeDocumentSnapshot('bike_9', {
+          'vehicleId': 'ktm_390_duke_399',
+          'currentOdometer': 100,
+          'registrationNumber': 'KA01AB0001',
+          'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+          'status': 'archived',
+        })),
+        throwsA(isA<StateError>()),
+      );
+    });
   });
 
   // =========================================================================
@@ -295,6 +345,13 @@ void main() {
       //   'currentOdometer': currentOdometer,
       //   'registrationNumber': registrationNumber,
       //   'createdAt': FieldValue.serverTimestamp(),
+      //   'status': 'active' (T-304 D6: new bikes are always active),
+      //
+      // markSold() writes exactly {'status': 'sold'} via update() -- no
+      // other field, no history document (T-304 D9/D10). Both are direct
+      // Firestore writes (D3: no offline bike queue), so they are covered
+      // by contract documentation plus the firestore.rules status tests,
+      // not by unit tests (no fake_cloud_firestore in scope).
       //
       // Verified by reading the source directly. If a fifth field were added
       // to the payload, the Firestore rules test 'rejects an extra field'
