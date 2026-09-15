@@ -431,4 +431,115 @@ void main() {
       expect(odometer, isA<int>());
     });
   });
+
+  // =========================================================================
+  // T-304 defect fix: sold bikes never reappear as active choices
+  // =========================================================================
+
+  group('availableBikes / defaultNeedsResolution / effectiveActiveBikeId', () {
+    Bike bike(String id, [BikeStatus status = BikeStatus.active]) => Bike(
+          bikeId: id,
+          vehicleId: 'v',
+          currentOdometer: 0,
+          status: status,
+        );
+
+    test('sold bike excluded from available bikes', () {
+      final bikes = [bike('A', BikeStatus.sold), bike('B')];
+      expect(availableBikes(bikes).map((b) => b.bikeId), ['B']);
+    });
+
+    test('sequential sales never resurface: A sold, then B sold', () {
+      // Physical-validation regression: after selling A and then B, the
+      // previously sold A must not reappear as a replacement choice.
+      var bikes = [bike('A'), bike('B'), bike('C')];
+      bikes = [
+        for (final b in bikes)
+          b.bikeId == 'A' ? bike('A', BikeStatus.sold) : b,
+      ];
+      expect(availableBikes(bikes).map((b) => b.bikeId), ['B', 'C']);
+
+      bikes = [
+        for (final b in bikes)
+          b.bikeId == 'B' ? bike('B', BikeStatus.sold) : b,
+      ];
+      expect(availableBikes(bikes).map((b) => b.bikeId), ['C']);
+    });
+
+    test('only sold bike yields no available replacement', () {
+      expect(availableBikes([bike('A', BikeStatus.sold)]), isEmpty);
+    });
+
+    test('sold default needs resolution; unsold default does not', () {
+      final bikes = [bike('A', BikeStatus.sold), bike('B')];
+      expect(
+        defaultNeedsResolution(bikes: bikes, defaultBikeId: 'A'),
+        isTrue,
+      );
+      expect(
+        defaultNeedsResolution(bikes: bikes, defaultBikeId: 'B'),
+        isFalse,
+      );
+    });
+
+    test('missing default document needs resolution', () {
+      expect(
+        defaultNeedsResolution(bikes: [bike('B')], defaultBikeId: 'gone'),
+        isTrue,
+      );
+    });
+
+    test('all sold needs resolution even with null default', () {
+      expect(
+        defaultNeedsResolution(
+          bikes: [bike('A', BikeStatus.sold)],
+          defaultBikeId: null,
+        ),
+        isTrue,
+      );
+    });
+
+    test('null default with an active bike needs no resolution', () {
+      expect(
+        defaultNeedsResolution(bikes: [bike('B')], defaultBikeId: null),
+        isFalse,
+      );
+    });
+
+    test('empty bike list never needs resolution', () {
+      expect(
+        defaultNeedsResolution(bikes: [], defaultBikeId: 'A'),
+        isFalse,
+      );
+    });
+
+    test('effective id is never a sold bike', () {
+      // Sold default is not silently kept...
+      expect(
+        effectiveActiveBikeId(
+          bikes: [bike('A', BikeStatus.sold), bike('B')],
+          defaultBikeId: 'A',
+        ),
+        'B',
+      );
+      // ...and the D2 fallback skips sold bikes.
+      expect(
+        effectiveActiveBikeId(
+          bikes: [bike('A', BikeStatus.sold), bike('B')],
+          defaultBikeId: null,
+        ),
+        'B',
+      );
+    });
+
+    test('effective id is null when no active bike exists', () {
+      expect(
+        effectiveActiveBikeId(
+          bikes: [bike('A', BikeStatus.sold)],
+          defaultBikeId: 'A',
+        ),
+        isNull,
+      );
+    });
+  });
 }

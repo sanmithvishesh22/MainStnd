@@ -345,12 +345,17 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
   /// T-304 D7: the default bike is sold (or its document is gone). The
   /// explicit resolution flow takes precedence over the D2 fallback: no
   /// silent reassignment, no silent `bikes.first` switch.
-  bool get _needsResolution {
-    final defaultBikeId = widget.defaultBikeId;
-    if (defaultBikeId == null) return false;
-    return !widget.bikes.any(
-      (b) => b.bikeId == defaultBikeId && b.status == BikeStatus.active,
-    );
+  bool get _needsResolution => defaultNeedsResolution(
+        bikes: widget.bikes,
+        defaultBikeId: widget.defaultBikeId,
+      );
+
+  /// What the prompt was last shown for. Composite key (default + active
+  /// set), so a second sale while resolved state is pending re-triggers
+  /// rather than reusing a stale decision.
+  String get _resolutionKey {
+    final activeIds = availableBikes(widget.bikes).map((b) => b.bikeId);
+    return '${widget.defaultBikeId}|${activeIds.join(',')}';
   }
 
   @override
@@ -359,8 +364,8 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
     final bikes = widget.bikes;
     final defaultBikeId = widget.defaultBikeId;
 
-    if (_needsResolution && _resolutionShownFor != defaultBikeId) {
-      _resolutionShownFor = defaultBikeId;
+    if (_needsResolution && _resolutionShownFor != _resolutionKey) {
+      _resolutionShownFor = _resolutionKey;
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _showResolutionDialog(context),
       );
@@ -377,12 +382,24 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
             tooltip: 'Log fill-up',
             // Composition root resolves the target bike (Rules.md Section 8):
             // _SignedInHome routes the empty-bike case elsewhere, so bikes is
-            // non-empty here; prefer the rider's default, else the first bike.
+            // non-empty here; prefer the rider's default, else the first
+            // active bike. Never a sold bike (T-304 D7). When no active
+            // bike exists the D7/D8 prompt is already blocking, so offer
+            // Add Bike instead of a fill-up with no target.
             onPressed: () {
-              final bikeId = defaultBikeId ?? bikes.first.bikeId;
+              final bikeId = effectiveActiveBikeId(
+                bikes: bikes,
+                defaultBikeId: defaultBikeId,
+              );
               Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) => FillUpEntryScreen(uid: uid, bikeId: bikeId),
+                  builder: (_) => bikeId == null
+                      ? AddBikeScreen(
+                          uid: uid,
+                          updateDefaultBikeId: widget.updateDefaultBikeId,
+                          onBikeAdded: (_) => Navigator.of(context).pop(),
+                        )
+                      : FillUpEntryScreen(uid: uid, bikeId: bikeId),
                 ),
               );
             },
@@ -446,10 +463,6 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
   /// closes once the stream no longer needs resolution.
   Future<void> _showResolutionDialog(BuildContext context) async {
     final uid = widget.uid;
-    final bikes = widget.bikes;
-    final available = bikes
-        .where((b) => b.status == BikeStatus.active)
-        .toList();
 
     await showDialog<void>(
       context: context,
@@ -458,32 +471,44 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
         title: const Text('Choose your active bike'),
         content: SizedBox(
           width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Your selected bike was marked as sold. '
-                'Pick which bike to use from now on. '
-                'The sold bike keeps all its history.',
-              ),
-              const SizedBox(height: 12),
-              if (available.isEmpty)
-                const Text(
-                  'No other bikes yet. Add a new bike to continue.',
-                )
-              else
-                for (final bike in available)
-                  ListTile(
-                    title: Text(bike.registrationNumber ?? bike.vehicleId),
-                    onTap: () async {
-                      await widget.updateDefaultBikeId(bike.bikeId);
-                      if (dialogContext.mounted) {
-                        Navigator.of(dialogContext).pop();
-                      }
-                    },
+          // Live stream, not the snapshot from when the prompt opened:
+          // a second sale while this prompt is up must immediately
+          // remove that bike from the choices (T-304 defect fix). The
+          // shared availableBikes filter applies on every rebuild.
+          child: Consumer(
+            builder: (context, ref, _) {
+              final bikesAsync = ref.watch(bikesStreamProvider(uid));
+              final bikes = bikesAsync.valueOrNull ?? widget.bikes;
+              final available = availableBikes(bikes);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Your selected bike was marked as sold. '
+                    'Pick which bike to use from now on. '
+                    'The sold bike keeps all its history.',
                   ),
-            ],
+                  const SizedBox(height: 12),
+                  if (available.isEmpty)
+                    const Text(
+                      'No other bikes yet. Add a new bike to continue.',
+                    )
+                  else
+                    for (final bike in available)
+                      ListTile(
+                        title:
+                            Text(bike.registrationNumber ?? bike.vehicleId),
+                        onTap: () async {
+                          await widget.updateDefaultBikeId(bike.bikeId);
+                          if (dialogContext.mounted) {
+                            Navigator.of(dialogContext).pop();
+                          }
+                        },
+                      ),
+                ],
+              );
+            },
           ),
         ),
         actions: [

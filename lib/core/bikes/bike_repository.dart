@@ -97,6 +97,52 @@ class Bike {
   }
 }
 
+/// Bikes eligible for active selection (T-304 D7).
+///
+/// The single source of truth for "which bikes may be the active bike".
+/// The main menu and the sold-bike resolution dialog must both use this,
+/// so a sold bike can never reappear as an active choice no matter how
+/// it was sold or how stale a cached list is. Sold bikes stay in
+/// Firestore and in history; they are only excluded from selection.
+List<Bike> availableBikes(List<Bike> bikes) =>
+    bikes.where((b) => b.status == BikeStatus.active).toList();
+
+/// Whether the sold-bike resolution flow must block (T-304 D7/D8).
+///
+/// True when a default is set but names no active bike (sold or gone),
+/// or when bikes exist but none is active (all sold). False when there
+/// are no bikes at all (`_NoBikesHome` owns that case) and when the
+/// default is null but an active bike exists (D2 fallback applies).
+bool defaultNeedsResolution({
+  required List<Bike> bikes,
+  required String? defaultBikeId,
+}) {
+  if (bikes.isEmpty) return false;
+  final active = availableBikes(bikes);
+  if (active.isEmpty) return true;
+  if (defaultBikeId == null) return false;
+  return !active.any((b) => b.bikeId == defaultBikeId);
+}
+
+/// The bike the active scope resolves to, or null when no active bike
+/// exists (T-304 D7/D8: the resolution flow owns that state).
+///
+/// The current default when it names an active bike, else the first
+/// active bike (D2 fallback, restricted to unsold bikes). Never a sold
+/// bike.
+String? effectiveActiveBikeId({
+  required List<Bike> bikes,
+  required String? defaultBikeId,
+}) {
+  final active = availableBikes(bikes);
+  if (active.isEmpty) return null;
+  if (defaultBikeId != null &&
+      active.any((b) => b.bikeId == defaultBikeId)) {
+    return defaultBikeId;
+  }
+  return active.first.bikeId;
+}
+
 /// Reads and writes `users/{userId}/bikes/`.
 class BikeRepository {
   BikeRepository({FirebaseFirestore? firestore})

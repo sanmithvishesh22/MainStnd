@@ -3,6 +3,12 @@
 //
 // If the user has no bikes, main.dart routes directly to Add Bike instead of
 // showing this screen. This screen always shows at least one bike.
+//
+// T-304 defect fix: the main menu lists only available (unsold) bikes as
+// active choices. Sold bikes appear in a separate Sold section that keeps
+// their history reachable (detail view) without offering them as active
+// choices. Do not filter sold bikes out of the input list -- history
+// access depends on receiving every bike.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,19 +33,33 @@ class BikeListScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ListView.builder(
+    final active = availableBikes(bikes);
+    final sold = bikes
+        .where((bike) => bike.status == BikeStatus.sold)
+        .toList();
+
+    Widget card(Bike bike) {
+      final isDefault = bike.bikeId == defaultBikeId;
+      return _BikeCard(
+        uid: uid,
+        bike: bike,
+        isDefault: isDefault,
+        updateDefaultBikeId: updateDefaultBikeId,
+      );
+    }
+
+    return ListView(
       padding: const EdgeInsets.all(16),
-      itemCount: bikes.length,
-      itemBuilder: (context, index) {
-        final bike = bikes[index];
-        final isDefault = bike.bikeId == defaultBikeId;
-        return _BikeCard(
-          uid: uid,
-          bike: bike,
-          isDefault: isDefault,
-          updateDefaultBikeId: updateDefaultBikeId,
-        );
-      },
+      children: [
+        for (final bike in active) card(bike),
+        if (sold.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.only(top: 8, bottom: 4),
+            child: Text('Sold'),
+          ),
+          for (final bike in sold) card(bike),
+        ],
+      ],
     );
   }
 }
