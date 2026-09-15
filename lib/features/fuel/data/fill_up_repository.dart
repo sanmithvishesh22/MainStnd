@@ -75,10 +75,11 @@ class FillUpRepository {
   ///
   /// T-202 validation runs inside that same critical section, before the row
   /// is inserted: the new [FillUp.odometerKm] is compared against the latest
-  /// existing fill-up (by timestamp). If there is no previous fill-up, or
-  /// [FillUp.odometerWasReset] is true (new odometer series), the write is
-  /// accepted. Otherwise a strictly-decreasing reading throws
-  /// [OdometerDecreasedException] and the transaction rolls back.
+  /// existing fill-up for [bikeId] by timestamp. If there is no previous
+  /// fill-up for this bike, or [FillUp.odometerWasReset] is true (new odometer
+  /// series), the write is accepted. Otherwise a strictly-decreasing reading
+  /// throws [OdometerDecreasedException] and the transaction rolls back.
+  /// Pre-v7 rows with NULL bikeId never participate (T-304 D1).
   ///
   /// [bikeId] is used to construct the Firestore parent path AND is stored
   /// on the FillUps row itself (T-304 Slice 1, T-304 D1), so the row stays
@@ -95,11 +96,14 @@ class FillUpRepository {
       final now = DateTime.now();
 
       await _db.transaction(() async {
-        // 0. T-202 odometer validation, inside the transaction so a rejection
-        //    rolls back with zero side effects. 'previous' is the latest
-        //    existing fill-up by timestamp. No previous -> accept (first
-        //    fill-up). Reset flag -> accept (new series). Strict decrease -> reject.
+        // 0. T-202 odometer validation, scoped to this bike (T-304 Slice 2).
+        //    'previous' is the latest fill-up for [bikeId] by timestamp.
+        //    NULL-bikeId (pre-v7) rows never match (T-304 D1): unknown
+        //    history is excluded, not assigned. No previous -> accept (first
+        //    fill-up). Reset flag -> accept (new series). Strict decrease ->
+        //    reject.
         final previous = await (_db.select(_db.fillUps)
+              ..where((t) => t.bikeId.equals(bikeId))
               ..orderBy([(t) => OrderingTerm.desc(t.timestamp)])
               ..limit(1))
             .getSingleOrNull();
@@ -209,8 +213,9 @@ class FillUpRepository {
   /// T-202: all local fill-ups as domain [FillUp]s, oldest first.
   ///
   /// Read-only input for the mileage calculator. Mutates nothing, so it does
-  /// not run under the rider-write mutex. Per-bike scoping is T-304 Slice 2;
-  /// until then this stays global and callers must not assume one bike.
+  /// not run under the rider-write mutex. Returns all bikes' fill-ups
+  /// (including NULL-bikeId pre-v7 rows). Callers that need per-bike mileage
+  /// should use [readByBike] instead.
   Future<List<FillUp>> readAllByTimestamp() async {
     final rows = await (_db.select(_db.fillUps)
           ..orderBy([(t) => OrderingTerm.asc(t.timestamp)]))

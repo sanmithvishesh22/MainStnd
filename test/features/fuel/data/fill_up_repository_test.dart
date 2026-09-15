@@ -9,6 +9,7 @@ import 'package:mainstnd/core/database/app_database.dart';
 import 'package:mainstnd/core/sync/sync_failure.dart';
 import 'package:mainstnd/core/sync/sync_queue_repository.dart';
 import 'package:mainstnd/features/fuel/data/fill_up_repository.dart';
+import 'package:mainstnd/features/fuel/domain/mileage_calculator.dart';
 import 'package:mainstnd/features/fuel/domain/models/fill_up.dart';
 import 'package:uuid/uuid.dart';
 
@@ -637,6 +638,154 @@ void main() {
       final entries = await db.select(db.syncQueueEntries).get();
       final fillUpEntry = entries.firstWhere((e) => e.entityType == 'fill_up');
       expect(fillUpEntry.parentPath, 'users/uid-1/bikes/bike-42');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // T-304 Slice 2 — per-bike odometer validation and mileage isolation
+  // ---------------------------------------------------------------------------
+
+  group('T-304 Slice 2 — per-bike odometer validation', () {
+    final t0 = DateTime(2026, 9, 1, 8);
+    final t1 = DateTime(2026, 9, 2, 8);
+
+    test('B fill-up accepted below A odometer (negative proof)', () async {
+      // A has a high odometer. B has a lower one. Per-bike scoping means B's
+      // first fill-up is accepted (no B previous), despite the global minimum.
+      await repo.create(
+        fillUp: makeAt(odometerKm: 30000, timestamp: t0),
+        bikeId: 'A',
+        ownerUid: 'u',
+      );
+      await repo.create(
+        fillUp: makeAt(odometerKm: 5000, timestamp: t1),
+        bikeId: 'B',
+        ownerUid: 'u',
+      );
+      final rows = await db.select(db.fillUps).get();
+      expect(rows, hasLength(2));
+    });
+
+    test('same-bike decreasing odometer still rejected', () async {
+      await repo.create(
+        fillUp: makeAt(odometerKm: 10000, timestamp: t0),
+        bikeId: 'A',
+        ownerUid: 'u',
+      );
+      await expectLater(
+        repo.create(
+          fillUp: makeAt(odometerKm: 9000, timestamp: t1),
+          bikeId: 'A',
+          ownerUid: 'u',
+        ),
+        throwsA(isA<OdometerDecreasedException>()),
+      );
+    });
+
+    test('same-bike equal odometer still accepted', () async {
+      await repo.create(
+        fillUp: makeAt(odometerKm: 10000, timestamp: t0),
+        bikeId: 'A',
+        ownerUid: 'u',
+      );
+      await repo.create(
+        fillUp: makeAt(odometerKm: 10000, timestamp: t1),
+        bikeId: 'A',
+        ownerUid: 'u',
+      );
+      expect(await db.select(db.fillUps).get(), hasLength(2));
+    });
+
+    test('reset on A accepted, B series unaffected', () async {
+      await repo.create(
+        fillUp: makeAt(odometerKm: 12000, timestamp: t0),
+        bikeId: 'A',
+        ownerUid: 'u',
+      );
+      await repo.create(
+        fillUp: makeAt(odometerKm: 8000, timestamp: t1),
+        bikeId: 'B',
+        ownerUid: 'u',
+      );
+      // A reset to a lower reading: accepted because reset flag is set.
+      await repo.create(
+        fillUp: makeAt(
+          odometerKm: 1000,
+          timestamp: t1.add(const Duration(hours: 1)),
+          odometerWasReset: true,
+        ),
+        bikeId: 'A',
+        ownerUid: 'u',
+      );
+      // B can still add a fill-up without A's reset affecting it.
+      await repo.create(
+        fillUp: makeAt(
+          odometerKm: 8500,
+          timestamp: t1.add(const Duration(hours: 2)),
+        ),
+        bikeId: 'B',
+        ownerUid: 'u',
+      );
+      expect(await db.select(db.fillUps).get(), hasLength(4));
+    });
+
+    test('NULL legacy row does not gate a bike first fill-up', () async {
+      // Pre-v7 row with NULL bikeId.
+      await db.into(db.fillUps).insert(
+            FillUpsCompanion.insert(
+              id: const Uuid().v4(),
+              timestamp: DateTime(2026, 9, 1, 8),
+              litres: 8.0,
+              odometerKm: 500,
+              updatedAt: DateTime(2026, 9, 1, 8),
+            ),
+          );
+
+      // A's first fill-up is accepted despite the NULL row at 500 km.
+      await repo.create(
+        fillUp: makeAt(odometerKm: 30000, timestamp: DateTime(2026, 9, 2, 8)),
+        bikeId: 'A',
+        ownerUid: 'u',
+      );
+      final rows = await db.select(db.fillUps).get();
+      expect(rows, hasLength(2));
+    });
+  });
+
+  group('T-304 Slice 2 — per-bike mileage isolation', () {
+    test('readByBike excludes other bikes fill-ups from mileage input', () async {
+      // A: full-to-full 10000->10300, +10 L => 30.0 km/L
+      // B: full-to-full 5000->5200, +20 L => 10.0 km/L
+      // Interleaved timestamps to prove the ordering is per-bike.
+      await repo.create(
+        fillUp: makeAt(odometerKm: 10000, timestamp: DateTime(2026, 9, 1, 8)),
+        bikeId: 'A',
+        ownerUid: 'u',
+      );
+      await repo.create(
+        fillUp: makeAt(odometerKm: 5000, timestamp: DateTime(2026, 9, 1, 9)),
+        bikeId: 'B',
+        ownerUid: 'u',
+      );
+      await repo.create(
+        fillUp: makeAt(odometerKm: 5200, timestamp: DateTime(2026, 9, 2, 8), litres: 20),
+        bikeId: 'B',
+        ownerUid: 'u',
+      );
+      await repo.create(
+        fillUp: makeAt(odometerKm: 10300, timestamp: DateTime(2026, 9, 2, 9)),
+        bikeId: 'A',
+        ownerUid: 'u',
+      );
+
+      final aFills = await repo.readByBike('A');
+      final bFills = await repo.readByBike('B');
+      expect(aFills, hasLength(2));
+      expect(bFills, hasLength(2));
+
+      const calc = MileageCalculator();
+      expect(calc.latestKmPerLitre(aFills), 30.0);
+      expect(calc.latestKmPerLitre(bFills), 10.0);
     });
   });
 }

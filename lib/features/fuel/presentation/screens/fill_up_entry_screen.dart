@@ -274,7 +274,7 @@ class _FillUpEntryScreenState extends ConsumerState<FillUpEntryScreen> {
   Future<void> _showMileage(BuildContext context) async {
     final repo = ref.read(fillUpRepositoryProvider);
     const calc = MileageCalculator();
-    final fillUps = await repo.readAllByTimestamp();
+    final fillUps = await repo.readByBike(widget.bikeId);
     if (!mounted) return;
     final latest = calc.latestKmPerLitre(fillUps);
     final intervals = calc.intervals(fillUps);
