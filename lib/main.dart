@@ -13,6 +13,7 @@ import 'features/maintenance/presentation/providers/maintenance_providers.dart';
 import 'features/maintenance/presentation/screens/add_bike_screen.dart';
 import 'features/maintenance/presentation/screens/bike_list_screen.dart';
 import 'core/database/database_provider.dart';
+import 'features/fuel/presentation/screens/fill_up_entry_screen.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
 
 Future<void> main() async {
@@ -338,6 +339,21 @@ class _BikeListHome extends StatelessWidget {
       appBar: AppBar(
         title: const Text('My Bikes'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.local_gas_station),
+            tooltip: 'Log fill-up',
+            // Composition root resolves the target bike (Rules.md Section 8):
+            // _SignedInHome routes the empty-bike case elsewhere, so bikes is
+            // non-empty here; prefer the rider's default, else the first bike.
+            onPressed: () {
+              final bikeId = defaultBikeId ?? bikes.first.bikeId;
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => FillUpEntryScreen(uid: uid, bikeId: bikeId),
+                ),
+              );
+            },
+          ),
           // Developer debug access.
           IconButton(
             icon: const Icon(Icons.bug_report),

@@ -49,6 +49,7 @@ dependencies:
   # runs entirely on the device; requires Android minSdk 24 (pinned in
   # android/app/build.gradle.kts).
   google_mlkit_text_recognition: ^0.13.0
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:
