@@ -89,7 +89,20 @@ class BikeDetailScreen extends ConsumerWidget {
       ),
     );
     if (confirmed != true || !context.mounted) return;
-    await ref.read(bikeRepositoryProvider).markSold(uid: uid, bikeId: bikeId);
+    // A denied write (rules, offline) must surface instead of leaving the
+    // rider on a detail screen whose Sell tap did nothing (T-304 D10:
+    // ownership stays enforced; failures stay visible like T-203).
+    try {
+      await ref.read(bikeRepositoryProvider).markSold(uid: uid, bikeId: bikeId);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Couldn't mark the bike as sold. Check connection."),
+        ),
+      );
+      return;
+    }
     if (context.mounted) Navigator.of(context).pop();
   }
 }

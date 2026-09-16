@@ -338,9 +338,14 @@ class _BikeListHome extends ConsumerStatefulWidget {
 }
 
 class _BikeListHomeState extends ConsumerState<_BikeListHome> {
-  /// The defaultBikeId value the resolution prompt was last shown for.
-  /// Guards against re-showing on every rebuild; reset once resolved.
+  /// The resolution key the prompt was last shown for. Guards against
+  /// re-showing on every rebuild; reset once resolved.
   String? _resolutionShownFor;
+
+  /// True while the resolution prompt is on screen. A dismissed-without-
+  /// resolving prompt must re-arm (see [_maybeShowResolution]), because
+  /// the shown-guard alone would suppress it forever.
+  bool _dialogOpen = false;
 
   /// T-304 D7: the default bike is sold (or its document is gone). The
   /// explicit resolution flow takes precedence over the D2 fallback: no
@@ -358,20 +363,42 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
     return '${widget.defaultBikeId}|${activeIds.join(',')}';
   }
 
+  /// Schedules the D7 blocking prompt when needed. Safe to call on every
+  /// build: it shows at most once per resolution key, never re-shows after
+  /// a genuine resolution, and re-arms if the prompt closes unresolved
+  /// (e.g. system back button) while resolution is still needed.
+  void _maybeShowResolution(BuildContext context) {
+    if (!_needsResolution) {
+      _resolutionShownFor = null;
+      return;
+    }
+    if (_dialogOpen || _resolutionShownFor == _resolutionKey) return;
+    _resolutionShownFor = _resolutionKey;
+    _dialogOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        _dialogOpen = false;
+        return;
+      }
+      _showResolutionDialog(context).then((_) {
+        _dialogOpen = false;
+        // Closed without resolving (system back): allow re-show on the
+        // next build instead of suppressing the prompt forever.
+        if (mounted && _needsResolution) {
+          _resolutionShownFor = null;
+          setState(() {});
+        }
+      });
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final uid = widget.uid;
     final bikes = widget.bikes;
     final defaultBikeId = widget.defaultBikeId;
 
-    if (_needsResolution && _resolutionShownFor != _resolutionKey) {
-      _resolutionShownFor = _resolutionKey;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _showResolutionDialog(context),
-      );
-    } else if (!_needsResolution) {
-      _resolutionShownFor = null;
-    }
+    _maybeShowResolution(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -467,7 +494,12 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
+      // barrierDismissible:false does not block the system back button;
+      // PopScope does. A silently dismissed prompt would leave a sold
+      // default with no resolution path (T-304 D7).
+      builder: (dialogContext) => PopScope(
+        canPop: false,
+        child: AlertDialog(
         title: const Text('Choose your active bike'),
         content: SizedBox(
           width: double.maxFinite,
@@ -532,6 +564,7 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
             child: const Text('Add new bike'),
           ),
         ],
+        ),
       ),
     );
   }
