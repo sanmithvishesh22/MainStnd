@@ -106,19 +106,12 @@ service cloud.firestore {
         match /fillUps/{fillUpId} {
           allow read, delete: if isOwner(userId);
 
-          allow create, update: if isOwner(userId)
-            && request.resource.data.litres is number
-            && request.resource.data.litres > 0
-            && request.resource.data.odometerKm is number
-            && request.resource.data.odometerKm >= 0
-            && (
-              !('costInr' in request.resource.data)
-              || request.resource.data.costInr == null
-              || (
-                request.resource.data.costInr is number
-                && request.resource.data.costInr >= 0
-              )
-            );
+          // T-301 cutover: FillUp writes go through the backend Worker,
+          // which owns the authoritative updatedAt. Direct client
+          // create/update is denied; reads (including pull) are unaffected.
+          // The Worker uses service-account credentials and bypasses these
+          // rules entirely, so backend-mediated writes keep working.
+          allow create, update: if false;
         }
 
 
@@ -156,10 +149,8 @@ service cloud.firestore {
       match /riderMetrics/{metricId} {
         allow read, delete: if isOwner(userId);
 
-        allow create, update: if isOwner(userId)
-          && request.resource.data.fillUpsLogged is number
-          && request.resource.data.fillUpsLogged >= 0
-          && request.resource.data.updatedAt is timestamp;
+        // T-301 cutover: same backend-only policy as fillUps. Reads stay.
+        allow create, update: if false;
       }
     }
 

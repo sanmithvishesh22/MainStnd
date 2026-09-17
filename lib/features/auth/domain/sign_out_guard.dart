@@ -69,7 +69,8 @@ class SignOutGuard {
     assert(state.isDirty, 'a clean device has nothing to refuse over');
     if (state.unresolvedCaptures > 0 &&
         state.pendingFillUps == 0 &&
-        state.queuedWrites == 0) {
+        state.queuedWrites == 0 &&
+        state.unresolvedConflicts == 0) {
       return refusalMessage;
     }
     const String captureOne = 'bike not yet matched to the catalogue';
@@ -81,6 +82,9 @@ class SignOutGuard {
         _plural(state.pendingFillUps, 'fill-up', 'fill-ups'),
       if (state.queuedWrites > 0)
         _plural(state.queuedWrites, 'pending upload', 'pending uploads'),
+      if (state.unresolvedConflicts > 0)
+        _plural(state.unresolvedConflicts, 'unsaved overwritten edit',
+            'unsaved overwritten edits'),
     ];
     return 'Sign-out is unavailable: ${_join(parts)} on this device have not '
         'been backed up yet. Signing out now would lose them.';

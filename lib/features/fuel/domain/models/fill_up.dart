@@ -42,6 +42,7 @@ class FillUp {
     this.pumpMeterPhotoUrl,
     this.odometerOcrRawText,
     this.pumpMeterOcrRawText,
+    this.authoritativeUpdatedAt,
   });
 
   final String id;
@@ -122,6 +123,13 @@ class FillUp {
   final String? odometerOcrRawText;
   final String? pumpMeterOcrRawText;
 
+  /// Backend-authoritative last-write time (T-301 D301-1). Written ONLY
+  /// from a BackendSyncWriter response, never from the device clock, and
+  /// deliberately excluded from [toFirestore] like [bikeId]. Null until
+  /// the first backend push. The pull slice compares this, not [timestamp]
+  /// or local row time, for last-write-wins.
+  final DateTime? authoritativeUpdatedAt;
+
   factory FillUp.fromMap(String id, Map<String, dynamic> data) {
     final timestamp = asDateTime(data['timestamp']);
     if (timestamp == null) {
@@ -181,6 +189,10 @@ class FillUp {
       // wrong figure. Not rules-enforced, so absence is a real
       // possibility for any record written before this field existed.
       isFullTank: data['isFullTank'] as bool? ?? false,
+      // Absent on every document written before the backend stamped it;
+      // null (not epoch, not now) so pull-side LWW can distinguish
+      // "never authoritatively written" from a real timestamp.
+      authoritativeUpdatedAt: asDateTime(data['updatedAt']),
       // Defaults false when absent (older rows / non-allowlisted writes).
       odometerWasReset: data['odometerWasReset'] as bool? ?? false,
       costInr: data['costInr'] as num?,
@@ -215,6 +227,33 @@ class FillUp {
     };
   }
 
+  /// Complete local state as plain JSON-safe values (T-301 Slice 3).
+  ///
+  /// Unlike [toFirestore], this includes [bikeId] and
+  /// [authoritativeUpdatedAt] (ISO-8601 strings, nulls preserved): it is
+  /// the preserved-loser record for SyncConflicts, not a sync payload,
+  /// so attribution and conflict timestamps must survive the round trip.
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'bikeId': bikeId,
+      'timestamp': timestamp.toIso8601String(),
+      'litres': litres,
+      'odometerKm': odometerKm,
+      'isFullTank': isFullTank,
+      'odometerWasReset': odometerWasReset,
+      'costInr': costInr,
+      'ocrConfidence': ocrConfidence,
+      'wasManuallyCorrected': wasManuallyCorrected,
+      'correctedFields': List<String>.from(correctedFields),
+      'odometerPhotoUrl': odometerPhotoUrl,
+      'pumpMeterPhotoUrl': pumpMeterPhotoUrl,
+      'odometerOcrRawText': odometerOcrRawText,
+      'pumpMeterOcrRawText': pumpMeterOcrRawText,
+      'authoritativeUpdatedAt': authoritativeUpdatedAt?.toIso8601String(),
+    };
+  }
+
   /// Rupees per litre for this fill-up, or null when [costInr] wasn't
   /// recorded. Cheap derived value, kept here rather than in a
   /// calculator because it needs no other fill-up for context.
@@ -239,6 +278,7 @@ class FillUp {
     String? pumpMeterPhotoUrl,
     String? odometerOcrRawText,
     String? pumpMeterOcrRawText,
+    DateTime? authoritativeUpdatedAt,
   }) {
     return FillUp(
       id: id,
@@ -256,6 +296,8 @@ class FillUp {
       pumpMeterPhotoUrl: pumpMeterPhotoUrl ?? this.pumpMeterPhotoUrl,
       odometerOcrRawText: odometerOcrRawText ?? this.odometerOcrRawText,
       pumpMeterOcrRawText: pumpMeterOcrRawText ?? this.pumpMeterOcrRawText,
+      authoritativeUpdatedAt:
+          authoritativeUpdatedAt ?? this.authoritativeUpdatedAt,
     );
   }
 }

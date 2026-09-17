@@ -23,6 +23,7 @@
 import 'package:drift/drift.dart' show Expression, Value;
 
 import '../database/app_database.dart';
+import 'backend_sync_writer.dart';
 import 'sync_failure.dart';
 
 /// Writes one document to Firestore at [path] with [data].
@@ -60,10 +61,25 @@ const String _statusPending = 'pending';
 const String _statusFailed = 'failed';
 
 class SyncQueueProcessor {
-  SyncQueueProcessor(this._db, this._write);
+  SyncQueueProcessor(this._db, this._write, {this._backendWriter});
 
   final AppDatabase _db;
   final SyncWriter _write;
+
+  /// Optional backend transport (T-301 Slice 2, D301-B7). When present,
+  /// backend-routed entries go through it; every other entry keeps the
+  /// legacy [_write] path. Only fill_up and rider_metrics are routed:
+  /// they are the only entityTypes the queue ever contains (both producers
+  /// live in FillUpRepository.create; Bike/profile/ServiceRecords write
+  /// Firestore directly and never enqueue), so no broader routing table
+  /// exists to maintain.
+  final BackendSyncWriter? _backendWriter;
+
+  /// Entity types routed through the backend when [_backendWriter] is set.
+  /// Anything else keeps the direct Firestore path (future direct-write
+  /// entities land here by default — allowlist, not blocklist).
+  static bool isBackendRouted(String entityType) =>
+      entityType == 'fill_up' || entityType == 'rider_metrics';
 
   /// One in-flight drain per [ownerUid] (T-201 D5). A second call for a uid
   /// already draining joins the running Future instead of starting a second
@@ -130,8 +146,18 @@ class SyncQueueProcessor {
         '${entry.parentPath}/${_collectionName(entry.entityType)}/${entry.entityId}';
 
     try {
-      await _write(path, data);
-      await _onSuccess(entry);
+      final backend = _backendWriter;
+      if (backend != null && isBackendRouted(entry.entityType)) {
+        final outcome = await backend.writeEntry(
+          entry: entry,
+          path: path,
+          payload: data,
+        );
+        await _onBackendSuccess(entry, outcome);
+      } else {
+        await _write(path, data);
+        await _onSuccess(entry);
+      }
     } on SyncFailure catch (failure) {
       // The edge classified this: permanent → terminal, retryable → stays
       // pending (T-203 D1/D6).
@@ -198,6 +224,37 @@ class SyncQueueProcessor {
     await (_db.delete(_db.syncQueueEntries)
           ..where((t) => t.id.equals(entry.id)))
         .go();
+  }
+
+  /// Backend success (T-301 Slice 2, D301-1/D301-5).
+  ///
+  /// ONE transaction commits the authoritative timestamp, the pendingSync
+  /// clear, and the queue ack together, so success can never leave the
+  /// queue removed without the timestamp or vice versa. (The legacy path
+  /// above keeps its historical two-statement shape; convergence there
+  /// rests on idempotent set(), unchanged.)
+  ///
+  /// Only fill_up rows store the authoritative timestamp. rider_metrics is
+  /// derived from local FillUps and never an LWW source (D301-5): its
+  /// queue row is acknowledged and the returned timestamp is not stored.
+  /// Event timestamp and device-clock updatedAt are untouched.
+  Future<void> _onBackendSuccess(
+    SyncQueueEntryRow entry,
+    BackendWriteOutcome outcome,
+  ) async {
+    await _db.transaction(() async {
+      if (entry.entityType == 'fill_up') {
+        await (_db.update(_db.fillUps)
+              ..where((t) => t.id.equals(entry.entityId)))
+            .write(FillUpsCompanion(
+              pendingSync: const Value(false),
+              authoritativeUpdatedAt: Value(outcome.authoritativeUpdatedAt),
+            ));
+      }
+      await (_db.delete(_db.syncQueueEntries)
+            ..where((t) => t.id.equals(entry.id)))
+          .go();
+    });
   }
 
   /// Records the outcome of a failed push (T-203 D6).

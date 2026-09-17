@@ -45,7 +45,7 @@ void main() {
     // than on construction. This is what triggers it.
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 7);
+    expect(db.schemaVersion, 9);
 
     final List<QueryRow> rows = await db
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -274,9 +274,11 @@ void main() {
             lastVerified: '2026-08-16',
           ),
         );
-    await v1.customStatement('DROP TABLE unresolved_bike_captures');
-    await v1.customStatement('DROP TABLE fill_ups');
-    await v1.customStatement('DROP TABLE sync_queue_entries');
+      await v1.customStatement('DROP TABLE unresolved_bike_captures');
+      await v1.customStatement('DROP TABLE fill_ups');
+      await v1.customStatement('DROP TABLE sync_queue_entries');
+      await v1.customStatement('DROP TABLE sync_watermarks');
+      await v1.customStatement('DROP TABLE sync_conflicts');
     await v1.customStatement('PRAGMA user_version = 1');
     await v1.close();
 
@@ -303,7 +305,7 @@ void main() {
     final QueryRow version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.read<int>('user_version'), 7);
+    expect(version.read<int>('user_version'), 9);
   });
 
   test('the migrated capture table enforces the CHECK constraint', () async {
@@ -315,9 +317,11 @@ void main() {
     // test here is the constraint, not the survival of the three other tables.
     final AppDatabase v1 = openDatabase();
     await v1.customSelect('SELECT 1').get();
-    await v1.customStatement('DROP TABLE unresolved_bike_captures');
-    await v1.customStatement('DROP TABLE fill_ups');
-    await v1.customStatement('DROP TABLE sync_queue_entries');
+      await v1.customStatement('DROP TABLE unresolved_bike_captures');
+      await v1.customStatement('DROP TABLE fill_ups');
+      await v1.customStatement('DROP TABLE sync_queue_entries');
+      await v1.customStatement('DROP TABLE sync_watermarks');
+      await v1.customStatement('DROP TABLE sync_conflicts');
     await v1.customStatement('PRAGMA user_version = 1');
     await v1.close();
 
@@ -367,66 +371,73 @@ void main() {
   // ---------------------------------------------------------------------------
 
   group('T-201 Slice 1 — FillUps and SyncQueueEntries schema', () {
-    test('schema version is 7 after a fresh open', () async {
+    test('schema version is 9 after a fresh open', () async {
       final AppDatabase db = openDatabase();
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 7);
+      expect(db.schemaVersion, 9);
     });
 
-    test('a fresh database creates fill_ups and sync_queue_entries tables',
-        () async {
-      final AppDatabase db = openDatabase();
-      addTearDown(db.close);
-      await db.customSelect('SELECT 1').get();
-      final rows = await db
-          .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
-          .get();
-      final tables =
-          rows.map((r) => r.read<String>('name')).toList();
-      expect(tables, containsAll(<String>['fill_ups', 'sync_queue_entries']));
-    });
+    test(
+      'a fresh database creates fill_ups and sync_queue_entries tables',
+      () async {
+        final AppDatabase db = openDatabase();
+        addTearDown(db.close);
+        await db.customSelect('SELECT 1').get();
+        final rows = await db
+            .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .get();
+        final tables = rows.map((r) => r.read<String>('name')).toList();
+        expect(tables, containsAll(<String>['fill_ups', 'sync_queue_entries']));
+      },
+    );
 
-    test('FillUp row can be inserted and read back with exact field values',
-        () async {
-      final AppDatabase db = openDatabase();
-      addTearDown(db.close);
+    test(
+      'FillUp row can be inserted and read back with exact field values',
+      () async {
+        final AppDatabase db = openDatabase();
+        addTearDown(db.close);
 
-      const uuid = Uuid();
-      final fillUpId = uuid.v4();
-      final now = DateTime.now();
+        const uuid = Uuid();
+        final fillUpId = uuid.v4();
+        final now = DateTime.now();
 
-      await db.into(db.fillUps).insert(
-            FillUpsCompanion.insert(
-              id: fillUpId,
-              timestamp: now,
-              litres: 5.5,
-              odometerKm: 1050,
-              isFullTank: const Value(true),
-              costInr: const Value(600.0),
-              updatedAt: now,
-            ),
-          );
+        await db
+            .into(db.fillUps)
+            .insert(
+              FillUpsCompanion.insert(
+                id: fillUpId,
+                timestamp: now,
+                litres: 5.5,
+                odometerKm: 1050,
+                isFullTank: const Value(true),
+                costInr: const Value(600.0),
+                updatedAt: now,
+              ),
+            );
 
-      final row =
-          await (db.select(db.fillUps)..where((t) => t.id.equals(fillUpId)))
-              .getSingle();
+        final row = await (db.select(
+          db.fillUps,
+        )..where((t) => t.id.equals(fillUpId))).getSingle();
 
-      expect(row.id, fillUpId);
-      expect(row.litres, 5.5);
-      expect(row.odometerKm, 1050);
-      expect(row.isFullTank, isTrue);
-      expect(row.costInr, 600.0);
-      expect(row.pendingSync, isTrue);
-      expect(row.retryCount, 0);
-    });
+        expect(row.id, fillUpId);
+        expect(row.litres, 5.5);
+        expect(row.odometerKm, 1050);
+        expect(row.isFullTank, isTrue);
+        expect(row.costInr, 600.0);
+        expect(row.pendingSync, isTrue);
+        expect(row.retryCount, 0);
+      },
+    );
 
     test('UUID is persisted unchanged across a close/reopen cycle', () async {
       final fillUpId = const Uuid().v4();
       final now = DateTime.now();
 
       final AppDatabase first = openDatabase();
-      await first.into(first.fillUps).insert(
+      await first
+          .into(first.fillUps)
+          .insert(
             FillUpsCompanion.insert(
               id: fillUpId,
               timestamp: now,
@@ -440,51 +451,49 @@ void main() {
       final AppDatabase second = openDatabase();
       addTearDown(second.close);
 
-      final row = await (second.select(second.fillUps)
-            ..where((t) => t.id.equals(fillUpId)))
-          .getSingle();
+      final row = await (second.select(
+        second.fillUps,
+      )..where((t) => t.id.equals(fillUpId))).getSingle();
       expect(row.id, fillUpId);
     });
 
-    test('litres column is stored and retrieved using the exact field name',
-        () async {
-      final AppDatabase db = openDatabase();
-      addTearDown(db.close);
-      await db.customSelect('SELECT 1').get();
+    test(
+      'litres column is stored and retrieved using the exact field name',
+      () async {
+        final AppDatabase db = openDatabase();
+        addTearDown(db.close);
+        await db.customSelect('SELECT 1').get();
 
-      final cols = await db
-          .customSelect('PRAGMA table_info(fill_ups)')
-          .get();
-      final colNames = cols.map((r) => r.read<String>('name')).toList();
-      expect(colNames, contains('litres'));
-      expect(colNames, isNot(contains('liters')));
-    });
+        final cols = await db.customSelect('PRAGMA table_info(fill_ups)').get();
+        final colNames = cols.map((r) => r.read<String>('name')).toList();
+        expect(colNames, contains('litres'));
+        expect(colNames, isNot(contains('liters')));
+      },
+    );
 
     test('FillUps table has no owner_uid or user_id column (D3a)', () async {
       final AppDatabase db = openDatabase();
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      final cols = await db
-          .customSelect('PRAGMA table_info(fill_ups)')
-          .get();
+      final cols = await db.customSelect('PRAGMA table_info(fill_ups)').get();
       final colNames = cols.map((r) => r.read<String>('name')).toList();
       expect(colNames, isNot(contains('owner_uid')));
       expect(colNames, isNot(contains('user_id')));
     });
 
-    test('FillUps table has no payload column (entity reconstruction, not snapshots)',
-        () async {
-      final AppDatabase db = openDatabase();
-      addTearDown(db.close);
-      await db.customSelect('SELECT 1').get();
+    test(
+      'FillUps table has no payload column (entity reconstruction, not snapshots)',
+      () async {
+        final AppDatabase db = openDatabase();
+        addTearDown(db.close);
+        await db.customSelect('SELECT 1').get();
 
-      final cols = await db
-          .customSelect('PRAGMA table_info(fill_ups)')
-          .get();
-      final colNames = cols.map((r) => r.read<String>('name')).toList();
-      expect(colNames, isNot(contains('payload')));
-    });
+        final cols = await db.customSelect('PRAGMA table_info(fill_ups)').get();
+        final colNames = cols.map((r) => r.read<String>('name')).toList();
+        expect(colNames, isNot(contains('payload')));
+      },
+    );
 
     test('SyncQueueEntries requires ownerUid (NOT NULL)', () async {
       final AppDatabase db = openDatabase();
@@ -506,103 +515,118 @@ void main() {
       );
     });
 
-    test('queue entityId can reference a FillUp UUID and ownerUid is persisted',
-        () async {
-      final AppDatabase db = openDatabase();
-      addTearDown(db.close);
+    test(
+      'queue entityId can reference a FillUp UUID and ownerUid is persisted',
+      () async {
+        final AppDatabase db = openDatabase();
+        addTearDown(db.close);
 
-      const fillUpId = 'aaaaaaaa-bbbb-4ccc-dddd-eeeeeeeeeeee';
-      const ownerUid = 'test-rider-uid-123';
-      final now = DateTime.now();
+        const fillUpId = 'aaaaaaaa-bbbb-4ccc-dddd-eeeeeeeeeeee';
+        const ownerUid = 'test-rider-uid-123';
+        final now = DateTime.now();
 
-      await db.into(db.fillUps).insert(
-            FillUpsCompanion.insert(
-              id: fillUpId,
-              timestamp: now,
-              litres: 5.0,
-              odometerKm: 500,
-              updatedAt: now,
-            ),
-          );
+        await db
+            .into(db.fillUps)
+            .insert(
+              FillUpsCompanion.insert(
+                id: fillUpId,
+                timestamp: now,
+                litres: 5.0,
+                odometerKm: 500,
+                updatedAt: now,
+              ),
+            );
 
-      await db.into(db.syncQueueEntries).insert(
-            SyncQueueEntriesCompanion.insert(
-              ownerUid: ownerUid,
-              entityType: 'fill_up',
-              entityId: fillUpId,
-              parentPath: 'users/$ownerUid/bikes/bike-abc',
-              operation: 'create',
-              syncStatus: 'pending',
-              createdAt: now,
-            ),
-          );
+        await db
+            .into(db.syncQueueEntries)
+            .insert(
+              SyncQueueEntriesCompanion.insert(
+                ownerUid: ownerUid,
+                entityType: 'fill_up',
+                entityId: fillUpId,
+                parentPath: 'users/$ownerUid/bikes/bike-abc',
+                operation: 'create',
+                syncStatus: 'pending',
+                createdAt: now,
+              ),
+            );
 
-      final entry = await db.select(db.syncQueueEntries).getSingle();
-      expect(entry.ownerUid, ownerUid);
-      expect(entry.entityId, fillUpId);
-      expect(entry.syncStatus, 'pending');
-      expect(entry.retryCount, 0);
-      expect(entry.errorReason, isNull);
-      expect(entry.lastAttemptedAt, isNull);
-    });
+        final entry = await db.select(db.syncQueueEntries).getSingle();
+        expect(entry.ownerUid, ownerUid);
+        expect(entry.entityId, fillUpId);
+        expect(entry.syncStatus, 'pending');
+        expect(entry.retryCount, 0);
+        expect(entry.errorReason, isNull);
+        expect(entry.lastAttemptedAt, isNull);
+      },
+    );
 
-    test('sync_queue_entries has no payload column (D1: entity reconstruction)',
-        () async {
-      final AppDatabase db = openDatabase();
-      addTearDown(db.close);
-      await db.customSelect('SELECT 1').get();
+    test(
+      'sync_queue_entries has no payload column (D1: entity reconstruction)',
+      () async {
+        final AppDatabase db = openDatabase();
+        addTearDown(db.close);
+        await db.customSelect('SELECT 1').get();
 
-      final cols = await db
-          .customSelect('PRAGMA table_info(sync_queue_entries)')
-          .get();
-      final colNames = cols.map((r) => r.read<String>('name')).toList();
-      expect(colNames, isNot(contains('payload')));
-    });
+        final cols = await db
+            .customSelect('PRAGMA table_info(sync_queue_entries)')
+            .get();
+        final colNames = cols.map((r) => r.read<String>('name')).toList();
+        expect(colNames, isNot(contains('payload')));
+      },
+    );
 
-    test('v2 → v3 migration adds new tables and preserves existing v2 data',
-        () async {
-      final AppDatabase v2 = openDatabase();
-      await v2.into(v2.vehicles).insert(
-            VehiclesCompanion.insert(
-              vehicleId: 'bajaj_pulsar_ns200',
-              brand: 'Bajaj',
-              model: 'Pulsar NS200',
-              category: 'motorcycle',
-              engineDisplacement: 199.5,
-              fuelType: 'petrol',
-              emissionStandard: 'BS6_PHASE_2',
-              buildType: 'local',
-              generation: 'Gen2',
-              productionFrom: 2020,
-              market: 'India',
-              status: 'current',
-              verificationStatus: 'verified',
-              source: const <String, dynamic>{'sourceType': 'owner_manual'},
-              lastVerified: '2026-09-01',
-            ),
-          );
-      await v2.customStatement('DROP TABLE fill_ups');
-      await v2.customStatement('DROP TABLE sync_queue_entries');
-      await v2.customStatement('PRAGMA user_version = 2');
-      await v2.close();
+    test(
+      'v2 → v3 migration adds new tables and preserves existing v2 data',
+      () async {
+        final AppDatabase v2 = openDatabase();
+        await v2
+            .into(v2.vehicles)
+            .insert(
+              VehiclesCompanion.insert(
+                vehicleId: 'bajaj_pulsar_ns200',
+                brand: 'Bajaj',
+                model: 'Pulsar NS200',
+                category: 'motorcycle',
+                engineDisplacement: 199.5,
+                fuelType: 'petrol',
+                emissionStandard: 'BS6_PHASE_2',
+                buildType: 'local',
+                generation: 'Gen2',
+                productionFrom: 2020,
+                market: 'India',
+                status: 'current',
+                verificationStatus: 'verified',
+                source: const <String, dynamic>{'sourceType': 'owner_manual'},
+                lastVerified: '2026-09-01',
+              ),
+            );
+        await v2.customStatement('DROP TABLE fill_ups');
+        await v2.customStatement('DROP TABLE sync_queue_entries');
+        await v2.customStatement('DROP TABLE sync_watermarks');
+        await v2.customStatement('DROP TABLE sync_conflicts');
+        await v2.customStatement('PRAGMA user_version = 2');
+        await v2.close();
 
-      final AppDatabase upgraded = openDatabase();
-      addTearDown(upgraded.close);
+        final AppDatabase upgraded = openDatabase();
+        addTearDown(upgraded.close);
 
-      final vehicle = await (upgraded.select(upgraded.vehicles)
-            ..where((t) => t.vehicleId.equals('bajaj_pulsar_ns200')))
-          .getSingle();
-      expect(vehicle.brand, 'Bajaj');
+        final vehicle = await (upgraded.select(
+          upgraded.vehicles,
+        )..where((t) => t.vehicleId.equals('bajaj_pulsar_ns200'))).getSingle();
+        expect(vehicle.brand, 'Bajaj');
 
-      final fillUps = await upgraded.select(upgraded.fillUps).get();
-      expect(fillUps, isEmpty);
-      final queue = await upgraded.select(upgraded.syncQueueEntries).get();
-      expect(queue, isEmpty);
+        final fillUps = await upgraded.select(upgraded.fillUps).get();
+        expect(fillUps, isEmpty);
+        final queue = await upgraded.select(upgraded.syncQueueEntries).get();
+        expect(queue, isEmpty);
 
-      final versionRow =
-          await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(versionRow.read<int>('user_version'), 7);
-    });
+        final versionRow = await upgraded
+            .customSelect('PRAGMA user_version')
+            .getSingle();
+        expect(versionRow.read<int>('user_version'), 9);
+      },
+    );
 
     test('v1 → v3 migration adds all three incremental tables', () async {
       final AppDatabase v1 = openDatabase();
@@ -610,6 +634,8 @@ void main() {
       await v1.customStatement('DROP TABLE fill_ups');
       await v1.customStatement('DROP TABLE sync_queue_entries');
       await v1.customStatement('DROP TABLE unresolved_bike_captures');
+      await v1.customStatement('DROP TABLE sync_watermarks');
+      await v1.customStatement('DROP TABLE sync_conflicts');
       await v1.customStatement('PRAGMA user_version = 1');
       await v1.close();
 
@@ -636,114 +662,138 @@ void main() {
   // ---------------------------------------------------------------------------
 
   group('T-203 — failure_code column migration', () {
-    test('v5 → v7 adds failure_code and preserves existing queue rows', () async {
-      // A genuine v5 file, built the drift-safe way: open the current schema
-      // and take away the things v6 and v7 add. DROP COLUMN needs
-      // SQLite >= 3.35.
-      final AppDatabase v5 = openDatabase();
-      await v5.into(v5.syncQueueEntries).insert(
-            SyncQueueEntriesCompanion.insert(
-              ownerUid: 'uid-1',
-              entityType: 'fill_up',
-              entityId: 'entity-1',
-              parentPath: 'users/uid-1/bikes/bike-1',
-              operation: 'create',
-              syncStatus: 'pending',
-              createdAt: DateTime(2026, 9, 9),
-            ),
-          );
-      await v5.customStatement(
-        'ALTER TABLE sync_queue_entries DROP COLUMN failure_code',
-      );
-      await v5.customStatement('ALTER TABLE fill_ups DROP COLUMN bike_id');
-      await v5.customStatement('PRAGMA user_version = 5');
-      await v5.close();
+    test(
+      'v5 → v7 adds failure_code and preserves existing queue rows',
+      () async {
+        // A genuine v5 file, built the drift-safe way: open the current schema
+        // and take away the things v6 and v7 add. DROP COLUMN needs
+        // SQLite >= 3.35.
+        final AppDatabase v5 = openDatabase();
+        await v5
+            .into(v5.syncQueueEntries)
+            .insert(
+              SyncQueueEntriesCompanion.insert(
+                ownerUid: 'uid-1',
+                entityType: 'fill_up',
+                entityId: 'entity-1',
+                parentPath: 'users/uid-1/bikes/bike-1',
+                operation: 'create',
+                syncStatus: 'pending',
+                createdAt: DateTime(2026, 9, 9),
+              ),
+            );
+        await v5.customStatement(
+          'ALTER TABLE sync_queue_entries DROP COLUMN failure_code',
+        );
+        await v5.customStatement('ALTER TABLE fill_ups DROP COLUMN bike_id');
+        await v5.customStatement(
+          'ALTER TABLE fill_ups DROP COLUMN authoritative_updated_at',
+        );
+        // v9 pull tables must also be absent for a genuine v5 file.
+        await v5.customStatement('DROP TABLE sync_watermarks');
+        await v5.customStatement('DROP TABLE sync_conflicts');
+        await v5.customStatement('PRAGMA user_version = 5');
+        await v5.close();
 
-      // Reopening runs onUpgrade: the file says 5, the code says 7.
-      final AppDatabase upgraded = openDatabase();
-      addTearDown(upgraded.close);
+        // Reopening runs onUpgrade: the file says 5, the code says 7.
+        final AppDatabase upgraded = openDatabase();
+        addTearDown(upgraded.close);
 
-      final cols = await upgraded
-          .customSelect('PRAGMA table_info(sync_queue_entries)')
-          .get();
-      final colNames = cols.map((r) => r.read<String>('name')).toList();
-      expect(colNames, contains('failure_code'));
+        final cols = await upgraded
+            .customSelect('PRAGMA table_info(sync_queue_entries)')
+            .get();
+        final colNames = cols.map((r) => r.read<String>('name')).toList();
+        expect(colNames, contains('failure_code'));
 
-      // The pre-existing row survived; its new column defaults to null.
-      final entry =
-          await upgraded.select(upgraded.syncQueueEntries).getSingle();
-      expect(entry.entityId, 'entity-1');
-      expect(entry.syncStatus, 'pending');
-      expect(entry.failureCode, isNull);
+        // The pre-existing row survived; its new column defaults to null.
+        final entry = await upgraded
+            .select(upgraded.syncQueueEntries)
+            .getSingle();
+        expect(entry.entityId, 'entity-1');
+        expect(entry.syncStatus, 'pending');
+        expect(entry.failureCode, isNull);
 
-      // The v7 step ran in the same upgrade.
-      final fillUpCols = await upgraded
-          .customSelect('PRAGMA table_info(fill_ups)')
-          .get();
-      expect(
-        fillUpCols.map((r) => r.read<String>('name')).toList(),
-        contains('bike_id'),
-      );
+        // The v7 step ran in the same upgrade.
+        final fillUpCols = await upgraded
+            .customSelect('PRAGMA table_info(fill_ups)')
+            .get();
+        expect(
+          fillUpCols.map((r) => r.read<String>('name')).toList(),
+          contains('bike_id'),
+        );
 
-      final version =
-          await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 7);
-    });
+        final version = await upgraded
+            .customSelect('PRAGMA user_version')
+            .getSingle();
+        expect(version.read<int>('user_version'), 9);
+      },
+    );
 
-    test('v3 → v7 runs every intermediate step without duplicate-column errors',
-        () async {
-      // The regression guard for the T-202 duplicate-column lesson: a device
-      // stuck at v3 must gain rider_metrics (v4), odometer_was_reset (v5),
-      // failure_code (v6) and bike_id (v7) in one upgrade, and the `from >= 3`
-      // guards must stop the v1/v2 createTable path from also re-adding the
-      // columns.
-      final AppDatabase v3 = openDatabase();
-      await v3.customSelect('SELECT 1').get();
-      await v3.customStatement('DROP TABLE rider_metrics'); // added at v4
-      await v3.customStatement(
-        'ALTER TABLE fill_ups DROP COLUMN odometer_was_reset', // added at v5
-      );
-      await v3.customStatement(
-        'ALTER TABLE sync_queue_entries DROP COLUMN failure_code', // added at v6
-      );
-      await v3.customStatement(
-        'ALTER TABLE fill_ups DROP COLUMN bike_id', // added at v7
-      );
-      await v3.customStatement('PRAGMA user_version = 3');
-      await v3.close();
+    test(
+      'v3 → v7 runs every intermediate step without duplicate-column errors',
+      () async {
+        // The regression guard for the T-202 duplicate-column lesson: a device
+        // stuck at v3 must gain rider_metrics (v4), odometer_was_reset (v5),
+        // failure_code (v6) and bike_id (v7) in one upgrade, and the `from >= 3`
+        // guards must stop the v1/v2 createTable path from also re-adding the
+        // columns.
+        final AppDatabase v3 = openDatabase();
+        await v3.customSelect('SELECT 1').get();
+        await v3.customStatement('DROP TABLE rider_metrics'); // added at v4
+        await v3.customStatement(
+          'ALTER TABLE fill_ups DROP COLUMN odometer_was_reset', // added at v5
+        );
+        await v3.customStatement(
+          'ALTER TABLE sync_queue_entries DROP COLUMN failure_code', // added at v6
+        );
+        await v3.customStatement(
+          'ALTER TABLE fill_ups DROP COLUMN bike_id', // added at v7
+        );
+        await v3.customStatement(
+          'ALTER TABLE fill_ups DROP COLUMN authoritative_updated_at', // v8
+        );
+        // v9 pull tables must also be absent for a genuine v3 file.
+        await v3.customStatement('DROP TABLE sync_watermarks');
+        await v3.customStatement('DROP TABLE sync_conflicts');
+        await v3.customStatement('PRAGMA user_version = 3');
+        await v3.close();
 
-      final AppDatabase upgraded = openDatabase();
-      addTearDown(upgraded.close);
-      // Triggers the migration; must not throw "duplicate column name".
-      await upgraded.customSelect('SELECT 1').get();
+        final AppDatabase upgraded = openDatabase();
+        addTearDown(upgraded.close);
+        // Triggers the migration; must not throw "duplicate column name".
+        await upgraded.customSelect('SELECT 1').get();
 
-      final tables = (await upgraded
-              .customSelect(
-                  "SELECT name FROM sqlite_master WHERE type = 'table'")
-              .get())
-          .map((r) => r.read<String>('name'))
-          .toList();
-      expect(tables, contains('rider_metrics'));
+        final tables =
+            (await upgraded
+                    .customSelect(
+                      "SELECT name FROM sqlite_master WHERE type = 'table'",
+                    )
+                    .get())
+                .map((r) => r.read<String>('name'))
+                .toList();
+        expect(tables, contains('rider_metrics'));
 
-      final fillUpCols = (await upgraded
-              .customSelect('PRAGMA table_info(fill_ups)')
-              .get())
-          .map((r) => r.read<String>('name'))
-          .toList();
-      expect(fillUpCols, contains('odometer_was_reset'));
+        final fillUpCols =
+            (await upgraded.customSelect('PRAGMA table_info(fill_ups)').get())
+                .map((r) => r.read<String>('name'))
+                .toList();
+        expect(fillUpCols, contains('odometer_was_reset'));
 
-      final queueCols = (await upgraded
-              .customSelect('PRAGMA table_info(sync_queue_entries)')
-              .get())
-          .map((r) => r.read<String>('name'))
-          .toList();
-      expect(queueCols, contains('failure_code'));
-      expect(fillUpCols, contains('bike_id'));
+        final queueCols =
+            (await upgraded
+                    .customSelect('PRAGMA table_info(sync_queue_entries)')
+                    .get())
+                .map((r) => r.read<String>('name'))
+                .toList();
+        expect(queueCols, contains('failure_code'));
+        expect(fillUpCols, contains('bike_id'));
 
-      final version =
-          await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 7);
-    });
+        final version = await upgraded
+            .customSelect('PRAGMA user_version')
+            .getSingle();
+        expect(version.read<int>('user_version'), 9);
+      },
+    );
   });
 
   // ---------------------------------------------------------------------------
@@ -755,7 +805,9 @@ void main() {
     // second AppDatabase over the same file. Nothing is carried in memory, so
     // what comes back is what SQLite actually persisted.
     final AppDatabase first = openDatabase();
-    await first.into(first.riderMetrics).insert(
+    await first
+        .into(first.riderMetrics)
+        .insert(
           RiderMetricsCompanion.insert(
             ownerUid: 'uid-1',
             fillUpsLogged: const Value(3),
@@ -767,11 +819,89 @@ void main() {
     final AppDatabase second = openDatabase();
     addTearDown(second.close);
 
-    final row = await (second.select(second.riderMetrics)
-          ..where((t) => t.ownerUid.equals('uid-1')))
-        .getSingle();
+    final row = await (second.select(
+      second.riderMetrics,
+    )..where((t) => t.ownerUid.equals('uid-1'))).getSingle();
     expect(row.ownerUid, 'uid-1');
     expect(row.fillUpsLogged, 3);
+  });
+
+  // ---------------------------------------------------------------------------
+  // T-301 Slice 2 — fill_ups.authoritative_updated_at migration (D301-1)
+  // ---------------------------------------------------------------------------
+
+  group('T-301 Slice 2 — authoritative_updated_at column migration', () {
+    test(
+      'v7 → v8 adds the column, nulls existing rows, preserves queue',
+      () async {
+        // A genuine v7 file: open the current schema and take away the one
+        // thing v8 adds. DROP COLUMN needs SQLite >= 3.35.
+        final AppDatabase v7 = openDatabase();
+        await v7
+            .into(v7.fillUps)
+            .insert(
+              FillUpsCompanion.insert(
+                id: 'fillup-1',
+                timestamp: DateTime(2026, 9, 1, 10),
+                litres: 10.5,
+                odometerKm: 5000,
+                updatedAt: DateTime(2026, 9, 1, 10),
+              ),
+            );
+        await v7
+            .into(v7.syncQueueEntries)
+            .insert(
+              SyncQueueEntriesCompanion.insert(
+                ownerUid: 'uid-1',
+                entityType: 'fill_up',
+                entityId: 'fillup-1',
+                parentPath: 'users/uid-1/bikes/bike-1',
+                operation: 'create',
+                syncStatus: 'pending',
+                createdAt: DateTime(2026, 9, 1, 10),
+              ),
+            );
+        await v7.customStatement(
+          'ALTER TABLE fill_ups DROP COLUMN authoritative_updated_at',
+        );
+        // v9 pull tables must also be absent for a genuine v7 file.
+        await v7.customStatement('DROP TABLE sync_watermarks');
+        await v7.customStatement('DROP TABLE sync_conflicts');
+        await v7.customStatement('PRAGMA user_version = 7');
+        await v7.close();
+
+        // Reopening runs onUpgrade: the file says 7, the code says 8.
+        final AppDatabase upgraded = openDatabase();
+        addTearDown(upgraded.close);
+
+        final cols = await upgraded
+            .customSelect('PRAGMA table_info(fill_ups)')
+            .get();
+        expect(
+          cols.map((r) => r.read<String>('name')).toList(),
+          contains('authoritative_updated_at'),
+        );
+
+        // The pre-existing row survived with no authoritative time: null
+        // means "never backend-written", never a fabricated timestamp.
+        final row = await upgraded.select(upgraded.fillUps).getSingle();
+        expect(row.id, 'fillup-1');
+        expect(row.authoritativeUpdatedAt, isNull);
+        expect(row.updatedAt, DateTime(2026, 9, 1, 10));
+
+        // The pending queue row survived untouched.
+        final entry = await upgraded
+            .select(upgraded.syncQueueEntries)
+            .getSingle();
+        expect(entry.entityId, 'fillup-1');
+        expect(entry.syncStatus, 'pending');
+
+        final version = await upgraded
+            .customSelect('PRAGMA user_version')
+            .getSingle();
+        expect(version.read<int>('user_version'), 9);
+      },
+    );
   });
 
   // ---------------------------------------------------------------------------
@@ -779,12 +909,68 @@ void main() {
   // ---------------------------------------------------------------------------
 
   group('T-304 Slice 1 — bike_id column migration', () {
-    test('v6 → v7 adds bike_id and preserves existing rows as unattributed',
-        () async {
-      // A genuine v6 file, built the drift-safe way: open the current schema
-      // and take away the one thing v7 adds. DROP COLUMN needs SQLite >= 3.35.
-      final AppDatabase v6 = openDatabase();
-      await v6.into(v6.fillUps).insert(
+    test(
+      'v6 → v7 adds bike_id and preserves existing rows as unattributed',
+      () async {
+        // A genuine v6 file, built the drift-safe way: open the current schema
+        // and take away the one thing v7 adds. DROP COLUMN needs SQLite >= 3.35.
+        final AppDatabase v6 = openDatabase();
+        await v6
+            .into(v6.fillUps)
+            .insert(
+              FillUpsCompanion.insert(
+                id: 'fillup-1',
+                timestamp: DateTime(2026, 9, 1, 10),
+                litres: 10.5,
+                odometerKm: 5000,
+                updatedAt: DateTime(2026, 9, 1, 10),
+              ),
+            );
+        await v6.customStatement('ALTER TABLE fill_ups DROP COLUMN bike_id');
+        await v6.customStatement(
+          'ALTER TABLE fill_ups DROP COLUMN authoritative_updated_at',
+        );
+        // v9 pull tables must also be absent for a genuine v6 file.
+        await v6.customStatement('DROP TABLE sync_watermarks');
+        await v6.customStatement('DROP TABLE sync_conflicts');
+        await v6.customStatement('PRAGMA user_version = 6');
+        await v6.close();
+
+        // Reopening runs onUpgrade: the file says 6, the code says 7.
+        final AppDatabase upgraded = openDatabase();
+        addTearDown(upgraded.close);
+
+        final cols = await upgraded
+            .customSelect('PRAGMA table_info(fill_ups)')
+            .get();
+        final colNames = cols.map((r) => r.read<String>('name')).toList();
+        expect(colNames, contains('bike_id'));
+
+        // The pre-existing row survived; T-304 D1: its new column reads NULL,
+        // which means unattributed — never fabricated, never defaulted.
+        final row = await upgraded.select(upgraded.fillUps).getSingle();
+        expect(row.id, 'fillup-1');
+        expect(row.litres, 10.5);
+        expect(row.bikeId, isNull);
+
+        final version = await upgraded
+            .customSelect('PRAGMA user_version')
+            .getSingle();
+        expect(version.read<int>('user_version'), 9);
+      },
+    );
+  });
+
+  // ---------------------------------------------------------------------------
+  // T-301 Slice 3 — v9 pull tables (sync_watermarks, sync_conflicts)
+  // ---------------------------------------------------------------------------
+
+  group('T-301 Slice 3 — v9 pull tables', () {
+    test('v8 → v9 creates both tables and preserves existing rows', () async {
+      // A genuine v8 file: open the current schema and take away the two
+      // tables v9 adds.
+      final AppDatabase v8 = openDatabase();
+      await v8.into(v8.fillUps).insert(
             FillUpsCompanion.insert(
               id: 'fillup-1',
               timestamp: DateTime(2026, 9, 1, 10),
@@ -793,30 +979,42 @@ void main() {
               updatedAt: DateTime(2026, 9, 1, 10),
             ),
           );
-      await v6.customStatement('ALTER TABLE fill_ups DROP COLUMN bike_id');
-      await v6.customStatement('PRAGMA user_version = 6');
-      await v6.close();
+      await v8.customStatement('DROP TABLE sync_watermarks');
+      await v8.customStatement('DROP TABLE sync_conflicts');
+      await v8.customStatement('PRAGMA user_version = 8');
+      await v8.close();
 
-      // Reopening runs onUpgrade: the file says 6, the code says 7.
+      // Reopening runs onUpgrade: the file says 8, the code says 9.
       final AppDatabase upgraded = openDatabase();
       addTearDown(upgraded.close);
+      await upgraded.customSelect('SELECT 1').get();
 
-      final cols = await upgraded
-          .customSelect('PRAGMA table_info(fill_ups)')
-          .get();
-      final colNames = cols.map((r) => r.read<String>('name')).toList();
-      expect(colNames, contains('bike_id'));
+      final tables = (await upgraded
+              .customSelect(
+                  "SELECT name FROM sqlite_master WHERE type = 'table'")
+              .get())
+          .map((r) => r.read<String>('name'))
+          .toList();
+      expect(tables, containsAll(['sync_watermarks', 'sync_conflicts']));
 
-      // The pre-existing row survived; T-304 D1: its new column reads NULL,
-      // which means unattributed — never fabricated, never defaulted.
-      final row = await upgraded.select(upgraded.fillUps).getSingle();
-      expect(row.id, 'fillup-1');
-      expect(row.litres, 10.5);
-      expect(row.bikeId, isNull);
+      // Pre-existing rows survived.
+      expect(await upgraded.select(upgraded.fillUps).get(), hasLength(1));
+
+      // New tables are writable with the v9 schema.
+      await upgraded.into(upgraded.syncWatermarks).insert(
+            SyncWatermarksCompanion.insert(
+              scope: 'fillUps/uid-1/bike-1',
+              ownerUid: 'uid-1',
+              bikeId: 'bike-1',
+              updatedAt: DateTime(2026, 9, 17),
+            ),
+          );
+      expect(await upgraded.select(upgraded.syncWatermarks).get(),
+          hasLength(1));
 
       final version =
           await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 7);
+      expect(version.read<int>('user_version'), 9);
     });
   });
 }

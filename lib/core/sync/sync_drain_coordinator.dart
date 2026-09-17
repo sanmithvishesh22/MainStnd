@@ -39,12 +39,19 @@ class SyncDrainCoordinator {
     this._localWriteTrigger,
     this._debounce = const Duration(seconds: 2),
     this._pollInterval = const Duration(seconds: 30),
+    this.onPull,
   });
 
   final Future<void> Function() _drain;
   final Listenable? _localWriteTrigger;
   final Duration _debounce;
   final Duration _pollInterval;
+
+  /// Optional inbound leg (T-301 Slice 3). Invoked on the same three
+  /// triggers as the outbound drain, with the same fire-and-forget +
+  /// callee-side single-flight contract. Null until the composition root
+  /// wires pull; the outbound path is unaffected either way.
+  final Future<void> Function()? onPull;
 
   Timer? _poll;
   Timer? _debounceTimer;
@@ -99,5 +106,10 @@ class SyncDrainCoordinator {
     // belt-and-braces so a background tick can never surface an unhandled
     // async error (e.g. a transient DB read error inside a pass).
     unawaited(_drain().catchError((Object _) {}));
+    // Same contract for the inbound leg: the pull coordinator is
+    // single-flighted per uid and contains its own failures (watermark
+    // only advances inside committed transactions).
+    final pull = onPull;
+    if (pull != null) unawaited(pull().catchError((Object _) {}));
   }
 }

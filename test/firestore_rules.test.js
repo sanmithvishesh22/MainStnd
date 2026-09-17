@@ -393,11 +393,38 @@ describe('Ride validation', () => {
 });
 
 describe('Fill-up validation', () => {
-  it('allows a valid fill-up', async () => {
+  // T-301 cutover: FillUp writes go through the backend Worker. Direct
+  // client create/update is denied; field-level validation below is
+  // retained (still failing, now at the deny-all gate) and reads stay open.
+  it('denies direct client fill-up create (backend-only write path)',
+      async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, fillUpPath), validFillUp),
+    );
+  });
+
+  it('denies direct client fill-up update (backend-only write path)',
+      async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), fillUpPath), validFillUp);
+    });
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      updateDoc(doc(db, fillUpPath), { litres: 9.5 }),
+    );
+  });
+
+  it('allows owner fill-up read (pull path unaffected)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), fillUpPath), validFillUp);
+    });
     const db = dbFor(OWNER_UID);
 
     await assertSucceeds(
-      setDoc(doc(db, fillUpPath), validFillUp),
+      getDoc(doc(db, fillUpPath)),
     );
   });
 
@@ -445,10 +472,11 @@ describe('Fill-up validation', () => {
     );
   });
 
-  it('allows null fill-up cost', async () => {
+  it('denies null fill-up cost on direct write (backend-only path)',
+      async () => {
     const db = dbFor(OWNER_UID);
 
-    await assertSucceeds(
+    await assertFails(
       setDoc(doc(db, `${bikePath}/fillUps/null-cost`), {
         ...validFillUp,
         costInr: null,
@@ -781,20 +809,22 @@ describe('Rider metrics validation', () => {
     });
   }
 
-  it('allows the owner to create their metrics document', async () => {
+  it('denies direct client metrics create (backend-only write path)',
+      async () => {
     const db = dbFor(OWNER_UID);
 
-    await assertSucceeds(
+    await assertFails(
       setDoc(doc(db, metricsPath), validMetrics),
     );
   });
 
-  it('allows the owner to update their metrics document', async () => {
+  it('denies direct client metrics update (backend-only write path)',
+      async () => {
     await seedMetrics();
 
     const db = dbFor(OWNER_UID);
 
-    await assertSucceeds(
+    await assertFails(
       updateDoc(doc(db, metricsPath), {
         fillUpsLogged: 4,
         updatedAt: new Date('2026-09-11T00:00:00Z'),

@@ -14,6 +14,7 @@ class RiderDirtyState {
     required this.unresolvedCaptures,
     required this.pendingFillUps,
     required this.queuedWrites,
+    this.unresolvedConflicts = 0,
   });
 
   /// Captures still unmatched to the catalogue. A resolved capture is ordinary
@@ -28,6 +29,14 @@ class RiderDirtyState {
   /// surviving row is an unbacked-up write.
   final int queuedWrites;
 
+  /// Preserved losing edits not yet recovered by the rider (T-301 Slice 3).
+  /// Defaults to 0 so existing constructions keep compiling; the database
+  /// always passes the real count.
+  final int unresolvedConflicts;
+
   bool get isDirty =>
-      unresolvedCaptures > 0 || pendingFillUps > 0 || queuedWrites > 0;
+      unresolvedCaptures > 0 ||
+      pendingFillUps > 0 ||
+      queuedWrites > 0 ||
+      unresolvedConflicts > 0;
 }

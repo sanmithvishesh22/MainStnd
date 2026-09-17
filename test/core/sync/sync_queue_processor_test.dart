@@ -4,10 +4,14 @@
 // No Firestore, no network.
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:mainstnd/core/database/app_database.dart';
+import 'package:mainstnd/core/sync/backend_sync_writer.dart';
 import 'package:mainstnd/core/sync/sync_failure.dart';
 import 'package:mainstnd/core/sync/sync_queue_processor.dart';
 import 'package:mainstnd/features/fuel/data/fill_up_repository.dart';
@@ -40,8 +44,8 @@ void main() {
   // Firestore edge (firestore_sync_writer.dart) produces in production.
   SyncWriter classifiedWriter(SyncFailureCode code) =>
       (ignoredPath, ignoredData) async {
-    throw SyncFailure(code);
-  };
+        throw SyncFailure(code);
+      };
 
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
@@ -67,18 +71,21 @@ void main() {
     );
   }
 
-  test('processPending pushes fill_up and rider_metrics, clears queue', () async {
-    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
-    await processor.processPending('uid-1');
+  test(
+    'processPending pushes fill_up and rider_metrics, clears queue',
+    () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      await processor.processPending('uid-1');
 
-    expect(writeCalls, hasLength(2));
-    final types = writeCalls.map((c) => c.path).toList();
-    expect(types.any((p) => p.contains('/fillUps/')), isTrue);
-    expect(types.any((p) => p.contains('/riderMetrics/')), isTrue);
+      expect(writeCalls, hasLength(2));
+      final types = writeCalls.map((c) => c.path).toList();
+      expect(types.any((p) => p.contains('/fillUps/')), isTrue);
+      expect(types.any((p) => p.contains('/riderMetrics/')), isTrue);
 
-    final queueRows = await db.select(db.syncQueueEntries).get();
-    expect(queueRows, isEmpty);
-  });
+      final queueRows = await db.select(db.syncQueueEntries).get();
+      expect(queueRows, isEmpty);
+    },
+  );
 
   test('successful push clears pendingSync on the FillUp row', () async {
     await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
@@ -89,30 +96,36 @@ void main() {
   });
 
   test(
-      'an unclassified push error is RETRYABLE: entry stays pending, retryCount++',
-      () async {
-    // Semantic change (T-203 D4): before T-203 any thrown Exception marked the
-    // row 'failed'. Now only a permanent SyncFailure is terminal; a generic
-    // exception (or an unrecognised error) is retryable, so the row stays
-    // 'pending' and will be retried after backoff. retryCount still increments.
-    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+    'an unclassified push error is RETRYABLE: entry stays pending, retryCount++',
+    () async {
+      // Semantic change (T-203 D4): before T-203 any thrown Exception marked the
+      // row 'failed'. Now only a permanent SyncFailure is terminal; a generic
+      // exception (or an unrecognised error) is retryable, so the row stays
+      // 'pending' and will be retried after backoff. retryCount still increments.
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
 
-    final failProcessor = SyncQueueProcessor(db, failingWriter('network down'));
-    await failProcessor.processPending('uid-1');
+      final failProcessor = SyncQueueProcessor(
+        db,
+        failingWriter('network down'),
+      );
+      await failProcessor.processPending('uid-1');
 
-    final entries = await db.select(db.syncQueueEntries).get();
-    expect(entries, isNotEmpty);
-    for (final e in entries) {
-      expect(e.syncStatus, 'pending');
-      expect(e.retryCount, 1);
-      expect(e.errorReason, isNotNull);
-      expect(e.lastAttemptedAt, isNotNull);
-      expect(e.failureCode, isNull); // no terminal classification while retrying
-    }
-  });
+      final entries = await db.select(db.syncQueueEntries).get();
+      expect(entries, isNotEmpty);
+      for (final e in entries) {
+        expect(e.syncStatus, 'pending');
+        expect(e.retryCount, 1);
+        expect(e.errorReason, isNotNull);
+        expect(e.lastAttemptedAt, isNotNull);
+        expect(
+          e.failureCode,
+          isNull,
+        ); // no terminal classification while retrying
+      }
+    },
+  );
 
-  test(
-      'a permanent permission-denied failure moves the entry to failed with a '
+  test('a permanent permission-denied failure moves the entry to failed with a '
       'typed code, leaving the local entity untouched', () async {
     await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
 
@@ -139,8 +152,9 @@ void main() {
 
     // Including the counter: the metrics entry is terminally failed, but the
     // local rider_metrics row it was carrying is left exactly as it was.
-    final metricsEntry =
-        entries.singleWhere((e) => e.entityType == 'rider_metrics');
+    final metricsEntry = entries.singleWhere(
+      (e) => e.entityType == 'rider_metrics',
+    );
     expect(metricsEntry.syncStatus, 'failed');
     expect(metricsEntry.failureCode, SyncFailureCode.permissionDenied);
 
@@ -150,71 +164,83 @@ void main() {
     expect(metrics.single.fillUpsLogged, 1);
   });
 
-  test('an invalid-argument failure is permanent and stores its own typed code',
-      () async {
-    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+  test(
+    'an invalid-argument failure is permanent and stores its own typed code',
+    () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
 
-    final proc = SyncQueueProcessor(
-      db,
-      classifiedWriter(SyncFailureCode.invalidArgument),
-    );
-    await proc.processPending('uid-1');
+      final proc = SyncQueueProcessor(
+        db,
+        classifiedWriter(SyncFailureCode.invalidArgument),
+      );
+      await proc.processPending('uid-1');
 
-    final entries = await db.select(db.syncQueueEntries).get();
-    for (final e in entries) {
-      expect(e.syncStatus, 'failed');
-      expect(e.failureCode, SyncFailureCode.invalidArgument);
-    }
-  });
+      final entries = await db.select(db.syncQueueEntries).get();
+      for (final e in entries) {
+        expect(e.syncStatus, 'failed');
+        expect(e.failureCode, SyncFailureCode.invalidArgument);
+      }
+    },
+  );
 
-  test('the failed reason is a typed enum, distinct from the raw errorReason',
-      () async {
-    // The ticket requires the failure be distinguishable WITHOUT string
-    // matching: consumers switch on the typed failureCode; errorReason holds
-    // the raw text for the log only.
-    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
-    await SyncQueueProcessor(db, classifiedWriter(SyncFailureCode.permissionDenied))
-        .processPending('uid-1');
+  test(
+    'the failed reason is a typed enum, distinct from the raw errorReason',
+    () async {
+      // The ticket requires the failure be distinguishable WITHOUT string
+      // matching: consumers switch on the typed failureCode; errorReason holds
+      // the raw text for the log only.
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      await SyncQueueProcessor(
+        db,
+        classifiedWriter(SyncFailureCode.permissionDenied),
+      ).processPending('uid-1');
 
-    final e = (await db.select(db.syncQueueEntries).get()).first;
-    expect(e.failureCode, isA<SyncFailureCode>());
-    expect(e.failureCode!.isPermanent, isTrue);
-    expect(e.errorReason, isNotNull);
-  });
+      final e = (await db.select(db.syncQueueEntries).get()).first;
+      expect(e.failureCode, isA<SyncFailureCode>());
+      expect(e.failureCode!.isPermanent, isTrue);
+      expect(e.errorReason, isNotNull);
+    },
+  );
 
-  test('a permanently failed entry is terminal: a later pass never re-attempts it',
-      () async {
-    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+  test(
+    'a permanently failed entry is terminal: a later pass never re-attempts it',
+    () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
 
-    await SyncQueueProcessor(db, classifiedWriter(SyncFailureCode.permissionDenied))
-        .processPending('uid-1');
+      await SyncQueueProcessor(
+        db,
+        classifiedWriter(SyncFailureCode.permissionDenied),
+      ).processPending('uid-1');
 
-    // Second pass with the success stub writer: 'failed' rows are not selected.
-    await processor.processPending('uid-1');
-    expect(writeCalls, isEmpty);
+      // Second pass with the success stub writer: 'failed' rows are not selected.
+      await processor.processPending('uid-1');
+      expect(writeCalls, isEmpty);
 
-    final entries = await db.select(db.syncQueueEntries).get();
-    for (final e in entries) {
-      expect(e.syncStatus, 'failed');
-      expect(e.retryCount, 1); // not incremented again — never re-attempted
-    }
-  });
+      final entries = await db.select(db.syncQueueEntries).get();
+      for (final e in entries) {
+        expect(e.syncStatus, 'failed');
+        expect(e.retryCount, 1); // not incremented again — never re-attempted
+      }
+    },
+  );
 
-  test('a retrying (pending) entry within its backoff window is skipped',
-      () async {
-    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+  test(
+    'a retrying (pending) entry within its backoff window is skipped',
+    () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
 
-    // First pass: transient (retryable) failure -> entries stay pending with
-    // retryCount 1 and lastAttemptedAt set moments ago.
-    final failProcessor = SyncQueueProcessor(db, failingWriter('timeout'));
-    await failProcessor.processPending('uid-1');
+      // First pass: transient (retryable) failure -> entries stay pending with
+      // retryCount 1 and lastAttemptedAt set moments ago.
+      final failProcessor = SyncQueueProcessor(db, failingWriter('timeout'));
+      await failProcessor.processPending('uid-1');
 
-    // Second pass: successes would write, but entries should be skipped
-    // because retryCount == 1 requires waiting 30 s from lastAttemptedAt.
-    // Since lastAttemptedAt was set moments ago, the backoff window is active.
-    await processor.processPending('uid-1');
-    expect(writeCalls, isEmpty);
-  });
+      // Second pass: successes would write, but entries should be skipped
+      // because retryCount == 1 requires waiting 30 s from lastAttemptedAt.
+      // Since lastAttemptedAt was set moments ago, the backoff window is active.
+      await processor.processPending('uid-1');
+      expect(writeCalls, isEmpty);
+    },
+  );
 
   test('processPending ignores entries from other owners', () async {
     await seedFillUp(ownerUid: 'uid-other', bikeId: 'bike-x');
@@ -222,31 +248,35 @@ void main() {
     expect(writeCalls, isEmpty);
   });
 
-  test('fill_up Firestore path includes parentPath and fillUps sub-collection',
-      () async {
-    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-99');
-    await processor.processPending('uid-1');
+  test(
+    'fill_up Firestore path includes parentPath and fillUps sub-collection',
+    () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-99');
+      await processor.processPending('uid-1');
 
-    final fillUpCall = writeCalls.firstWhere(
-      (c) => c.path.contains('/fillUps/'),
-    );
-    expect(fillUpCall.path, startsWith('users/uid-1/bikes/bike-99/fillUps/'));
-  });
+      final fillUpCall = writeCalls.firstWhere(
+        (c) => c.path.contains('/fillUps/'),
+      );
+      expect(fillUpCall.path, startsWith('users/uid-1/bikes/bike-99/fillUps/'));
+    },
+  );
 
-  test('rider_metrics is written to the exact rider-owned metrics path',
-      () async {
-    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
-    await processor.processPending('uid-1');
+  test(
+    'rider_metrics is written to the exact rider-owned metrics path',
+    () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      await processor.processPending('uid-1');
 
-    // Selected by payload shape, not by path, so the path itself is the thing
-    // under assertion: users/{uid}/riderMetrics/{uid}. Only the metrics payload
-    // carries fillUpsLogged (the fill_up payload has no such key).
-    final metricsCall = writeCalls.singleWhere(
-      (c) => c.data.containsKey('fillUpsLogged'),
-    );
-    expect(metricsCall.path, 'users/uid-1/riderMetrics/uid-1');
-    expect(metricsCall.data['fillUpsLogged'], 1);
-  });
+      // Selected by payload shape, not by path, so the path itself is the thing
+      // under assertion: users/{uid}/riderMetrics/{uid}. Only the metrics payload
+      // carries fillUpsLogged (the fill_up payload has no such key).
+      final metricsCall = writeCalls.singleWhere(
+        (c) => c.data.containsKey('fillUpsLogged'),
+      );
+      expect(metricsCall.path, 'users/uid-1/riderMetrics/uid-1');
+      expect(metricsCall.data['fillUpsLogged'], 1);
+    },
+  );
 
   // ---- T-201 single-flight per ownerUid (D5) ----
 
@@ -290,24 +320,26 @@ void main() {
     expect(writeCalls.length, greaterThan(2));
   });
 
-  test('10/11. a thrown pass clears the in-flight entry so a later call runs again',
-      () async {
-    await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
-    var passes = 0;
-    // A non-Exception Error is not caught inside _processEntry, so the whole
-    // pass throws — exercising the whenComplete cleanup on the error path.
-    final p = SyncQueueProcessor(db, (ignoredPath, ignoredData) async {
-      passes++;
-      throw StateError('boom');
-    });
+  test(
+    '10/11. a thrown pass clears the in-flight entry so a later call runs again',
+    () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      var passes = 0;
+      // A non-Exception Error is not caught inside _processEntry, so the whole
+      // pass throws — exercising the whenComplete cleanup on the error path.
+      final p = SyncQueueProcessor(db, (ignoredPath, ignoredData) async {
+        passes++;
+        throw StateError('boom');
+      });
 
-    await expectLater(p.processPending('uid-1'), throwsA(isA<StateError>()));
-    expect(passes, 1);
-    // If the entry had leaked it would return the same completed-with-error
-    // Future and never invoke the writer again; passes==2 proves a fresh pass.
-    await expectLater(p.processPending('uid-1'), throwsA(isA<StateError>()));
-    expect(passes, 2);
-  });
+      await expectLater(p.processPending('uid-1'), throwsA(isA<StateError>()));
+      expect(passes, 1);
+      // If the entry had leaked it would return the same completed-with-error
+      // Future and never invoke the writer again; passes==2 proves a fresh pass.
+      await expectLater(p.processPending('uid-1'), throwsA(isA<StateError>()));
+      expect(passes, 2);
+    },
+  );
 
   test('12. different ownerUids drain independently and do not join', () async {
     await seedFillUp(ownerUid: 'uid-1', bikeId: 'b1');
@@ -329,4 +361,290 @@ void main() {
     await processor.processPending('nobody');
     expect(writeCalls, isEmpty);
   });
+
+  // ---------------------------------------------------------------------------
+  // T-301 Slice 2 — backend transport path (D301-B7, D301-1, D301-5)
+  //
+  // The processor gains an optional BackendSyncWriter. Fake backend responses
+  // are served by a real BackendSyncWriter over a stub poster (same fidelity
+  // as its own unit tests); the legacy stub proves which path each entry
+  // took. No network, no Firebase.
+  // ---------------------------------------------------------------------------
+
+  group('T-301 Slice 2 — backend transport path', () {
+    // Whole-second stamp: Drift dateTime() columns persist at SQLite
+    // second precision (like every other timestamp column), so the fake
+    // backend uses a whole-second value and stored==returned exactly.
+    final stamped = DateTime.parse('2026-09-17T04:04:17Z');
+
+    BackendSyncWriter backend(
+      Future<http.Response> Function(http.BaseRequest) poster,
+    ) => BackendSyncWriter(
+      config: BackendConfig(
+        endpoint: Uri.parse('https://worker.example/sync/write'),
+      ),
+      tokenProvider: ({bool forceRefresh = false}) async => 'tok',
+      poster: poster,
+    );
+
+    test(
+      'fill_up and rider_metrics go through the backend, not legacy',
+      () async {
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+        var backendCalls = 0;
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((req) async {
+            backendCalls++;
+            final body = jsonDecode((req as http.Request).body);
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'entity': {},
+                'updatedAt': '2026-09-17T04:04:17Z',
+                'idempotencyKey': (body as Map)['idempotencyKey'],
+              }),
+              200,
+            );
+          }),
+        );
+        await p.processPending('uid-1');
+
+        expect(backendCalls, 2);
+        expect(writeCalls, isEmpty, reason: 'legacy writer bypassed');
+        expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+      },
+    );
+
+    test(
+      'unknown entityType reaches neither writer (allowlist holds)',
+      () async {
+        // Future direct-write entities (Bike/profile/ServiceRecord shapes):
+        // payload reconstruction already returns null for unknown types, so
+        // the rows are skipped before any transport decision. Belt and
+        // braces with isBackendRouted: unknown types can never enter the
+        // backend.
+        for (final type in ['bike', 'service_record']) {
+          await db.into(db.syncQueueEntries).insert(
+                SyncQueueEntriesCompanion.insert(
+                  ownerUid: 'uid-1',
+                  entityType: type,
+                  entityId: 'entity-9',
+                  parentPath: 'users/uid-1',
+                  operation: 'create',
+                  syncStatus: 'pending',
+                  createdAt: DateTime(2026, 9, 9),
+                ),
+              );
+        }
+        var backendCalls = 0;
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((_) => throw StateError('must not be called')),
+        );
+        await p.processPending('uid-1');
+
+      expect(backendCalls, 0);
+      expect(writeCalls, isEmpty);
+      // Skipped rows stay pending, untouched.
+      expect(await db.select(db.syncQueueEntries).get(), hasLength(2));
+      },
+    );
+
+    test(
+      'backend success applies authoritativeUpdatedAt transactionally',
+      () async {
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+        final before = (await db.select(db.fillUps).get()).single;
+        expect(before.authoritativeUpdatedAt, isNull);
+
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((req) async {
+            final body = jsonDecode((req as http.Request).body);
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'entity': {},
+                'updatedAt': '2026-09-17T04:04:17Z',
+                'idempotencyKey': (body as Map)['idempotencyKey'],
+              }),
+              200,
+            );
+          }),
+        );
+        await p.processPending('uid-1');
+
+        final row = (await db.select(db.fillUps).get()).single;
+        // All three effects land together...
+        expect(row.authoritativeUpdatedAt?.toUtc(), stamped);
+        expect(row.pendingSync, isFalse);
+        expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+        // ...and nothing else moved.
+        expect(row.timestamp, before.timestamp);
+        expect(row.updatedAt, before.updatedAt);
+        expect(row.litres, before.litres);
+        expect(row.odometerKm, before.odometerKm);
+      },
+    );
+
+    test('duplicate backend response is applied and acknowledged', () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      final p = SyncQueueProcessor(
+        db,
+        stubWriter(),
+        backendWriter: backend((req) async {
+          final body = jsonDecode((req as http.Request).body);
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'duplicate': true,
+              'entity': {},
+              'updatedAt': '2026-09-17T04:04:17Z',
+              'idempotencyKey': (body as Map)['idempotencyKey'],
+            }),
+            200,
+          );
+        }),
+      );
+      await p.processPending('uid-1');
+
+      final row = (await db.select(db.fillUps).get()).single;
+      expect(row.authoritativeUpdatedAt?.toUtc(), stamped);
+      expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+      // No second local mutation: exactly one fill-up row exists.
+      expect(await db.select(db.fillUps).get(), hasLength(1));
+    });
+
+    test(
+      'rider_metrics backend success acks without storing a timestamp',
+      () async {
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((req) async {
+            final body = jsonDecode((req as http.Request).body);
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'entity': {},
+                'updatedAt': '2026-09-17T04:04:17Z',
+                'idempotencyKey': (body as Map)['idempotencyKey'],
+              }),
+              200,
+            );
+          }),
+        );
+        await p.processPending('uid-1');
+
+        // Both rows drained; metrics keeps its device-clock updatedAt (D301-5:
+        // derived locally, never an LWW source) — no authoritative column,
+        // no overwrite.
+        expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+        final metrics = (await db.select(db.riderMetrics).get()).single;
+        expect(metrics.fillUpsLogged, 1);
+      },
+    );
+
+    test('backend failure leaves queue pending with no timestamp', () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      final p = SyncQueueProcessor(
+        db,
+        stubWriter(),
+        backendWriter: backend(
+          (_) async => throw SyncFailure(
+            SyncFailureCode.unavailable,
+            detail: 'backend down',
+          ),
+        ),
+      );
+      await p.processPending('uid-1');
+
+      final entries = await db.select(db.syncQueueEntries).get();
+      expect(entries, hasLength(2));
+      for (final e in entries) {
+        expect(e.syncStatus, 'pending');
+        expect(e.retryCount, 1);
+      }
+      final row = (await db.select(db.fillUps).get()).single;
+      expect(row.authoritativeUpdatedAt, isNull);
+      expect(row.pendingSync, isTrue);
+    });
+
+    test('backend terminal failure moves the row to failed', () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      final p = SyncQueueProcessor(
+        db,
+        stubWriter(),
+        backendWriter: backend(
+          (_) async => throw const SyncFailure(
+            SyncFailureCode.permissionDenied,
+            detail: 'second 401',
+          ),
+        ),
+      );
+      await p.processPending('uid-1');
+
+      final entries = await db.select(db.syncQueueEntries).get();
+      expect(entries, hasLength(2));
+      for (final e in entries) {
+        expect(e.syncStatus, 'failed');
+        expect(e.failureCode, SyncFailureCode.permissionDenied);
+      }
+      // Terminal rows are never re-selected: a second pass writes nothing.
+      var backendCalls = 0;
+      final p2 = SyncQueueProcessor(
+        db,
+        stubWriter(),
+        backendWriter: backend((_) => throw StateError('must not be called')),
+      );
+      await p2.processPending('uid-1');
+      expect(backendCalls, 0);
+    });
+
+    test('offline then reconnect drains through the backend', () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      var online = false;
+      final p = SyncQueueProcessor(
+        db,
+        stubWriter(),
+        backendWriter: backend((req) async {
+          if (!online) throw const SocketExceptionOffline();
+          final body = jsonDecode((req as http.Request).body);
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'entity': {},
+              'updatedAt': '2026-09-17T04:04:17Z',
+              'idempotencyKey': (body as Map)['idempotencyKey'],
+            }),
+            200,
+          );
+        }),
+      );
+      await p.processPending('uid-1');
+      expect(await db.select(db.syncQueueEntries).get(), hasLength(2));
+
+      online = true;
+      // The failed pass armed the 30s backoff; move past it the same way
+      // the existing backoff tests do (backdate lastAttemptedAt).
+      await (db.update(db.syncQueueEntries)).write(
+        SyncQueueEntriesCompanion(lastAttemptedAt: Value(DateTime(2026, 9, 9))),
+      );
+      await p.processPending('uid-1');
+      expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+      final row = (await db.select(db.fillUps).get()).single;
+      expect(row.authoritativeUpdatedAt?.toUtc(), stamped);
+    });
+  });
+}
+
+class SocketExceptionOffline implements Exception {
+  const SocketExceptionOffline();
+  @override
+  String toString() => 'SocketException: offline (test)';
 }

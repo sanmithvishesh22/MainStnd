@@ -254,5 +254,6 @@ class FillUpRepository {
         pumpMeterPhotoUrl: row.pumpMeterPhotoUrl,
         odometerOcrRawText: row.odometerOcrRawText,
         pumpMeterOcrRawText: row.pumpMeterOcrRawText,
+        authoritativeUpdatedAt: row.authoritativeUpdatedAt,
       );
 }

@@ -44,6 +44,9 @@ dependencies:
   drift: ^2.34.3
   drift_flutter: ^0.3.1
   uuid: ^4.5.1
+  # T-301 Slice 1 — transport for BackendSyncWriter. Smallest option that
+  # offers redirect control; no Dio/framework.
+  http: ^1.2.0
 
   # T-206 — on-device (no-network) fuel/receipt OCR. Latin text recognition
   # runs entirely on the device; requires Android minSdk 24 (pinned in

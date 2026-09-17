@@ -63,6 +63,18 @@ class AuthRepository {
 
   AuthUser? get currentUser => _toAuthUser(_firebaseAuth.currentUser);
 
+  /// Current Firebase ID token for backend-authenticated calls (T-301 D301-B1).
+  ///
+  /// Returns null when signed out. Throws when a signed-in session cannot
+  /// produce a token (network/refresh failure) so callers can distinguish
+  /// "no session" (null, terminal) from "transient" (throw, retryable).
+  /// Never stored, never logged: Firebase SDK owns caching/refresh.
+  Future<String?> getIdToken({bool forceRefresh = false}) {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) return Future.value();
+    return user.getIdToken(forceRefresh);
+  }
+
   /// Firebase's `User` is mutable and the same instance is reused across
   /// emissions; [AuthUser] is an immutable snapshot of the four fields
   /// the app actually reads. Private on purpose — it is what stops

@@ -1,0 +1,392 @@
+// BackendSyncWriter tests (T-301 Slice 1, D301-B1..B5).
+//
+// The transport is a fake HttpPoster capturing the outgoing request; the
+// token source is a stub function. No network, no Firebase.
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:mainstnd/core/database/app_database.dart';
+import 'package:mainstnd/core/sync/backend_sync_writer.dart';
+import 'package:mainstnd/core/sync/sync_failure.dart';
+
+final _endpoint = Uri.parse('https://worker.example/sync/write');
+const _token = 'test-id-token-abc123';
+
+SyncQueueEntryRow _entry({int id = 7}) => SyncQueueEntryRow(
+  id: id,
+  ownerUid: 'uid-1',
+  entityType: 'fill_up',
+  entityId: 'fill-1',
+  parentPath: 'users/uid-1/bikes/bike-1',
+  operation: 'create',
+  syncStatus: 'pending',
+  retryCount: 0,
+  createdAt: DateTime(2026, 9, 1),
+);
+
+const _payload = {'litres': 10.0, 'odometerKm': 5000};
+
+BackendSyncWriter _writer({
+  Future<String?> Function({bool forceRefresh})? tokens,
+  required Future<http.Response> Function(http.BaseRequest) poster,
+}) => BackendSyncWriter(
+  config: BackendConfig(endpoint: _endpoint),
+  tokenProvider: tokens ?? ({bool forceRefresh = false}) async => _token,
+  poster: poster,
+);
+
+http.Response _ok({
+  String updatedAt = '2026-09-17T04:04:17.207Z',
+  String key = '7',
+  bool duplicate = false,
+}) => http.Response(
+  jsonEncode({
+    'success': true,
+    'entity': {'litres': 10.0},
+    'updatedAt': updatedAt,
+    'idempotencyKey': key,
+    if (duplicate) 'duplicate': true,
+  }),
+  200,
+);
+
+void main() {
+  group('envelope', () {
+    test(
+      'entityType/entityId/parentPath/operation/payload/id=row-id',
+      () async {
+        http.BaseRequest? seen;
+        final w = _writer(
+          poster: (req) async {
+            seen = req;
+            return _ok();
+          },
+        );
+        await w.writeEntry(entry: _entry(), path: 'p', payload: _payload);
+
+        final req = seen!;
+        expect(req.url, _endpoint);
+        expect(req.headers['Authorization'], 'Bearer $_token');
+        expect(req.headers['Content-Type'], 'application/json');
+        expect(req.followRedirects, isFalse);
+        final body =
+            jsonDecode((req as http.Request).body) as Map<String, dynamic>;
+        expect(body['entityType'], 'fill_up');
+        expect(body['entityId'], 'fill-1');
+        expect(body['parentPath'], 'users/uid-1/bikes/bike-1');
+        expect(body['operation'], 'create');
+        expect(body['payload'], _payload);
+        expect(body['idempotencyKey'], '7');
+      },
+    );
+
+    test('rider_metrics device updatedAt is stripped at the boundary',
+        () async {
+      http.BaseRequest? seen;
+      final w = _writer(
+        poster: (req) async {
+          seen = req;
+          final sent =
+              jsonDecode((req as http.Request).body) as Map<String, dynamic>;
+          return _ok(key: sent['idempotencyKey'] as String);
+        },
+      );
+      final metrics = SyncQueueEntryRow(
+        id: 9,
+        ownerUid: 'uid-1',
+        entityType: 'rider_metrics',
+        entityId: 'uid-1',
+        parentPath: 'users/uid-1',
+        operation: 'create',
+        syncStatus: 'pending',
+        retryCount: 0,
+        createdAt: DateTime(2026, 9, 1),
+      );
+      await w.writeEntry(
+        entry: metrics,
+        path: 'p',
+        payload: {'fillUpsLogged': 3, 'updatedAt': DateTime(2026, 9, 1)},
+      );
+
+      final body =
+          jsonDecode((seen! as http.Request).body) as Map<String, dynamic>;
+      final payload = body['payload'] as Map<String, dynamic>;
+      // Backend denylist rejects client updatedAt (D301-B3); it stamps its
+      // own. The shared rebuild keeps the field for the direct path.
+      expect(payload.containsKey('updatedAt'), isFalse);
+      expect(payload['fillUpsLogged'], 3);
+    });
+  });
+
+  group('response', () {
+    test('success parses authoritative updatedAt', () async {
+      final w = _writer(poster: (_) async => _ok());
+      final out = await w.writeEntry(
+        entry: _entry(),
+        path: 'p',
+        payload: _payload,
+      );
+      expect(
+        out.authoritativeUpdatedAt,
+        DateTime.parse('2026-09-17T04:04:17.207Z'),
+      );
+      expect(out.duplicate, isFalse);
+    });
+
+    test('missing updatedAt is terminal', () async {
+      final w = _writer(
+        poster: (_) async => http.Response(
+          jsonEncode({'success': true, 'entity': {}, 'idempotencyKey': '7'}),
+          200,
+        ),
+      );
+      await expectLater(
+        w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(
+          isA<SyncFailure>().having(
+            (e) => e.code,
+            'code',
+            SyncFailureCode.invalidArgument,
+          ),
+        ),
+      );
+    });
+
+    test('mismatched idempotencyKey is terminal', () async {
+      final w = _writer(poster: (_) async => _ok(key: '999'));
+      await expectLater(
+        w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(
+          isA<SyncFailure>().having(
+            (e) => e.code,
+            'code',
+            SyncFailureCode.invalidArgument,
+          ),
+        ),
+      );
+    });
+
+    test('malformed JSON is terminal', () async {
+      final w = _writer(poster: (_) async => http.Response('not-json{', 200));
+      await expectLater(
+        w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(
+          isA<SyncFailure>().having(
+            (e) => e.code,
+            'code',
+            SyncFailureCode.invalidArgument,
+          ),
+        ),
+      );
+    });
+  });
+
+  group('failures', () {
+    test('network error is retryable and token-free', () async {
+      final w = _writer(poster: (_) => throw const SocketExceptionClosed());
+      try {
+        await w.writeEntry(entry: _entry(), path: 'p', payload: _payload);
+        fail('expected SyncFailure');
+      } on SyncFailure catch (e) {
+        expect(e.isPermanent, isFalse);
+        expect(e.toString(), isNot(contains(_token)));
+      }
+    });
+
+    test('timeout is retryable', () async {
+      final w = _writer(poster: (_) => Completer<http.Response>().future);
+      // Shorten via config copy for speed.
+      final fast = BackendSyncWriter(
+        config: BackendConfig(
+          endpoint: _endpoint,
+          timeout: const Duration(milliseconds: 50),
+        ),
+        tokenProvider: ({bool forceRefresh = false}) async => _token,
+        poster: (_) => Completer<http.Response>().future,
+      );
+      expect(w.config.timeout, const Duration(seconds: 10));
+      await expectLater(
+        fast.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(
+          isA<SyncFailure>().having(
+            (e) => e.code,
+            'code',
+            SyncFailureCode.timeout,
+          ),
+        ),
+      );
+    });
+
+    test('429 and 5xx are retryable', () async {
+      for (final status in [429, 500, 503]) {
+        final w = _writer(poster: (_) async => http.Response('x', status));
+        try {
+          await w.writeEntry(entry: _entry(), path: 'p', payload: _payload);
+          fail('expected SyncFailure for $status');
+        } on SyncFailure catch (e) {
+          expect(e.isPermanent, isFalse, reason: '$status');
+        }
+      }
+    });
+
+    test(
+      '400 is terminal invalidArgument; 403 terminal permissionDenied',
+      () async {
+        var w = _writer(poster: (_) async => http.Response('x', 400));
+        await expectLater(
+          w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+          throwsA(
+            isA<SyncFailure>().having(
+              (e) => e.code,
+              'code',
+              SyncFailureCode.invalidArgument,
+            ),
+          ),
+        );
+        w = _writer(poster: (_) async => http.Response('x', 403));
+        await expectLater(
+          w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+          throwsA(
+            isA<SyncFailure>().having(
+              (e) => e.code,
+              'code',
+              SyncFailureCode.permissionDenied,
+            ),
+          ),
+        );
+      },
+    );
+
+    test('first 401 refreshes once and retries', () async {
+      var calls = 0;
+      var refreshed = false;
+      final w = BackendSyncWriter(
+        config: BackendConfig(endpoint: _endpoint),
+        tokenProvider: ({bool forceRefresh = false}) async {
+          calls++;
+          if (forceRefresh) refreshed = true;
+          return _token;
+        },
+        poster: (_) async =>
+            calls > 1 ? _ok() : http.Response('unauthorized', 401),
+      );
+      final out = await w.writeEntry(
+        entry: _entry(),
+        path: 'p',
+        payload: _payload,
+      );
+      expect(refreshed, isTrue);
+      expect(calls, 2);
+      expect(out.authoritativeUpdatedAt, isNotNull);
+    });
+
+    test('second 401 is terminal', () async {
+      var calls = 0;
+      final w = BackendSyncWriter(
+        config: BackendConfig(endpoint: _endpoint),
+        tokenProvider: ({bool forceRefresh = false}) async {
+          calls++;
+          return _token;
+        },
+        poster: (_) async => http.Response('unauthorized', 401),
+      );
+      await expectLater(
+        w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(
+          isA<SyncFailure>().having(
+            (e) => e.code,
+            'code',
+            SyncFailureCode.permissionDenied,
+          ),
+        ),
+      );
+      expect(calls, 2, reason: 'exactly one refresh, no loop');
+    });
+
+    test(
+      'typed SyncFailure from transport passes through unmodified',
+      () async {
+        // A poster that already throws the typed contract must not be
+        // downgraded to unknown/retryable by the catch-all.
+        const typed = SyncFailure(
+          SyncFailureCode.permissionDenied,
+          detail: 'second 401',
+        );
+        final w = _writer(poster: (_) => throw typed);
+        try {
+          await w.writeEntry(entry: _entry(), path: 'p', payload: _payload);
+          fail('expected SyncFailure');
+        } on SyncFailure catch (e) {
+          expect(e.code, SyncFailureCode.permissionDenied);
+          expect(e.isPermanent, isTrue);
+        }
+      },
+    );
+
+    test('null token is terminal without HTTP call', () async {
+      var posted = false;
+      final w = BackendSyncWriter(
+        config: BackendConfig(endpoint: _endpoint),
+        tokenProvider: ({bool forceRefresh = false}) async => null,
+        poster: (req) async {
+          posted = true;
+          return _ok();
+        },
+      );
+      await expectLater(
+        w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(isA<SyncFailure>()),
+      );
+      expect(posted, isFalse);
+    });
+  });
+
+  group('security', () {
+    test('redirect responses are terminal, redirects disabled', () async {
+      http.BaseRequest? seen;
+      final w = _writer(
+        poster: (req) async {
+          seen = req;
+          return http.Response(
+            '',
+            301,
+            headers: {'location': 'https://evil/x'},
+          );
+        },
+      );
+      expect(seen, isNull);
+      await expectLater(
+        w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(
+          isA<SyncFailure>().having(
+            (e) => e.code,
+            'code',
+            SyncFailureCode.invalidArgument,
+          ),
+        ),
+      );
+      expect(seen!.followRedirects, isFalse);
+    });
+
+    test('oversized response is terminal', () async {
+      final w = BackendSyncWriter(
+        config: BackendConfig(endpoint: _endpoint, maxBodyBytes: 10),
+        tokenProvider: ({bool forceRefresh = false}) async => _token,
+        poster: (_) async => _ok(),
+      );
+      await expectLater(
+        w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(isA<SyncFailure>()),
+      );
+    });
+  });
+}
+
+class SocketExceptionClosed implements Exception {
+  const SocketExceptionClosed();
+  @override
+  String toString() => 'SocketException: Connection closed (test)';
+}

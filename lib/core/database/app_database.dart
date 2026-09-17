@@ -328,11 +328,101 @@ class FillUps extends Table {
   /// push worker will record once the row lands.
   DateTimeColumn get updatedAt => dateTime()();
 
+  /// Authoritative backend timestamp (T-301 D301-1). Written ONLY from a
+  /// successful BackendSyncWriter response, inside the same transaction
+  /// that acknowledges the queue row. Null until the first backend push:
+  /// pre-T-301 rows and never-pushed rows have no authoritative time.
+  /// Never generated from the device clock; never sent to the backend.
+  /// Stored at SQLite second precision like every other dateTime() column;
+  /// sub-second ties break by document id at pull time.
+  DateTimeColumn get authoritativeUpdatedAt => dateTime().nullable()();
+
   /// How many push attempts have been made for this row.
   IntColumn get retryCount => integer().withDefault(const Constant(0))();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Per-bike pull cursor (T-301 Slice 3).
+///
+/// One row per pull scope, identified deterministically as
+/// `fillUps/{ownerUid}/{bikeId}` so one bike's cursor can never be reused
+/// for another bike. Stores the LAST SUCCESSFULLY COMMITTED cursor only:
+/// the watermark advances inside the same transaction that commits the
+/// page, never after the fetch. Survives restarts; wiped on sign-out with
+/// all other rider data.
+class SyncWatermarks extends Table {
+  /// Deterministic scope identity, e.g. `fillUps/uid-1/bike-1`. Primary key.
+  TextColumn get scope => text()();
+
+  /// Redundant owner/bike columns for readable queries; the scope string
+  /// remains the identity.
+  TextColumn get ownerUid => text()();
+  TextColumn get bikeId => text()();
+
+  /// Last committed stamped cursor, epoch millis. Null while the stamped
+  /// phase has never committed (fresh scope, or legacy-only history).
+  IntColumn get lastTsMillis => integer().nullable()();
+
+  /// Document id of the last committed row (tie-breaker; timestamps alone
+  /// are not unique, and Drift persists seconds only). Null with a null
+  /// [lastTsMillis].
+  TextColumn get lastDocId => text().nullable()();
+
+  /// Whether the legacy (null-timestamp) sweep has been fully drained at
+  /// least once. After that, each run performs only a bounded head-check
+  /// for skew-window stragglers instead of a full rescan.
+  BoolColumn get legacyDone => boolean().withDefault(const Constant(false))();
+
+  /// Local bookkeeping: last time this row was written.
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {scope};
+}
+
+/// Preserved losing local edits (T-301 Slice 3, D301-3).
+///
+/// When pull's last-write-wins replaces a locally-pending canonical row
+/// with a newer remote version, the full losing local state lands here
+/// BEFORE the replacement — visible and recoverable, never silently
+/// discarded. One visible loser per entity: the (entityType, entityId)
+/// unique identity makes repeated pulls idempotent (upsert, not append).
+/// Populated by pull only; the backend never writes here. Wiped on
+/// sign-out with all other rider data; unresolved rows block sign-out
+/// like any other unbacked-up rider edit.
+class SyncConflicts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  TextColumn get entityType => text()();
+  TextColumn get entityId => text()();
+
+  /// JSON map of the complete losing local entity (see FillUp.toMap).
+  TextColumn get loserPayload => text()();
+
+  /// The loser's device-clock updatedAt at capture time.
+  DateTimeColumn get loserUpdatedAt => dateTime()();
+
+  /// The winner's authoritative updatedAt; null when the winner is a
+  /// legacy (epoch) version.
+  DateTimeColumn get winnerUpdatedAt => dateTime().nullable()();
+
+  /// Local capture time.
+  DateTimeColumn get capturedAt => dateTime()();
+
+  /// Why the loser lost. Currently always `remote-newer`; a fixed string,
+  /// never a parsed message.
+  TextColumn get reason => text()();
+
+  /// Recovery state. False until the rider resolves it elsewhere.
+  BoolColumn get resolved => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get resolvedAt => dateTime().nullable()();
+
+  @override
+  List<Set<Column<Object>>> get uniqueKeys => [
+        {entityType, entityId},
+      ];
 }
 
 /// Generic outbound sync queue (D1).
@@ -447,6 +537,8 @@ class _RiderWriteMutex {
     FillUps,
     SyncQueueEntries,
     RiderMetrics,
+    SyncWatermarks,
+    SyncConflicts,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -464,7 +556,7 @@ class AppDatabase extends _$AppDatabase {
   /// v6 adds `sync_queue_entries.failure_code` (T-203).
   /// v7 adds `fill_ups.bike_id`, nullable (T-304 Slice 1, T-304 D1).
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -505,6 +597,17 @@ class AppDatabase extends _$AppDatabase {
       // needs this step (T-304 Slice 1, T-304 D1).
       if (from >= 3 && from < 7) {
         await m.addColumn(fillUps, fillUps.bikeId);
+      }
+      // Same guarded historical pattern: only a device that stopped before
+      // v8 lacks the column (T-301 Slice 2, D301-1).
+      if (from >= 3 && from < 8) {
+        await m.addColumn(fillUps, fillUps.authoritativeUpdatedAt);
+      }
+      // v9 adds the T-301 pull tables. Neither existed before, so every
+      // device below v9 creates both.
+      if (from < 9) {
+        await m.createTable(syncWatermarks);
+        await m.createTable(syncConflicts);
       }
     },
   );
@@ -551,6 +654,8 @@ class AppDatabase extends _$AppDatabase {
     await delete(fillUps).go();
     await delete(syncQueueEntries).go();
     await delete(riderMetrics).go();
+    await delete(syncWatermarks).go();
+    await delete(syncConflicts).go();
   });
 
   /// Counts rider-owned rows that have not been confirmed backed up (T-110
@@ -579,10 +684,17 @@ class AppDatabase extends _$AppDatabase {
     final queued = await (select(syncQueueEntries)
           ..where((t) => t.ownerUid.equals(ownerUid)))
         .get();
+    // An unrecovered losing edit exists nowhere but this device (the
+    // canonical row was replaced, the queue row for the old edit is gone),
+    // so it blocks sign-out exactly like other unbacked-up rider data.
+    final conflicts = await (select(syncConflicts)
+          ..where((t) => t.resolved.equals(false)))
+        .get();
     return RiderDirtyState(
       unresolvedCaptures: captures.length,
       pendingFillUps: fills.length,
       queuedWrites: queued.length,
+      unresolvedConflicts: conflicts.length,
     );
   }
 }

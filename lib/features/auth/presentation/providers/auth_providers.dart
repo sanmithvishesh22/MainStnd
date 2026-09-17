@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/sync/backend_sync_writer.dart';
 import '../../data/auth_repository.dart';
 import '../../data/user_profile_repository.dart';
 import '../../domain/auth_user.dart';
@@ -63,3 +64,16 @@ final defaultBikeIdStreamProvider =
       final repo = ref.watch(userProfileRepositoryProvider);
       return repo.watchDefaultBikeId(uid);
     });
+
+/// T-301 backend write transport (D301-B1/B2).
+///
+/// Lives here — not in fuel providers — because only the auth feature may
+/// read the ID token, and features never import each other (Rules.md §8;
+/// features → core is allowed). The tear-off matches [TokenProvider]
+/// exactly. Endpoint is the cutover placeholder until deployment.
+final backendSyncWriterProvider = Provider<BackendSyncWriter>((ref) {
+  return BackendSyncWriter(
+    config: BackendConfig(endpoint: Uri.parse(t301SyncEndpoint)),
+    tokenProvider: ref.watch(authRepositoryProvider).getIdToken,
+  );
+});

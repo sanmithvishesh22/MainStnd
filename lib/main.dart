@@ -5,10 +5,13 @@ import 'firebase_options.dart';
 import 'core/firebase/firestore_config.dart';
 import 'core/sync/reference_data_hydrator.dart';
 import 'core/sync/sync_drain_coordinator.dart';
+import 'core/sync/sync_queue_processor.dart';
 import 'features/auth/domain/sign_out_guard.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
 import 'features/fuel/presentation/providers/fuel_providers.dart';
 import 'core/bikes/bike_repository.dart';
+import 'features/fuel/data/fill_up_pull_coordinator.dart';
+import 'features/fuel/data/fill_up_pull_source.dart';
 import 'features/maintenance/presentation/providers/maintenance_providers.dart';
 import 'features/maintenance/presentation/screens/add_bike_screen.dart';
 import 'features/maintenance/presentation/screens/bike_list_screen.dart';
@@ -24,7 +27,20 @@ Future<void> main() async {
   // Before anything reads or writes Firestore. See the function's own doc
   // comment for why the cache is off (T-102 criterion 3).
   configureFirestore();
-  final container = ProviderContainer();
+  // T-301 Slice 2 cutover: the production drain writes through the backend
+  // adapter instead of direct Firestore. Scoped override (not a provider
+  // edit) so the seam stays visible here at the composition root: fuel
+  // providers cannot import the auth-owned backend writer (Rules.md §8),
+  // and tests constructing their own containers are unaffected.
+  // Until the Worker deploys, pushes stay pending by design (local-first
+  // reads unaffected); see t301SyncEndpoint.
+  final container = ProviderContainer(overrides: [
+    syncQueueProcessorProvider.overrideWith((ref) => SyncQueueProcessor(
+          ref.watch(appDatabaseProvider),
+          ref.watch(syncWriterProvider),
+          backendWriter: ref.watch(backendSyncWriterProvider),
+        )),
+  ]);
   await container.read(authRepositoryProvider).initialize();
   runApp(
     UncontrolledProviderScope(
@@ -121,6 +137,13 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
   /// uid into the drain callback (T-201 D6) and reach the fuel providers.
   late final SyncDrainCoordinator _coordinator;
 
+  /// Inbound fill-up pull for this session (T-301 Slice 3). Built here for
+  /// the same composition reason: bike enumeration lives in core/bikes and
+  /// the session check in auth, and only this file may reach both. Reads
+  /// Firestore directly (D301-B7); failures are contained (watermark only
+  /// advances inside committed transactions).
+  late final FillUpPullCoordinator _pullCoordinator;
+
   @override
   void initState() {
     super.initState();
@@ -128,10 +151,23 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
     // The drain closure captures widget.uid, so the coordinator never reads
     // current auth (T-201 D6). The processor is app-scoped, so its per-uid
     // single-flight (T-201 D5) coalesces overlapping triggers.
+    final db = ref.read(appDatabaseProvider);
+    _pullCoordinator = FillUpPullCoordinator(
+      db: db,
+      pullPage: firestoreFillUpPage,
+      listBikeIds: (uid) => ref
+          .read(bikeRepositoryProvider)
+          .watchAll(uid)
+          .first
+          .then((bikes) => bikes.map((b) => b.bikeId).toList()),
+      currentUid: () =>
+          ref.read(authRepositoryProvider).currentUser?.uid,
+    );
     _coordinator = SyncDrainCoordinator(
       drain: () =>
           ref.read(syncQueueProcessorProvider).processPending(widget.uid),
       localWriteTrigger: ref.read(syncTriggerProvider),
+      onPull: () => _pullCoordinator.pullForUid(widget.uid),
     );
     _coordinator.start();
   }
