@@ -12,6 +12,8 @@ import 'features/fuel/presentation/providers/fuel_providers.dart';
 import 'core/bikes/bike_repository.dart';
 import 'features/fuel/data/fill_up_pull_coordinator.dart';
 import 'features/fuel/data/fill_up_pull_source.dart';
+import 'features/fuel/data/restore_coordinator.dart';
+import 'features/fuel/domain/models/restore_state.dart';
 import 'features/maintenance/presentation/providers/maintenance_providers.dart';
 import 'features/maintenance/presentation/screens/add_bike_screen.dart';
 import 'features/maintenance/presentation/screens/bike_list_screen.dart';
@@ -21,9 +23,7 @@ import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart'
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   // Before anything reads or writes Firestore. See the function's own doc
   // comment for why the cache is off (T-102 criterion 3).
   configureFirestore();
@@ -34,19 +34,20 @@ Future<void> main() async {
   // and tests constructing their own containers are unaffected.
   // Until the Worker deploys, pushes stay pending by design (local-first
   // reads unaffected); see t301SyncEndpoint.
-  final container = ProviderContainer(overrides: [
-    syncQueueProcessorProvider.overrideWith((ref) => SyncQueueProcessor(
+  final container = ProviderContainer(
+    overrides: [
+      syncQueueProcessorProvider.overrideWith(
+        (ref) => SyncQueueProcessor(
           ref.watch(appDatabaseProvider),
           ref.watch(syncWriterProvider),
           backendWriter: ref.watch(backendSyncWriterProvider),
-        )),
-  ]);
+        ),
+      ),
+    ],
+  );
   await container.read(authRepositoryProvider).initialize();
   runApp(
-    UncontrolledProviderScope(
-      container: container,
-      child: const MainStndApp(),
-    ),
+    UncontrolledProviderScope(container: container, child: const MainStndApp()),
   );
 }
 
@@ -57,10 +58,7 @@ class MainStndApp extends StatelessWidget {
     return MaterialApp(
       title: 'MainStnd',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorSchemeSeed: Colors.deepOrange,
-        useMaterial3: true,
-      ),
+      theme: ThemeData(colorSchemeSeed: Colors.deepOrange, useMaterial3: true),
       home: const _AuthGate(),
     );
   }
@@ -95,14 +93,14 @@ class _AuthGate extends ConsumerWidget {
             body: const Center(child: _TempDebugSignInForm()),
           );
         }
-        return _SignedInHome(uid: user.uid);
+        // Keyed by uid so a sign-in change remounts (fresh coordinators,
+        // fresh restore) instead of reusing the previous session's state.
+        return _SignedInHome(key: ValueKey(user.uid), uid: user.uid);
       },
-      loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      ),
-      error: (err, stack) => Scaffold(
-        body: Center(child: Text('Auth error: $err')),
-      ),
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (err, stack) =>
+          Scaffold(body: Center(child: Text('Auth error: $err'))),
     );
   }
 }
@@ -119,7 +117,7 @@ class _AuthGate extends ConsumerWidget {
 /// in `core`, so the cross-feature question Phase 1 had to ask is gone -- what
 /// remains is composition, which is this file's job.
 class _SignedInHome extends ConsumerStatefulWidget {
-  const _SignedInHome({required this.uid});
+  const _SignedInHome({super.key, required this.uid});
 
   final String uid;
 
@@ -144,6 +142,11 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
   /// advances inside committed transactions).
   late final FillUpPullCoordinator _pullCoordinator;
 
+  /// Fresh-device restore for this sign-in (T-302 Slice 2). Observes the
+  /// coordinator's ChangeNotifier to rebuild on state transitions; the
+  /// coordinator itself joins repeated starts into one run.
+  late final RestoreCoordinator _restoreCoordinator;
+
   @override
   void initState() {
     super.initState();
@@ -160,9 +163,30 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
           .watchAll(uid)
           .first
           .then((bikes) => bikes.map((b) => b.bikeId).toList()),
-      currentUid: () =>
-          ref.read(authRepositoryProvider).currentUser?.uid,
+      currentUid: () => ref.read(authRepositoryProvider).currentUser?.uid,
     );
+    _restoreCoordinator = RestoreCoordinator(
+      hydrator: ref.read(referenceDataHydratorProvider),
+      pullCoordinator: _pullCoordinator,
+      // Server-confirmed bike discovery (T-302 Slice 5 fix): the restore
+      // requires a server-confirmed snapshot because an offline Firestore
+      // stream can emit an empty snapshot when no local Firestore
+      // persistence exists; unconfirmed empty state must never become
+      // completedEmpty. Source.server throws when unreachable (never a
+      // silent []), and the coordinator bounds the read: either outcome
+      // lands in restore state, never in a false empty.
+      snapshotBikes: (uid) =>
+          ref.read(bikeRepositoryProvider).fetchBikesFromServer(uid),
+      isReferencePresent: () async =>
+          (await db.select(db.vehicles).get()).isNotEmpty,
+      currentUid: () => ref.read(authRepositoryProvider).currentUser?.uid,
+    );
+    _restoreCoordinator.addListener(_onRestoreState);
+    // Fire-and-forget: outcomes (including failure) land in
+    // _restoreCoordinator.state, which rebuilds this widget below.
+    // Signed-out states never reach this widget (see _AuthGate), so a
+    // restore always starts for exactly one authenticated uid.
+    _restoreCoordinator.start(widget.uid);
     _coordinator = SyncDrainCoordinator(
       drain: () =>
           ref.read(syncQueueProcessorProvider).processPending(widget.uid),
@@ -182,8 +206,13 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
   void dispose() {
     // The session-scoped triggers end with the session (T-201 D6).
     WidgetsBinding.instance.removeObserver(this);
+    _restoreCoordinator.removeListener(_onRestoreState);
     _coordinator.dispose();
     super.dispose();
+  }
+
+  void _onRestoreState() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _updateDefaultBikeId(String bikeId) {
@@ -235,14 +264,31 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
     );
 
     return bikesAsync.when(
-      loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      ),
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (err, _) => Scaffold(
         appBar: AppBar(title: const Text('MainStnd')),
         body: Center(child: Text('Error loading bikes: $err')),
       ),
       data: (bikes) {
+        final restore = _restoreCoordinator.state;
+
+        // T-302 Slice 2: the restore gate sits ahead of all bike routing.
+        // Until the restore completes, neither the bike list nor the
+        // "no bikes" home may render: both would present a partial or
+        // empty snapshot as final.
+        if (restore.status == RestoreStatus.failed) {
+          return _RestoreFailedScreen(
+            message: restore.error ?? 'Restore failed.',
+            signingOut: _signingOut,
+            onRetry: () => _restoreCoordinator.start(widget.uid),
+            onSignOut: _signOut,
+          );
+        }
+        if (!restore.isComplete) {
+          return _RestoreProgressScreen(state: restore);
+        }
+
         final String? defaultBikeId = defaultBikeIdAsync.valueOrNull;
 
         // No bikes -- go directly to Add Bike.
@@ -267,6 +313,103 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
           onSignOut: _signOut,
         );
       },
+    );
+  }
+}
+
+/// Shown while the fresh-device restore runs (T-302 Slice 2).
+///
+/// Distinct on purpose from both the loading spinner (auth/stream arrival)
+/// and the no-bikes home (genuinely empty account): this screen means
+/// history may still be arriving. Stage text names the current work;
+/// counts are completed bikes, never fabricated percentages.
+class _RestoreProgressScreen extends StatelessWidget {
+  const _RestoreProgressScreen({required this.state});
+
+  final RestoreState state;
+
+  String get _message {
+    switch (state.stage) {
+      case RestoreStage.reference:
+        return 'Loading reference data…';
+      case RestoreStage.bikes:
+        return 'Finding your bikes…';
+      case RestoreStage.fillUps:
+        final total = state.totalBikes;
+        final done = state.completedBikes.length;
+        final bike = state.currentBikeId;
+        if (bike != null && total != null) {
+          return 'Restoring $bike… ($done of $total bikes)';
+        }
+        return 'Restoring your history…';
+      case null:
+        return 'Preparing restore…';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('MainStnd')),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(_message, textAlign: TextAlign.center),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when restore fails (T-302 Slice 2). Names the failure, offers a
+/// retry that rejoins the idempotent run, and keeps sign-out reachable so
+/// a failed restore can never trap the rider.
+class _RestoreFailedScreen extends StatelessWidget {
+  const _RestoreFailedScreen({
+    required this.message,
+    required this.signingOut,
+    required this.onRetry,
+    required this.onSignOut,
+  });
+
+  final String message;
+  final bool signingOut;
+  final VoidCallback onRetry;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('MainStnd'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            tooltip: signingOut ? 'Signing out...' : 'Sign out',
+            onPressed: signingOut ? null : onSignOut,
+          ),
+        ],
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Could not finish restoring your history.\n$message',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: onRetry, child: const Text('Retry')),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -387,9 +530,9 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
   /// explicit resolution flow takes precedence over the D2 fallback: no
   /// silent reassignment, no silent `bikes.first` switch.
   bool get _needsResolution => defaultNeedsResolution(
-        bikes: widget.bikes,
-        defaultBikeId: widget.defaultBikeId,
-      );
+    bikes: widget.bikes,
+    defaultBikeId: widget.defaultBikeId,
+  );
 
   /// What the prompt was last shown for. Composite key (default + active
   /// set), so a second sale while resolved state is pending re-triggers
@@ -536,70 +679,71 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
       builder: (dialogContext) => PopScope(
         canPop: false,
         child: AlertDialog(
-        title: const Text('Choose your active bike'),
-        content: SizedBox(
-          width: double.maxFinite,
-          // Live stream, not the snapshot from when the prompt opened:
-          // a second sale while this prompt is up must immediately
-          // remove that bike from the choices (T-304 defect fix). The
-          // shared availableBikes filter applies on every rebuild.
-          child: Consumer(
-            builder: (context, ref, _) {
-              final bikesAsync = ref.watch(bikesStreamProvider(uid));
-              final bikes = bikesAsync.valueOrNull ?? widget.bikes;
-              final available = availableBikes(bikes);
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Your selected bike was marked as sold. '
-                    'Pick which bike to use from now on. '
-                    'The sold bike keeps all its history.',
-                  ),
-                  const SizedBox(height: 12),
-                  if (available.isEmpty)
+          title: const Text('Choose your active bike'),
+          content: SizedBox(
+            width: double.maxFinite,
+            // Live stream, not the snapshot from when the prompt opened:
+            // a second sale while this prompt is up must immediately
+            // remove that bike from the choices (T-304 defect fix). The
+            // shared availableBikes filter applies on every rebuild.
+            child: Consumer(
+              builder: (context, ref, _) {
+                final bikesAsync = ref.watch(bikesStreamProvider(uid));
+                final bikes = bikesAsync.valueOrNull ?? widget.bikes;
+                final available = availableBikes(bikes);
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     const Text(
-                      'No other bikes yet. Add a new bike to continue.',
-                    )
-                  else
-                    for (final bike in available)
-                      ListTile(
-                        title:
-                            Text(bike.registrationNumber ?? bike.vehicleId),
-                        onTap: () async {
-                          await widget.updateDefaultBikeId(bike.bikeId);
-                          if (dialogContext.mounted) {
-                            Navigator.of(dialogContext).pop();
-                          }
-                        },
-                      ),
-                ],
-              );
-            },
+                      'Your selected bike was marked as sold. '
+                      'Pick which bike to use from now on. '
+                      'The sold bike keeps all its history.',
+                    ),
+                    const SizedBox(height: 12),
+                    if (available.isEmpty)
+                      const Text(
+                        'No other bikes yet. Add a new bike to continue.',
+                      )
+                    else
+                      for (final bike in available)
+                        ListTile(
+                          title: Text(
+                            bike.registrationNumber ?? bike.vehicleId,
+                          ),
+                          onTap: () async {
+                            await widget.updateDefaultBikeId(bike.bikeId);
+                            if (dialogContext.mounted) {
+                              Navigator.of(dialogContext).pop();
+                            }
+                          },
+                        ),
+                  ],
+                );
+              },
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).push(
-                MaterialPageRoute(
-                  builder: (_) => AddBikeScreen(
-                    uid: uid,
-                    updateDefaultBikeId: widget.updateDefaultBikeId,
-                    // AddBike sets the new bike as default; then close
-                    // the resolution prompt behind it.
-                    onBikeAdded: (_) {
-                      Navigator.of(dialogContext).pop();
-                      Navigator.of(dialogContext).pop();
-                    },
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).push(
+                  MaterialPageRoute(
+                    builder: (_) => AddBikeScreen(
+                      uid: uid,
+                      updateDefaultBikeId: widget.updateDefaultBikeId,
+                      // AddBike sets the new bike as default; then close
+                      // the resolution prompt behind it.
+                      onBikeAdded: (_) {
+                        Navigator.of(dialogContext).pop();
+                        Navigator.of(dialogContext).pop();
+                      },
+                    ),
                   ),
-                ),
-              );
-            },
-            child: const Text('Add new bike'),
-          ),
-        ],
+                );
+              },
+              child: const Text('Add new bike'),
+            ),
+          ],
         ),
       ),
     );
@@ -615,7 +759,8 @@ class _TempDebugSignInForm extends ConsumerStatefulWidget {
   const _TempDebugSignInForm();
 
   @override
-  ConsumerState<_TempDebugSignInForm> createState() => _TempDebugSignInFormState();
+  ConsumerState<_TempDebugSignInForm> createState() =>
+      _TempDebugSignInFormState();
 }
 
 class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
@@ -655,10 +800,12 @@ class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
       _error = null;
     });
     try {
-      await ref.read(authRepositoryProvider).signUpWithEmail(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-      );
+      await ref
+          .read(authRepositoryProvider)
+          .signUpWithEmail(
+            email: _emailController.text.trim(),
+            password: _passwordController.text,
+          );
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
@@ -677,9 +824,9 @@ class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
       _error = null;
     });
     try {
-      await ref.read(authRepositoryProvider).sendPasswordResetEmail(
-        email: email,
-      );
+      await ref
+          .read(authRepositoryProvider)
+          .sendPasswordResetEmail(email: email);
       if (mounted) setState(() => _error = 'Password reset email sent.');
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -742,7 +889,8 @@ class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
             onPressed: _busy ? null : _signIn,
             child: _busy
                 ? const SizedBox(
-                    height: 16, width: 16,
+                    height: 16,
+                    width: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Text('Sign in'),

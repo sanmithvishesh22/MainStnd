@@ -18,10 +18,7 @@ import '../firestore/timestamps.dart';
 /// (`BikeStatus.sold.name == 'sold'`), so there is no mapping table to
 /// drift from the rules allowlist. `status` is lifecycle state only --
 /// the UI-selected bike remains `defaultBikeId` on the user profile.
-enum BikeStatus {
-  active,
-  sold,
-}
+enum BikeStatus { active, sold }
 
 /// A `users/{userId}/bikes/{bikeId}` Firestore document.
 class Bike {
@@ -67,9 +64,7 @@ class Bike {
   factory Bike.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
     if (data == null) {
-      throw StateError(
-        'Bike.fromFirestore called on a non-existent document',
-      );
+      throw StateError('Bike.fromFirestore called on a non-existent document');
     }
     final rawStatus = data['status'] as String?;
     final BikeStatus status;
@@ -136,8 +131,7 @@ String? effectiveActiveBikeId({
 }) {
   final active = availableBikes(bikes);
   if (active.isEmpty) return null;
-  if (defaultBikeId != null &&
-      active.any((b) => b.bikeId == defaultBikeId)) {
+  if (defaultBikeId != null && active.any((b) => b.bikeId == defaultBikeId)) {
     return defaultBikeId;
   }
   return active.first.bikeId;
@@ -187,23 +181,37 @@ class BikeRepository {
   /// effects. Direct Firestore write, online-only -- D3 keeps offline
   /// bike operations out of scope.
   Future<void> markSold({required String uid, required String bikeId}) {
-    return _collection(uid).doc(bikeId).update({
-      'status': BikeStatus.sold.name,
-    });
+    return _collection(
+      uid,
+    ).doc(bikeId).update({'status': BikeStatus.sold.name});
   }
 
   /// All bikes for a user. The stream fires on any change to the collection.
   Stream<List<Bike>> watchAll(String uid) {
-    return _collection(uid)
-        .snapshots()
-        .map((snapshot) => snapshot.docs.map(Bike.fromFirestore).toList());
+    return _collection(uid).snapshots().map(
+      (snapshot) => snapshot.docs.map(Bike.fromFirestore).toList(),
+    );
+  }
+
+  /// Server-confirmed bike discovery for restore (T-302 Slice 5 fix).
+  ///
+  /// Reads `users/{uid}/bikes` straight from the server, bypassing the
+  /// listener path: with Firestore persistence disabled an offline
+  /// `snapshots()` listener can emit an immediate `[]` that is NOT server
+  /// state, and the restore must never read that as "no bikes".
+  /// `Source.server` generates an error when the server cannot be reached
+  /// (never a silent offline `[]`), so `[]` here means genuinely-no-bikes
+  /// and unavailability surfaces as a throw. Read-only and unstored: the
+  /// result is returned, never persisted (T-302 D1).
+  Future<List<Bike>> fetchBikesFromServer(String uid) async {
+    final snapshot = await _collection(
+      uid,
+    ).get(const GetOptions(source: Source.server));
+    return snapshot.docs.map(Bike.fromFirestore).toList();
   }
 
   /// A single bike document.
   Stream<Bike> watch({required String uid, required String bikeId}) {
-    return _collection(uid)
-        .doc(bikeId)
-        .snapshots()
-        .map(Bike.fromFirestore);
+    return _collection(uid).doc(bikeId).snapshots().map(Bike.fromFirestore);
   }
 }

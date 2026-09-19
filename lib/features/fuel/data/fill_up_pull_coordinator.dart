@@ -78,6 +78,12 @@ class FillUpPullCoordinator {
     });
   }
 
+  /// Pulls one bike's fill-ups with identical semantics to [_run]'s loop.
+  /// Public for the restore orchestrator (T-302), which sequences bikes
+  /// itself for progress; not single-flighted here — the caller serializes.
+  Future<void> pullBike(String uid, String bikeId) =>
+      _pullBike(uid, bikeId);
+
   Future<void> _run(String uid) async {
     if (_currentUid() != uid) return;
     final bikeIds = await _listBikeIds(uid).timeout(queryTimeout);
@@ -170,11 +176,19 @@ class FillUpPullCoordinator {
         after: cursor,
       );
       if (page.isEmpty) return;
-      // Defensive: a null can only appear here if the collection head was
-      // raced by a concurrent legacy write mid-run; skip it (the next
-      // run's head-check collects it) rather than committing it as
-      // stamped.
-      final stamped = page.where((d) => _remoteTs(d) != null).toList();
+      // A null can only appear here if the collection head was raced by
+      // a concurrent legacy write mid-run. Validate to tell a genuine
+      // straggler (skipped; the next run's head-check collects it) from
+      // a malformed document (aborts loudly via fromMap, never silently
+      // converted into success).
+      final stamped = <RemoteFillUpDoc>[];
+      for (final doc in page) {
+        if (_remoteTs(doc) != null) {
+          stamped.add(doc);
+        } else {
+          FillUp.fromMap(doc.id, doc.data);
+        }
+      }
       if (stamped.isEmpty) return;
       await _commitPage(uid, bikeId, scope, stamped, advanceCursor: true);
       final last = stamped.last;
