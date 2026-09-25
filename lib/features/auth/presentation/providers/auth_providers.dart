@@ -59,11 +59,31 @@ final userProfileBootstrapProvider = FutureProvider<void>((ref) async {
 
 /// Streams the current user's defaultBikeId. The composition root watches this
 /// to decide which bike is labelled "Default" in the list.
-final defaultBikeIdStreamProvider =
-    StreamProvider.family<String?, String>((ref, uid) {
+///
+/// autoDispose: this owns an auth-gated Firestore listener (`users/{uid}`
+/// document), so its lifetime must end with the signed-in session.
+/// Otherwise the subscription survives sign-out, the backend re-evaluates
+/// it with null auth (PERMISSION_DENIED), and the latched error poisons
+/// the next sign-in with the same uid instead of a fresh listener.
+final defaultBikeIdStreamProvider = StreamProvider.autoDispose
+    .family<String?, String>((ref, uid) {
       final repo = ref.watch(userProfileRepositoryProvider);
       return repo.watchDefaultBikeId(uid);
     });
+
+/// Streams the rider-chosen MainStnd username, if set. The composition
+/// root watches this to decide between the username-setup screen
+/// (first-time user) and the dashboard (returning user with a username).
+///
+/// autoDispose, same reason as [defaultBikeIdStreamProvider]: auth-gated
+/// Firestore listener, must not outlive the signed-in session.
+final usernameProvider = StreamProvider.autoDispose.family<String?, String>((
+  ref,
+  uid,
+) {
+  final repo = ref.watch(userProfileRepositoryProvider);
+  return repo.watchUsername(uid);
+});
 
 /// T-301 backend write transport (D301-B1/B2).
 ///

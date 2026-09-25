@@ -53,8 +53,14 @@ final vehicleResolverProvider = Provider<VehicleResolver>((ref) {
 // ---------------------------------------------------------------
 
 /// Streams all bikes for a user.
+///
+/// autoDispose: this owns an auth-gated Firestore listener, so its
+/// lifetime must end with the signed-in session. Otherwise the
+/// subscription survives sign-out, the backend re-evaluates it with
+/// null auth (PERMISSION_DENIED), and the latched error poisons the
+/// next sign-in with the same uid instead of a fresh listener.
 final bikesStreamProvider =
-    StreamProvider.family<List<Bike>, String>((ref, uid) {
+    StreamProvider.autoDispose.family<List<Bike>, String>((ref, uid) {
       final repo = ref.watch(bikeRepositoryProvider);
       return repo.watchAll(uid);
     });
@@ -68,8 +74,11 @@ final bikesStreamProvider =
 /// `auth_providers.dart` and the pre-commit allowlist entry that permitted
 /// it is gone with it. There is no null case left to handle: a caller with
 /// no uid has nothing to ask for.
+///
+/// autoDispose, same reason as [bikesStreamProvider]: auth-gated
+/// Firestore listener, must not outlive the signed-in session.
 final bikeStreamProvider =
-    StreamProvider.family<Bike, ({String uid, String bikeId})>((
+    StreamProvider.autoDispose.family<Bike, ({String uid, String bikeId})>((
       ref,
       key,
     ) {
@@ -97,8 +106,10 @@ final serviceIntervalRuleProvider =
       return repo.fetch(vehicleId);
     });
 
+/// autoDispose, same reason as [bikesStreamProvider]: auth-gated
+/// Firestore listener, must not outlive the signed-in session.
 final serviceRecordsStreamProvider =
-    StreamProvider.family<List<ServiceRecord>, ({String uid, String bikeId})>((
+    StreamProvider.autoDispose.family<List<ServiceRecord>, ({String uid, String bikeId})>((
       ref,
       key,
     ) {

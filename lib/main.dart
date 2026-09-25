@@ -8,6 +8,8 @@ import 'core/sync/sync_drain_coordinator.dart';
 import 'core/sync/sync_queue_processor.dart';
 import 'features/auth/domain/sign_out_guard.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
+import 'features/auth/presentation/screens/login_screen.dart';
+import 'features/auth/presentation/screens/username_screen.dart';
 import 'features/fuel/presentation/providers/fuel_providers.dart';
 import 'core/bikes/bike_repository.dart';
 import 'features/fuel/data/fill_up_pull_coordinator.dart';
@@ -90,12 +92,46 @@ class _AuthGate extends ConsumerWidget {
         if (user == null) {
           return Scaffold(
             appBar: AppBar(title: const Text('MainStnd')),
-            body: const Center(child: _TempDebugSignInForm()),
+            body: const Center(child: LoginScreen()),
           );
         }
-        // Keyed by uid so a sign-in change remounts (fresh coordinators,
-        // fresh restore) instead of reusing the previous session's state.
-        return _SignedInHome(key: ValueKey(user.uid), uid: user.uid);
+        // First-time Google users have no MainStnd username yet: route
+        // them to username setup. Returning users (username present) go
+        // straight to the dashboard. Auth state stays the source of
+        // truth — no manual flags, no manual navigation.
+        final usernameAsync = ref.watch(usernameProvider(user.uid));
+        return usernameAsync.when(
+          data: (username) {
+            if (username == null || username.isEmpty) {
+              return Scaffold(
+                appBar: AppBar(title: const Text('MainStnd')),
+                body: Center(child: UsernameScreen(uid: user.uid)),
+              );
+            }
+            // Keyed by uid so a sign-in change remounts (fresh coordinators,
+            // fresh restore) instead of reusing the previous session's state.
+            return _SignedInHome(key: ValueKey(user.uid), uid: user.uid);
+          },
+          loading: () =>
+              const Scaffold(body: Center(child: CircularProgressIndicator())),
+          error: (err, stack) => Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text("We couldn't load your profile. "
+                      'Please try again.'),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: () =>
+                        ref.invalidate(usernameProvider(user.uid)),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
       },
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
@@ -745,172 +781,6 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// TEMP-DEBUG -- not real login UI. Delete once the teammate builds
-/// the actual sign-in screen(s) (per mainstnd-auth-requirements.md:
-/// Phone, Google, Email/Password). This wires email/password (sign-in,
-/// sign-up, password reset) and Google sign-in, only to make it possible
-/// to reach a signed-in state for testing without waiting on that UI work.
-class _TempDebugSignInForm extends ConsumerStatefulWidget {
-  const _TempDebugSignInForm();
-
-  @override
-  ConsumerState<_TempDebugSignInForm> createState() =>
-      _TempDebugSignInFormState();
-}
-
-class _TempDebugSignInFormState extends ConsumerState<_TempDebugSignInForm> {
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  String? _error;
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _signIn() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final repo = ref.read(authRepositoryProvider);
-      await repo.signInWithEmail(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-      );
-    } catch (e) {
-      setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _signUp() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await ref
-          .read(authRepositoryProvider)
-          .signUpWithEmail(
-            email: _emailController.text.trim(),
-            password: _passwordController.text,
-          );
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _resetPassword() async {
-    final email = _emailController.text.trim();
-    if (email.isEmpty) {
-      setState(() => _error = 'Enter an email address first.');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await ref
-          .read(authRepositoryProvider)
-          .sendPasswordResetEmail(email: email);
-      if (mounted) setState(() => _error = 'Password reset email sent.');
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _signInWithGoogle() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final result = await ref.read(authRepositoryProvider).signInWithGoogle();
-      if (result == null && mounted) {
-        setState(() => _error = 'Google sign-in cancelled.');
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Signed out — auth repository is wired and ready.\n\n'
-            '[TEMP-DEBUG] sign in below to test against real data. '
-            'Create a test user first in the Firebase console '
-            '(Authentication tab → Add user).',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _emailController,
-            decoration: const InputDecoration(labelText: 'Email'),
-            keyboardType: TextInputType.emailAddress,
-          ),
-          TextField(
-            controller: _passwordController,
-            decoration: const InputDecoration(labelText: 'Password'),
-            obscureText: true,
-          ),
-          const SizedBox(height: 16),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(_error!, style: const TextStyle(color: Colors.red)),
-            ),
-          ElevatedButton(
-            onPressed: _busy ? null : _signIn,
-            child: _busy
-                ? const SizedBox(
-                    height: 16,
-                    width: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Sign in'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: _busy ? null : _signUp,
-            child: const Text('[TEMP] Create account'),
-          ),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: _busy ? null : _resetPassword,
-            child: const Text('[TEMP] Reset password'),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: _busy ? null : _signInWithGoogle,
-            child: const Text('[TEMP] Sign in with Google'),
-          ),
-        ],
       ),
     );
   }

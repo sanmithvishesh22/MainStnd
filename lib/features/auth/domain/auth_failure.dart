@@ -48,6 +48,13 @@ class AuthFailure implements Exception {
           code: 'weak-password',
           message: 'Choose a stronger password (at least 6 characters).',
         );
+      case 'operation-not-allowed':
+        return const AuthFailure(
+          code: 'operation-not-allowed',
+          message:
+              'Email/password sign-in is currently unavailable. '
+              'Please try again later.',
+        );
       case 'invalid-email':
         return const AuthFailure(
           code: 'invalid-email',

@@ -39,6 +39,9 @@ class UserProfileRepository {
         'displayName': user.displayName,
         'phoneNumber': user.phoneNumber,
         'email': user.email,
+        // MainStnd username (chosen by the rider after first Google
+        // sign-in, not the Google display name). Null until chosen.
+        'username': null,
         'createdAt': FieldValue.serverTimestamp(),
         'defaultBikeId': null,
       });
@@ -48,15 +51,34 @@ class UserProfileRepository {
   /// Streams the defaultBikeId field from the user profile. Returns null when
   /// the profile does not exist yet or the field is absent/null.
   Stream<String?> watchDefaultBikeId(String uid) {
-    return _firestore
-        .collection('users')
-        .doc(uid)
-        .snapshots()
-        .map((doc) {
-          final data = doc.data();
-          if (data == null) return null;
-          return data['defaultBikeId'] as String?;
-        });
+    return _firestore.collection('users').doc(uid).snapshots().map((doc) {
+      final data = doc.data();
+      if (data == null) return null;
+      return data['defaultBikeId'] as String?;
+    });
+  }
+
+  /// Streams the MainStnd username field from the user profile. Null when
+  /// the profile does not exist yet, the field is absent/null (username
+  /// not chosen yet), or it is an empty string.
+  Stream<String?> watchUsername(String uid) {
+    return _firestore.collection('users').doc(uid).snapshots().map((doc) {
+      final data = doc.data();
+      if (data == null) return null;
+      final username = data['username'] as String?;
+      if (username == null || username.isEmpty) return null;
+      return username;
+    });
+  }
+
+  /// Saves the rider-chosen MainStnd username. This is an application
+  /// profile field keyed by Firebase UID — never an auth credential, and
+  /// never used to look up an account. Owner-only write, already permitted
+  /// by firestore.rules; no rules change needed.
+  Future<void> setUsername({required String uid, required String username}) {
+    return _firestore.collection('users').doc(uid).update({
+      'username': username,
+    });
   }
 
   /// Sets the user's default bike. Called from the composition root after a

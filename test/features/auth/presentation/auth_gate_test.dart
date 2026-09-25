@@ -1,0 +1,79 @@
+// AuthGate routing tests through the real app root.
+//
+// Verifies the authoritative chain (Firebase Auth state →
+// authStateChangesProvider → AuthGate → signed-out / username-setup /
+// dashboard) without touching Firebase: providers are overridden with
+// scripted streams. The returning-user leg (username present →
+// _SignedInHome) exercises pre-existing, unchanged dashboard wiring, so
+// it is intentionally not pumped here.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mainstnd/core/sync/reference_data_hydrator.dart';
+import 'package:mainstnd/features/auth/domain/auth_user.dart';
+import 'package:mainstnd/features/auth/presentation/providers/auth_providers.dart';
+import 'package:mainstnd/main.dart';
+
+const _user = AuthUser(uid: 'uid-1', email: 'rider@example.com');
+
+Future<void> _pumpApp(
+  WidgetTester tester, {
+  AuthUser? user,
+  String? username,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        authStateChangesProvider.overrideWith((ref) => Stream.value(user)),
+        // Side-effect providers that would otherwise reach Firestore.
+        userProfileBootstrapProvider.overrideWith((ref) async {}),
+        referenceDataRefreshProvider.overrideWith((ref) async {}),
+        if (user != null)
+          usernameProvider(
+            user.uid,
+          ).overrideWith((ref) => Stream.value(username)),
+      ],
+      child: const MainStndApp(),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('signed out shows login, never dashboard or username setup', (
+    tester,
+  ) async {
+    await _pumpApp(tester, user: null);
+
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Choose your username'), findsNothing);
+  });
+
+  testWidgets('signed-out login offers email sign-in and account creation', (
+    tester,
+  ) async {
+    await _pumpApp(tester, user: null);
+
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('Create account'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(2));
+  });
+
+  testWidgets('signed in without username shows username setup', (
+    tester,
+  ) async {
+    await _pumpApp(tester, user: _user, username: null);
+
+    expect(find.text('Choose your username'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsNothing);
+  });
+
+  testWidgets('signed in without username shows it even with empty profile', (
+    tester,
+  ) async {
+    await _pumpApp(tester, user: _user, username: '');
+
+    expect(find.text('Choose your username'), findsOneWidget);
+  });
+}
