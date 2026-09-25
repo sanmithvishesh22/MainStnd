@@ -45,7 +45,7 @@ void main() {
     // than on construction. This is what triggers it.
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 9);
+    expect(db.schemaVersion, 10);
 
     final List<QueryRow> rows = await db
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -305,7 +305,7 @@ void main() {
     final QueryRow version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.read<int>('user_version'), 9);
+    expect(version.read<int>('user_version'), 10);
   });
 
   test('the migrated capture table enforces the CHECK constraint', () async {
@@ -371,11 +371,11 @@ void main() {
   // ---------------------------------------------------------------------------
 
   group('T-201 Slice 1 — FillUps and SyncQueueEntries schema', () {
-    test('schema version is 9 after a fresh open', () async {
+    test('schema version is 10 after a fresh open', () async {
       final AppDatabase db = openDatabase();
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 9);
+      expect(db.schemaVersion, 10);
     });
 
     test(
@@ -624,7 +624,7 @@ void main() {
         final versionRow = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(versionRow.read<int>('user_version'), 9);
+        expect(versionRow.read<int>('user_version'), 10);
       },
     );
 
@@ -725,7 +725,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 9);
+        expect(version.read<int>('user_version'), 10);
       },
     );
 
@@ -791,7 +791,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 9);
+        expect(version.read<int>('user_version'), 10);
       },
     );
   });
@@ -899,7 +899,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 9);
+        expect(version.read<int>('user_version'), 10);
       },
     );
   });
@@ -956,7 +956,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 9);
+        expect(version.read<int>('user_version'), 10);
       },
     );
   });
@@ -1014,7 +1014,62 @@ void main() {
 
       final version =
           await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 9);
+      expect(version.read<int>('user_version'), 10);
+    });
+  });
+
+  // T-303 Slice 2 — v10 auth-halt marker table (auth_halt_markers)
+  // ---------------------------------------------------------------------------
+
+  group('T-303 Slice 2 — v10 auth halt markers', () {
+    test('v9 → v10 creates the marker table and preserves existing rows',
+        () async {
+      // A genuine v9 file: open the current schema and take away the
+      // table v10 adds.
+      final AppDatabase v9 = openDatabase();
+      await v9.into(v9.fillUps).insert(
+            FillUpsCompanion.insert(
+              id: 'fillup-1',
+              timestamp: DateTime(2026, 9, 1, 10),
+              litres: 10.5,
+              odometerKm: 5000,
+              updatedAt: DateTime(2026, 9, 1, 10),
+            ),
+          );
+      await v9.customStatement('DROP TABLE auth_halt_markers');
+      await v9.customStatement('PRAGMA user_version = 9');
+      await v9.close();
+
+      // Reopening runs onUpgrade: the file says 9, the code says 10.
+      final AppDatabase upgraded = openDatabase();
+      addTearDown(upgraded.close);
+      await upgraded.customSelect('SELECT 1').get();
+
+      final tables = (await upgraded
+              .customSelect(
+                  "SELECT name FROM sqlite_master WHERE type = 'table'")
+              .get())
+          .map((r) => r.read<String>('name'))
+          .toList();
+      expect(tables, contains('auth_halt_markers'));
+
+      // Pre-existing rows survived.
+      expect(await upgraded.select(upgraded.fillUps).get(), hasLength(1));
+
+      // The new table is writable with the v10 schema, one row per owner.
+      await upgraded.into(upgraded.authHaltMarkers).insert(
+            AuthHaltMarkersCompanion.insert(
+              ownerUid: 'uid-1',
+              haltedAt: DateTime(2026, 9, 21, 10),
+              armingSource: 'second401',
+            ),
+          );
+      expect(await upgraded.select(upgraded.authHaltMarkers).get(),
+          hasLength(1));
+
+      final version =
+          await upgraded.customSelect('PRAGMA user_version').getSingle();
+      expect(version.read<int>('user_version'), 10);
     });
   });
 }

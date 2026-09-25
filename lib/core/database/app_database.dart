@@ -484,6 +484,31 @@ class SyncQueueEntries extends Table {
   DateTimeColumn get lastAttemptedAt => dateTime().nullable()();
 }
 
+/// Durable per-owner auth-revocation halt marker (T-303 Slice 2, D2).
+///
+/// One row per owner whose sync drain proved session-revoked (second 401
+/// after refresh, or null session mid-drain). While a row exists, that
+/// owner's drain stays halted with queue rows pending and counters frozen;
+/// absence means zero behavior change. Survives kill/restart; wiped on
+/// sign-out with all other rider data (a clean sign-out implies no dirty
+/// rows, hence no live halt — a stale marker must never block a future
+/// drain for the same UID).
+class AuthHaltMarkers extends Table {
+  /// The halted owner's Firebase UID. Primary key: one halt per owner.
+  TextColumn get ownerUid => text()();
+
+  /// Device-clock time the halt armed (bookkeeping only, never a cursor).
+  DateTimeColumn get haltedAt => dateTime()();
+
+  /// Which proof armed it (`AuthRevokeSource` name): `second401` or
+  /// `nullSession`. Fixed strings, never parsed back into behavior beyond
+  /// distinguishing the two arming paths.
+  TextColumn get armingSource => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {ownerUid};
+}
+
 // ---------------------------------------------------------------------------
 // D3b write-barrier mutex (T-201 Slice 2)
 // ---------------------------------------------------------------------------
@@ -539,6 +564,7 @@ class _RiderWriteMutex {
     RiderMetrics,
     SyncWatermarks,
     SyncConflicts,
+    AuthHaltMarkers,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -555,8 +581,9 @@ class AppDatabase extends _$AppDatabase {
   /// v5 adds `fill_ups.odometer_was_reset` (T-202).
   /// v6 adds `sync_queue_entries.failure_code` (T-203).
   /// v7 adds `fill_ups.bike_id`, nullable (T-304 Slice 1, T-304 D1).
+  /// v10 adds `auth_halt_markers` (T-303 Slice 2, D2).
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -609,6 +636,11 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(syncWatermarks);
         await m.createTable(syncConflicts);
       }
+      // v10 adds the T-303 auth-halt marker table. It never existed
+      // before, so every device below v10 creates it.
+      if (from < 10) {
+        await m.createTable(authHaltMarkers);
+      }
     },
   );
 
@@ -649,6 +681,9 @@ class AppDatabase extends _$AppDatabase {
   ///
   /// When a future ticket adds a new rider-owned table it must also add a
   /// delete call here -- this method is the canonical list of rider data.
+  /// (T-303 Slice 2 adds the halt marker: a clean sign-out implies no
+  /// dirty rows and hence no live halt, so a stale marker must never
+  /// survive to block a future drain for the same UID.)
   Future<void> clearRiderData() => transaction(() async {
     await delete(unresolvedBikeCaptures).go();
     await delete(fillUps).go();
@@ -656,6 +691,7 @@ class AppDatabase extends _$AppDatabase {
     await delete(riderMetrics).go();
     await delete(syncWatermarks).go();
     await delete(syncConflicts).go();
+    await delete(authHaltMarkers).go();
   });
 
   /// Counts rider-owned rows that have not been confirmed backed up (T-110

@@ -105,6 +105,12 @@ class BackendSyncWriter {
   ///
   /// Throws [SyncFailure]: terminal (permissionDenied/invalidArgument)
   /// stops the row; anything else stays pending. Never throws the token.
+  ///
+  /// Session-terminal cases (second 401, null token) throw
+  /// [SessionRevokedFailure]: identical code/detail contract, with the
+  /// subtype marking it for the owner-drain halt interpreter (T-303 D1).
+  /// Transport behavior — envelope, refresh count, retry count, HTTP —
+  /// is unchanged by the marking.
   Future<BackendWriteOutcome> writeEntry({
     required SyncQueueEntryRow entry,
     required String path,
@@ -120,8 +126,8 @@ class BackendSyncWriter {
       final retry = _buildRequest(entry, path, payload, refreshed);
       response = await _post(retry);
       if (response.statusCode == 401) {
-        throw const SyncFailure(
-          SyncFailureCode.permissionDenied,
+        throw const SessionRevokedFailure(
+          source: AuthRevokeSource.second401,
           detail: 'backend rejected refreshed session',
         );
       }
@@ -135,8 +141,9 @@ class BackendSyncWriter {
     if (token == null || token.isEmpty) {
       // No session: terminal, like permission-denied halting the drain.
       // The token value (absent) cannot leak because there is none.
-      throw const SyncFailure(
-        SyncFailureCode.permissionDenied,
+      // Marked session-revoked (T-303 D1): same contract, halt signal.
+      throw const SessionRevokedFailure(
+        source: AuthRevokeSource.nullSession,
         detail: 'no Firebase session for backend write',
       );
     }

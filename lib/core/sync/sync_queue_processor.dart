@@ -60,6 +60,17 @@ String _collectionName(String entityType) {
 const String _statusPending = 'pending';
 const String _statusFailed = 'failed';
 
+/// Proof that the D2 clear condition held, supplied by Slice 3 recovery:
+/// the owning UID re-authenticated and a drain pass completed with no
+/// auth-terminal failure. Carried as a value (not a bare UID) so a call
+/// site cannot clear by naming an owner alone.
+class AuthRecoveryProof {
+  const AuthRecoveryProof({required this.ownerUid});
+
+  /// The UID that re-authenticated and proved a clean drain pass.
+  final String ownerUid;
+}
+
 class SyncQueueProcessor {
   SyncQueueProcessor(this._db, this._write, {this._backendWriter});
 
@@ -89,13 +100,99 @@ class SyncQueueProcessor {
   /// is held around the network I/O (T-201 D5).
   final Map<String, Future<void>> _inFlight = <String, Future<void>>{};
 
+  /// Owner UIDs whose drain is halted on session revocation (T-303 D1/D8).
+  /// Backed by the durable `auth_halt_markers` table (T-303 Slice 2, D2):
+  /// this set is its loaded in-process view. While an owner is present,
+  /// no queued entry for that owner is sent, selected, or retried; rows
+  /// stay `pending` with frozen counters so re-authentication resumes
+  /// them. Keyed by owner, so one rider's halt never affects another's
+  /// drain, and rows never change owner.
+  final Set<String> _authHaltedOwners = <String>{};
+
+  /// Whether the durable halt markers have been loaded into [_authHaltedOwners]
+  /// yet in this process (T-303 Slice 2, D2). Loaded lazily on first drain
+  /// interaction so construction stays synchronous; arm/clear write through
+  /// to both, keeping the cache coherent without invalidation.
+  bool _haltsLoaded = false;
+
+  /// Whether [ownerUid]'s drain is currently halted on session revocation.
+  /// Observation seam for tests and (later) the recovery UI. Reflects the
+  /// loaded durable state; ground truth lives in `auth_halt_markers`.
+  bool isAuthHalted(String ownerUid) => _authHaltedOwners.contains(ownerUid);
+
+  /// Loads durable halt markers into the in-process gate (T-303 Slice 2,
+  /// D2). Runs once per instance, on first drain interaction, so a fresh
+  /// process reconstructs halts without issuing any backend call. Arm and
+  /// clear write through to both representations, so no invalidation is
+  /// needed afterwards.
+  Future<void> _ensureHaltsLoaded() async {
+    if (_haltsLoaded) return;
+    final rows = await _db.select(_db.authHaltMarkers).get();
+    _authHaltedOwners.addAll(rows.map((r) => r.ownerUid));
+    _haltsLoaded = true;
+  }
+
+  /// Arms (or re-arms) the durable halt for [ownerUid] (T-303 Slice 2, D2).
+  ///
+  /// Single-statement upsert: one row per owner by primary key, so
+  /// concurrent arms converge on one logical marker with the latest
+  /// arming source. Consistency-first ordering — the durable write lands
+  /// before the in-memory flag: if the write itself fails, no halt is
+  /// recorded anywhere and the safe direction (retry, never a halt the
+  /// next launch cannot see) holds. Crash between the two is unobservable
+  /// (the process is gone either way) and restart reloads from the table.
+  Future<void> _armAuthHalt(String ownerUid, AuthRevokeSource source) async {
+    try {
+      await _db
+          .into(_db.authHaltMarkers)
+          .insertOnConflictUpdate(
+            AuthHaltMarkersCompanion.insert(
+              ownerUid: ownerUid,
+              haltedAt: DateTime.now(),
+              armingSource: source.name,
+            ),
+          );
+    } catch (_) {
+      return;
+    }
+    _authHaltedOwners.add(ownerUid);
+  }
+
+  /// Clears [ownerUid]'s halt marker once the D2 condition provably held,
+  /// attested by [proof] (Slice 3 recovery supplies it). Returns true iff
+  /// a marker existed and the proof names the same owner; false leaves
+  /// everything untouched. A proof for another owner can never clear this
+  /// owner's marker, and mere authentication (without proof) clears
+  /// nothing — there is no other clearing path.
+  Future<bool> clearAuthHalt({
+    required String ownerUid,
+    required AuthRecoveryProof proof,
+  }) async {
+    if (proof.ownerUid != ownerUid) return false;
+    final deleted =
+        await (_db.delete(
+          _db.authHaltMarkers,
+        )..where((t) => t.ownerUid.equals(ownerUid))).go();
+    if (deleted == 0) return false;
+    _authHaltedOwners.remove(ownerUid);
+    return true;
+  }
+
   /// Processes all pending queue entries for [ownerUid], single-flighted per
   /// uid (T-201 D5). Skips entries still within their backoff window. 'failed'
   /// rows are terminal and are never selected (T-203 D6).
   ///
+  /// Returns immediately — without touching the database — when the owner
+  /// is auth-halted (T-303 D8): halted rows are retained, not retried.
+  ///
   /// Returns normally regardless of individual push failures; a pass that
   /// throws still clears the in-flight entry via [Future.whenComplete].
   Future<void> processPending(String ownerUid) {
+    // Fast path: already-known halt short-circuits without touching the
+    // database (T-303 D8). First-ever interaction loads durable state
+    // inside [_run] before any backend call, so overlapping callers still
+    // join the identical in-flight Future (T-201 D5).
+    if (_authHaltedOwners.contains(ownerUid)) return Future<void>.value();
     // Block body (not `=> _inFlight.remove(...)`): whenComplete awaits any
     // Future its action returns, and Map.remove returns the very Future being
     // completed here — an arrow would make it await itself and hang. The block
@@ -106,6 +203,10 @@ class SyncQueueProcessor {
   }
 
   Future<void> _run(String ownerUid) async {
+    // Durable halt reconstructs here on first pass, before any backend
+    // call, so a fresh process observes halts (T-303 Slice 2, D2).
+    await _ensureHaltsLoaded();
+    if (_authHaltedOwners.contains(ownerUid)) return;
     final entries = await (_db.select(_db.syncQueueEntries)
           ..where(
             (t) => Expression.and([
@@ -118,6 +219,13 @@ class SyncQueueProcessor {
     final now = DateTime.now();
 
     for (final entry in entries) {
+      // Halt gate (T-303 D1/D8): once this owner's session proves revoked,
+      // the rest of the pass stops here — later entries receive zero
+      // backend calls and frozen counters. Checked per entry (not just per
+      // pass) so the entry that armed the halt is immediately followed by
+      // silence within the same pass.
+      if (_authHaltedOwners.contains(entry.ownerUid)) return;
+
       // Backoff check: skip if the last attempt is too recent.
       final last = entry.lastAttemptedAt;
       if (last != null) {
@@ -158,6 +266,16 @@ class SyncQueueProcessor {
         await _write(path, data);
         await _onSuccess(entry);
       }
+    } on SessionRevokedFailure catch (e) {
+      // SESSION_AUTH_REVOKED (T-303 D1/D8): the owner's session is proven
+      // invalid — halt the entire owner drain, not just this entry. The
+      // row is deliberately untouched (stays pending, counters frozen, no
+      // error recorded) so re-authentication resumes it; all local rider
+      // data is preserved. Arming persists the marker (T-303 Slice 2, D2)
+      // and flags the gate together; concurrent passes converge on the
+      // single primary-keyed row and every later check observes it.
+      await _armAuthHalt(entry.ownerUid, e.source);
+      return;
     } on SyncFailure catch (failure) {
       // The edge classified this: permanent → terminal, retryable → stays
       // pending (T-203 D1/D6).
