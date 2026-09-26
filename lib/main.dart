@@ -10,6 +10,7 @@ import 'features/auth/domain/sign_out_guard.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/username_screen.dart';
+import 'features/auth/presentation/screens/verify_email_screen.dart';
 import 'features/fuel/presentation/providers/fuel_providers.dart';
 import 'core/bikes/bike_repository.dart';
 import 'features/fuel/data/fill_up_pull_coordinator.dart';
@@ -95,48 +96,101 @@ class _AuthGate extends ConsumerWidget {
             body: const Center(child: LoginScreen()),
           );
         }
+        // Email/password users must verify their email before anything
+        // else: unverified accounts route to Firebase link verification,
+        // never to username setup or the dashboard. Google and other
+        // federated users skip this entirely (their email arrives
+        // already trusted). T-303 recovery precedence is untouched —
+        // this branch only runs inside ordinary authenticated routing
+        // and never clears halt markers, rider data, or the session.
+        final email = user.email;
+        if (user.isEmailPasswordUser && email != null) {
+          final verifiedAsync = ref.watch(emailVerifiedProvider(user.uid));
+          return verifiedAsync.when(
+            data: (verified) {
+              if (!verified) {
+                return Scaffold(
+                  appBar: AppBar(title: const Text('MainStnd')),
+                  body: Center(
+                    child: VerifyEmailScreen(
+                      uid: user.uid,
+                      email: email,
+                    ),
+                  ),
+                );
+              }
+              return _usernameGate(ref, user.uid);
+            },
+            loading: () => const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            ),
+            error: (err, stack) => Scaffold(
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text("We couldn't check your verification status. "
+                        'Please try again.'),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: () =>
+                          ref.invalidate(emailVerifiedProvider(user.uid)),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
         // First-time Google users have no MainStnd username yet: route
         // them to username setup. Returning users (username present) go
         // straight to the dashboard. Auth state stays the source of
         // truth — no manual flags, no manual navigation.
-        final usernameAsync = ref.watch(usernameProvider(user.uid));
-        return usernameAsync.when(
-          data: (username) {
-            if (username == null || username.isEmpty) {
-              return Scaffold(
-                appBar: AppBar(title: const Text('MainStnd')),
-                body: Center(child: UsernameScreen(uid: user.uid)),
-              );
-            }
-            // Keyed by uid so a sign-in change remounts (fresh coordinators,
-            // fresh restore) instead of reusing the previous session's state.
-            return _SignedInHome(key: ValueKey(user.uid), uid: user.uid);
-          },
-          loading: () =>
-              const Scaffold(body: Center(child: CircularProgressIndicator())),
-          error: (err, stack) => Scaffold(
-            body: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text("We couldn't load your profile. "
-                      'Please try again.'),
-                  const SizedBox(height: 12),
-                  ElevatedButton(
-                    onPressed: () =>
-                        ref.invalidate(usernameProvider(user.uid)),
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
+        return _usernameGate(ref, user.uid);
       },
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (err, stack) =>
           Scaffold(body: Center(child: Text('Auth error: $err'))),
+    );
+  }
+
+  /// Username → dashboard routing shared by every verified-or-federated
+  /// sign-in. Extracted so the email-verification branch above reuses it
+  /// instead of duplicating gate logic.
+  Widget _usernameGate(WidgetRef ref, String uid) {
+    final usernameAsync = ref.watch(usernameProvider(uid));
+    return usernameAsync.when(
+      data: (username) {
+        if (username == null || username.isEmpty) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('MainStnd')),
+            body: Center(child: UsernameScreen(uid: uid)),
+          );
+        }
+        // Keyed by uid so a sign-in change remounts (fresh coordinators,
+        // fresh restore) instead of reusing the previous session's state.
+        return _SignedInHome(key: ValueKey(uid), uid: uid);
+      },
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (err, stack) => Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text("We couldn't load your profile. "
+                  'Please try again.'),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () => ref.invalidate(usernameProvider(uid)),
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

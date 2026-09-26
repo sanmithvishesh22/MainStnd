@@ -46,6 +46,14 @@ class _FakeAuthRepo extends AuthRepository {
   Object? signupError;
   bool nullUser = false;
   int googleCalls = 0;
+  int verificationSends = 0;
+  Object? verificationError;
+
+  @override
+  Future<void> sendEmailVerification() async {
+    verificationSends++;
+    if (verificationError != null) throw verificationError!;
+  }
 
   @override
   Future<UserCredential> signUpWithEmail({
@@ -178,6 +186,8 @@ void main() {
     expect(repo.signupEmail, 'rider@example.com');
     // Username stored through the existing profile mechanism, trimmed.
     expect(profiles.saves, [('new-uid-1', 'sanmith')]);
+    // Firebase verification email requested once username persisted.
+    expect(repo.verificationSends, 1);
   });
 
   testWidgets('duplicate email shows the friendly error', (tester) async {
@@ -212,6 +222,32 @@ void main() {
       findsOneWidget,
     );
     expect(profiles.saves, isEmpty);
+  });
+
+  testWidgets('verification send failure is visible, account kept', (
+    tester,
+  ) async {
+    final repo = _FakeAuthRepo()
+      ..verificationError = const AuthFailure(
+        code: 'too-many-requests',
+        message: 'Too many attempts. Please try again later.',
+      );
+    final profiles = _FakeProfiles();
+    await _pumpSignup(tester, repo, profiles);
+
+    await _fill(tester);
+
+    // Account and username exist; only the email send failed. The rider
+    // stays here with an actionable error — nothing is deleted and no
+    // success is pretended.
+    expect(repo.signupCalls, 1);
+    expect(profiles.saves, [('new-uid-1', 'sanmith')]);
+    expect(
+      find.textContaining("We couldn't send the verification email"),
+      findsOneWidget,
+    );
+    // Still on the signup screen (nothing popped).
+    expect(find.text('Create account'), findsWidgets);
   });
 
   testWidgets('username save failure is reported visibly', (tester) async {

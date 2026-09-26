@@ -87,18 +87,40 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             .setUsername(uid: uid, username: _usernameController.text.trim());
       } catch (_) {
         // The Firebase account now exists but the username did not save.
-        // Say so plainly: _AuthGate will route to UsernameScreen, where
-        // the rider can finish setup, instead of the dashboard.
+        // Say so plainly: _AuthGate will route to email verification
+        // first, then to UsernameScreen, where the rider can finish
+        // setup, instead of the dashboard.
         if (mounted) {
           setState(
             () => _error =
                 'Account created, but your username '
-                "couldn't be saved. You'll be asked for it next.",
+                "couldn't be saved. You'll verify your email first, "
+                'then be asked for it.',
           );
         }
         return;
       }
-      // Signed in with username stored: leave navigation to _AuthGate.
+      // Signed in with username stored: send Firebase's built-in
+      // verification email, then leave navigation to _AuthGate (which
+      // routes unverified email/password users to VerifyEmailScreen).
+      try {
+        await repo.sendEmailVerification();
+      } catch (_) {
+        // The account and username exist; only the email send failed.
+        // Stay visible with an actionable error instead of pretending
+        // a link was sent: back → login → sign in lands on the verify
+        // screen, where Resend retries. Never delete the account over a
+        // failed send.
+        if (mounted) {
+          setState(
+            () => _error =
+                "We couldn't send the verification email. "
+                'Go back, sign in, and use Resend on the '
+                'verification screen.',
+          );
+        }
+        return;
+      }
       if (mounted) Navigator.of(context).pop();
     } on AuthFailure catch (e) {
       if (mounted) setState(() => _error = e.message);

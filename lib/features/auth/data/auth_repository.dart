@@ -86,7 +86,25 @@ class AuthRepository {
       displayName: user.displayName,
       phoneNumber: user.phoneNumber,
       email: user.email,
+      isEmailPasswordUser:
+          user.providerData.any((info) => info.providerId == 'password'),
     );
+  }
+
+  /// Re-reads the Firebase user and reports the current server-side
+  /// email-verified flag. Used after the rider opens Firebase's
+  /// verification link, when `emailVerified` may have flipped but
+  /// `authStateChanges` has not re-emitted (reload alone does not emit).
+  /// Returns false when signed out. Throws [AuthFailure] on SDK failure.
+  Future<bool> refreshEmailVerified() async {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) return false;
+    try {
+      await user.reload();
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure.fromFirebaseCode(e.code);
+    }
+    return _firebaseAuth.currentUser?.emailVerified ?? false;
   }
 
   Future<void> signOut() async {
@@ -232,6 +250,26 @@ class AuthRepository {
     }
   }
 
+  /// Sends Firebase's built-in verification email to the currently
+  /// signed-in user. Firebase handles the link and the verification
+  /// page — the app just needs to tell the rider to check their inbox,
+  /// then reload the user to observe `emailVerified`. Throws
+  /// [AuthFailure] when there is no signed-in user or Firebase rejects
+  /// the request.
+  Future<void> sendEmailVerification() async {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) {
+      throw const AuthFailure(
+        code: 'verification-no-user',
+        message: 'You need to be signed in to verify your email.',
+      );
+    }
+    try {
+      await user.sendEmailVerification();
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure.fromFirebaseCode(e.code);
+    }
+  }
   /// Sends a password-reset email. Firebase handles the link and the
   /// reset page — the app just needs to tell the rider to check their
   /// inbox. Throws [AuthFailure] on an invalid or unknown email.

@@ -1,11 +1,13 @@
 // AuthGate routing tests through the real app root.
 //
 // Verifies the authoritative chain (Firebase Auth state →
-// authStateChangesProvider → AuthGate → signed-out / username-setup /
+// authStateChangesProvider → AuthGate → signed-out / verify-email / username-setup /
 // dashboard) without touching Firebase: providers are overridden with
 // scripted streams. The returning-user leg (username present →
 // _SignedInHome) exercises pre-existing, unchanged dashboard wiring, so
-// it is intentionally not pumped here.
+// it is intentionally not pumped here (it needs path_provider/Drift and
+// live coordinators); the extracted _usernameGate call it routes through
+// is byte-identical to the pre-OTP code path.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +23,7 @@ Future<void> _pumpApp(
   WidgetTester tester, {
   AuthUser? user,
   String? username,
+  bool? emailVerified,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -33,6 +36,10 @@ Future<void> _pumpApp(
           usernameProvider(
             user.uid,
           ).overrideWith((ref) => Stream.value(username)),
+        if (user != null && emailVerified != null)
+          emailVerifiedProvider(
+            user.uid,
+          ).overrideWith((ref) async => emailVerified),
       ],
       child: const MainStndApp(),
     ),
@@ -75,5 +82,57 @@ void main() {
     await _pumpApp(tester, user: _user, username: '');
 
     expect(find.text('Choose your username'), findsOneWidget);
+  });
+
+  testWidgets('unverified email/password user sees email verification', (
+    tester,
+  ) async {
+    const emailUser = AuthUser(
+      uid: 'uid-1',
+      email: 'rider@example.com',
+      isEmailPasswordUser: true,
+    );
+    // Username exists: verification must still come first.
+    await _pumpApp(
+      tester,
+      user: emailUser,
+      username: 'rider1',
+      emailVerified: false,
+    );
+
+    expect(find.text('Verify your email'), findsOneWidget);
+    expect(find.text('Choose your username'), findsNothing);
+    expect(find.text('Continue with Google'), findsNothing);
+  });
+
+  testWidgets('verified email/password user without username sees setup', (
+    tester,
+  ) async {
+    const emailUser = AuthUser(
+      uid: 'uid-1',
+      email: 'rider@example.com',
+      isEmailPasswordUser: true,
+    );
+    await _pumpApp(
+      tester,
+      user: emailUser,
+      username: null,
+      emailVerified: true,
+    );
+
+    expect(find.text('Choose your username'), findsOneWidget);
+    expect(find.text('Verify your email'), findsNothing);
+  });
+
+  testWidgets('Google user skips email verification entirely', (tester) async {
+    const googleUser = AuthUser(
+      uid: 'uid-1',
+      email: 'rider@gmail.com',
+      isEmailPasswordUser: false,
+    );
+    await _pumpApp(tester, user: googleUser, username: null);
+
+    expect(find.text('Choose your username'), findsOneWidget);
+    expect(find.text('Verify your email'), findsNothing);
   });
 }

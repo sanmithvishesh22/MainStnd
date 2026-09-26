@@ -85,6 +85,19 @@ final usernameProvider = StreamProvider.autoDispose.family<String?, String>((
   return repo.watchUsername(uid);
 });
 
+/// Fresh server-side email-verified flag for one uid, read via an
+/// explicit reload (authStateChanges does not re-emit after the rider
+/// verifies through Firebase's link flow). Watched by _AuthGate only for
+/// email/password users; the verify screen invalidates it after a
+/// successful check so the gate re-evaluates and routes onward.
+/// autoDispose: bound to the gate's watch lifetime like the other
+/// auth-gated reads.
+final emailVerifiedProvider =
+    FutureProvider.autoDispose.family<bool, String>((ref, uid) async {
+      final repo = ref.watch(authRepositoryProvider);
+      return repo.refreshEmailVerified();
+    });
+
 /// T-301 backend write transport (D301-B1/B2).
 ///
 /// Lives here — not in fuel providers — because only the auth feature may

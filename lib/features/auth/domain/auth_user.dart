@@ -15,6 +15,7 @@ class AuthUser {
     this.displayName,
     this.phoneNumber,
     this.email,
+    this.isEmailPasswordUser = false,
   });
 
   final String uid;
@@ -25,6 +26,12 @@ class AuthUser {
   final String? displayName;
   final String? phoneNumber;
   final String? email;
+
+  /// True when the Firebase user authenticated with the email/password
+  /// provider. Email-verification gating applies only to this path —
+  /// Google and other federated users are never gated. Defaults to false
+  /// so existing constructions keep their meaning.
+  final bool isEmailPasswordUser;
 
   /// Value equality is load-bearing here, not decoration. A fresh
   /// instance is allocated for every auth event, and Riverpod compares
@@ -37,8 +44,10 @@ class AuthUser {
       other.uid == uid &&
       other.displayName == displayName &&
       other.phoneNumber == phoneNumber &&
-      other.email == email;
+      other.email == email &&
+      other.isEmailPasswordUser == isEmailPasswordUser;
 
   @override
-  int get hashCode => Object.hash(uid, displayName, phoneNumber, email);
+  int get hashCode =>
+      Object.hash(uid, displayName, phoneNumber, email, isEmailPasswordUser);
 }
