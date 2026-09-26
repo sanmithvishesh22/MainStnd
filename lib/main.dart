@@ -100,9 +100,9 @@ class _AuthGate extends ConsumerWidget {
         // else: unverified accounts route to Firebase link verification,
         // never to username setup or the dashboard. Google and other
         // federated users skip this entirely (their email arrives
-        // already trusted). T-303 recovery precedence is untouched —
-        // this branch only runs inside ordinary authenticated routing
-        // and never clears halt markers, rider data, or the session.
+        // already trusted). This branch only runs inside ordinary
+        // authenticated routing and never clears rider data or the
+        // session.
         final email = user.email;
         if (user.isEmailPasswordUser && email != null) {
           final verifiedAsync = ref.watch(emailVerifiedProvider(user.uid));

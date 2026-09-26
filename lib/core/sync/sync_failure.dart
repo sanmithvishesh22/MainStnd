@@ -99,34 +99,3 @@ class SyncFailure implements Exception {
   @override
   String toString() => logRepresentation;
 }
-
-/// Session-revoked authentication failure (T-303 Slice 1, D1/D8).
-///
-/// Thrown ONLY for the two session-terminal cases the backend edge can
-/// prove: a second 401 after the single forced refresh, and a null/empty
-/// token during a signed-in drain. Carries the exact T-301 contract —
-/// same [SyncFailureCode.permissionDenied] code, same detail strings, same
-/// `isPermanent` — so every existing consumer that catches [SyncFailure]
-/// behaves identically; the subtype only adds type precision for the
-/// owner-drain halt interpreter, which intercepts it before the terminal
-/// failure path. Genuine denials (403, 400, malformed) keep throwing plain
-/// [SyncFailure] and are unaffected.
-///
-/// [source] names which proof armed it (T-303 Slice 2, D2): the durable
-/// halt marker records it, so recovery can distinguish the two arming
-/// paths without parsing detail strings.
-class SessionRevokedFailure extends SyncFailure {
-  const SessionRevokedFailure({super.detail, required this.source})
-    : super(SyncFailureCode.permissionDenied);
-
-  final AuthRevokeSource source;
-}
-
-/// Which session-terminal proof produced a [SessionRevokedFailure].
-enum AuthRevokeSource {
-  /// Second 401 after the single forced refresh.
-  second401,
-
-  /// Null/empty token during a signed-in drain.
-  nullSession,
-}

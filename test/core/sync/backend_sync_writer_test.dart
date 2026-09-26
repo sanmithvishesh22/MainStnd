@@ -382,61 +382,6 @@ void main() {
         throwsA(isA<SyncFailure>()),
       );
     });
-
-    test(
-      'second 401 throws SessionRevokedFailure with identical contract (T-303 D1)',
-      () async {
-        // The T-303 halt signal: same permissionDenied code/detail as
-        // T-301 defined, with the subtype marking it for the owner-drain
-        // halt interpreter. Transport behavior (refresh-once, no loop)
-        // is asserted by the existing 'second 401 is terminal' test.
-        final w = _writer(
-          poster: (_) async => http.Response('unauthorized', 401),
-        );
-        try {
-          await w.writeEntry(entry: _entry(), path: 'p', payload: _payload);
-          fail('expected SessionRevokedFailure');
-        } on SessionRevokedFailure catch (e) {
-          expect(e.code, SyncFailureCode.permissionDenied);
-          expect(e.isPermanent, isTrue);
-          expect(e.detail, contains('refreshed session'));
-          expect(e.source, AuthRevokeSource.second401);
-        }
-      },
-    );
-
-    test('null token throws SessionRevokedFailure without HTTP call', () async {
-      var posted = false;
-      final w = BackendSyncWriter(
-        config: BackendConfig(endpoint: _endpoint),
-        tokenProvider: ({bool forceRefresh = false}) async => null,
-        poster: (req) async {
-          posted = true;
-          return _ok();
-        },
-      );
-      try {
-        await w.writeEntry(entry: _entry(), path: 'p', payload: _payload);
-        fail('expected SessionRevokedFailure');
-      } on SessionRevokedFailure catch (e) {
-        expect(e.code, SyncFailureCode.permissionDenied);
-        expect(e.source, AuthRevokeSource.nullSession);
-      }
-      expect(posted, isFalse);
-    });
-
-    test('genuine 403 stays plain SyncFailure (not session-revoked)', () async {
-      // The halt signal must not swallow genuine denials: a 403 keeps the
-      // established terminal classification with no subtype marking.
-      final w = _writer(poster: (_) async => http.Response('forbidden', 403));
-      try {
-        await w.writeEntry(entry: _entry(), path: 'p', payload: _payload);
-        fail('expected SyncFailure');
-      } on SyncFailure catch (e) {
-        expect(e, isNot(isA<SessionRevokedFailure>()));
-        expect(e.code, SyncFailureCode.permissionDenied);
-      }
-    });
   });
 }
 
