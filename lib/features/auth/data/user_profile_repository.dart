@@ -75,10 +75,15 @@ class UserProfileRepository {
   /// profile field keyed by Firebase UID — never an auth credential, and
   /// never used to look up an account. Owner-only write, already permitted
   /// by firestore.rules; no rules change needed.
+  ///
+  /// Uses create-or-merge set (not update): email/password signup calls
+  /// this immediately after account creation, before the bootstrap
+  /// provider's transaction has necessarily created the profile document.
+  /// Merge preserves every existing field; only `username` is written.
   Future<void> setUsername({required String uid, required String username}) {
-    return _firestore.collection('users').doc(uid).update({
+    return _firestore.collection('users').doc(uid).set({
       'username': username,
-    });
+    }, SetOptions(merge: true));
   }
 
   /// Sets the user's default bike. Called from the composition root after a
