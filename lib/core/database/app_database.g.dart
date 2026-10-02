@@ -4768,6 +4768,30 @@ class $RiderMetricsTable extends RiderMetrics
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _servicesLoggedMeta = const VerificationMeta(
+    'servicesLogged',
+  );
+  @override
+  late final GeneratedColumn<int> servicesLogged = GeneratedColumn<int>(
+    'services_logged',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _ridesLoggedMeta = const VerificationMeta(
+    'ridesLogged',
+  );
+  @override
+  late final GeneratedColumn<int> ridesLogged = GeneratedColumn<int>(
+    'rides_logged',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -4780,7 +4804,13 @@ class $RiderMetricsTable extends RiderMetrics
     requiredDuringInsert: true,
   );
   @override
-  List<GeneratedColumn> get $columns => [ownerUid, fillUpsLogged, updatedAt];
+  List<GeneratedColumn> get $columns => [
+    ownerUid,
+    fillUpsLogged,
+    servicesLogged,
+    ridesLogged,
+    updatedAt,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -4810,6 +4840,24 @@ class $RiderMetricsTable extends RiderMetrics
         ),
       );
     }
+    if (data.containsKey('services_logged')) {
+      context.handle(
+        _servicesLoggedMeta,
+        servicesLogged.isAcceptableOrUnknown(
+          data['services_logged']!,
+          _servicesLoggedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('rides_logged')) {
+      context.handle(
+        _ridesLoggedMeta,
+        ridesLogged.isAcceptableOrUnknown(
+          data['rides_logged']!,
+          _ridesLoggedMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -4835,6 +4883,14 @@ class $RiderMetricsTable extends RiderMetrics
         DriftSqlType.int,
         data['${effectivePrefix}fill_ups_logged'],
       )!,
+      servicesLogged: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}services_logged'],
+      )!,
+      ridesLogged: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}rides_logged'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -4851,10 +4907,24 @@ class $RiderMetricsTable extends RiderMetrics
 class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
   final String ownerUid;
   final int fillUpsLogged;
+
+  /// Service records created (T-305). Incremented once per local commit
+  /// inside the write transaction, exactly like fillUpsLogged (T-207):
+  /// never on push, never reset by sync.
+  final int servicesLogged;
+
+  /// Rides finalized (T-401, T-207 mechanism). Incremented once per local
+  /// finalization inside the write transaction, exactly like
+  /// servicesLogged: never on push, never reset by sync. The increment
+  /// itself lands with the recorder/finalizer slice; this column is the
+  /// schema foundation for it.
+  final int ridesLogged;
   final DateTime updatedAt;
   const RiderMetricsRow({
     required this.ownerUid,
     required this.fillUpsLogged,
+    required this.servicesLogged,
+    required this.ridesLogged,
     required this.updatedAt,
   });
   @override
@@ -4862,6 +4932,8 @@ class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
     final map = <String, Expression>{};
     map['owner_uid'] = Variable<String>(ownerUid);
     map['fill_ups_logged'] = Variable<int>(fillUpsLogged);
+    map['services_logged'] = Variable<int>(servicesLogged);
+    map['rides_logged'] = Variable<int>(ridesLogged);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -4870,6 +4942,8 @@ class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
     return RiderMetricsCompanion(
       ownerUid: Value(ownerUid),
       fillUpsLogged: Value(fillUpsLogged),
+      servicesLogged: Value(servicesLogged),
+      ridesLogged: Value(ridesLogged),
       updatedAt: Value(updatedAt),
     );
   }
@@ -4882,6 +4956,8 @@ class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
     return RiderMetricsRow(
       ownerUid: serializer.fromJson<String>(json['ownerUid']),
       fillUpsLogged: serializer.fromJson<int>(json['fillUpsLogged']),
+      servicesLogged: serializer.fromJson<int>(json['servicesLogged']),
+      ridesLogged: serializer.fromJson<int>(json['ridesLogged']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
@@ -4891,6 +4967,8 @@ class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
     return <String, dynamic>{
       'ownerUid': serializer.toJson<String>(ownerUid),
       'fillUpsLogged': serializer.toJson<int>(fillUpsLogged),
+      'servicesLogged': serializer.toJson<int>(servicesLogged),
+      'ridesLogged': serializer.toJson<int>(ridesLogged),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -4898,10 +4976,14 @@ class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
   RiderMetricsRow copyWith({
     String? ownerUid,
     int? fillUpsLogged,
+    int? servicesLogged,
+    int? ridesLogged,
     DateTime? updatedAt,
   }) => RiderMetricsRow(
     ownerUid: ownerUid ?? this.ownerUid,
     fillUpsLogged: fillUpsLogged ?? this.fillUpsLogged,
+    servicesLogged: servicesLogged ?? this.servicesLogged,
+    ridesLogged: ridesLogged ?? this.ridesLogged,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   RiderMetricsRow copyWithCompanion(RiderMetricsCompanion data) {
@@ -4910,6 +4992,12 @@ class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
       fillUpsLogged: data.fillUpsLogged.present
           ? data.fillUpsLogged.value
           : this.fillUpsLogged,
+      servicesLogged: data.servicesLogged.present
+          ? data.servicesLogged.value
+          : this.servicesLogged,
+      ridesLogged: data.ridesLogged.present
+          ? data.ridesLogged.value
+          : this.ridesLogged,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -4919,36 +5007,52 @@ class RiderMetricsRow extends DataClass implements Insertable<RiderMetricsRow> {
     return (StringBuffer('RiderMetricsRow(')
           ..write('ownerUid: $ownerUid, ')
           ..write('fillUpsLogged: $fillUpsLogged, ')
+          ..write('servicesLogged: $servicesLogged, ')
+          ..write('ridesLogged: $ridesLogged, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(ownerUid, fillUpsLogged, updatedAt);
+  int get hashCode => Object.hash(
+    ownerUid,
+    fillUpsLogged,
+    servicesLogged,
+    ridesLogged,
+    updatedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is RiderMetricsRow &&
           other.ownerUid == this.ownerUid &&
           other.fillUpsLogged == this.fillUpsLogged &&
+          other.servicesLogged == this.servicesLogged &&
+          other.ridesLogged == this.ridesLogged &&
           other.updatedAt == this.updatedAt);
 }
 
 class RiderMetricsCompanion extends UpdateCompanion<RiderMetricsRow> {
   final Value<String> ownerUid;
   final Value<int> fillUpsLogged;
+  final Value<int> servicesLogged;
+  final Value<int> ridesLogged;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const RiderMetricsCompanion({
     this.ownerUid = const Value.absent(),
     this.fillUpsLogged = const Value.absent(),
+    this.servicesLogged = const Value.absent(),
+    this.ridesLogged = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RiderMetricsCompanion.insert({
     required String ownerUid,
     this.fillUpsLogged = const Value.absent(),
+    this.servicesLogged = const Value.absent(),
+    this.ridesLogged = const Value.absent(),
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
   }) : ownerUid = Value(ownerUid),
@@ -4956,12 +5060,16 @@ class RiderMetricsCompanion extends UpdateCompanion<RiderMetricsRow> {
   static Insertable<RiderMetricsRow> custom({
     Expression<String>? ownerUid,
     Expression<int>? fillUpsLogged,
+    Expression<int>? servicesLogged,
+    Expression<int>? ridesLogged,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (ownerUid != null) 'owner_uid': ownerUid,
       if (fillUpsLogged != null) 'fill_ups_logged': fillUpsLogged,
+      if (servicesLogged != null) 'services_logged': servicesLogged,
+      if (ridesLogged != null) 'rides_logged': ridesLogged,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -4970,12 +5078,16 @@ class RiderMetricsCompanion extends UpdateCompanion<RiderMetricsRow> {
   RiderMetricsCompanion copyWith({
     Value<String>? ownerUid,
     Value<int>? fillUpsLogged,
+    Value<int>? servicesLogged,
+    Value<int>? ridesLogged,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return RiderMetricsCompanion(
       ownerUid: ownerUid ?? this.ownerUid,
       fillUpsLogged: fillUpsLogged ?? this.fillUpsLogged,
+      servicesLogged: servicesLogged ?? this.servicesLogged,
+      ridesLogged: ridesLogged ?? this.ridesLogged,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
@@ -4989,6 +5101,12 @@ class RiderMetricsCompanion extends UpdateCompanion<RiderMetricsRow> {
     }
     if (fillUpsLogged.present) {
       map['fill_ups_logged'] = Variable<int>(fillUpsLogged.value);
+    }
+    if (servicesLogged.present) {
+      map['services_logged'] = Variable<int>(servicesLogged.value);
+    }
+    if (ridesLogged.present) {
+      map['rides_logged'] = Variable<int>(ridesLogged.value);
     }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
@@ -5004,6 +5122,8 @@ class RiderMetricsCompanion extends UpdateCompanion<RiderMetricsRow> {
     return (StringBuffer('RiderMetricsCompanion(')
           ..write('ownerUid: $ownerUid, ')
           ..write('fillUpsLogged: $fillUpsLogged, ')
+          ..write('servicesLogged: $servicesLogged, ')
+          ..write('ridesLogged: $ridesLogged, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -6145,6 +6265,4287 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflict> {
   }
 }
 
+class $ServiceRecordsTable extends ServiceRecords
+    with TableInfo<$ServiceRecordsTable, ServiceRecordRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ServiceRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bikeIdMeta = const VerificationMeta('bikeId');
+  @override
+  late final GeneratedColumn<String> bikeId = GeneratedColumn<String>(
+    'bike_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _serviceTypeMeta = const VerificationMeta(
+    'serviceType',
+  );
+  @override
+  late final GeneratedColumn<String> serviceType = GeneratedColumn<String>(
+    'service_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _odometerKmMeta = const VerificationMeta(
+    'odometerKm',
+  );
+  @override
+  late final GeneratedColumn<int> odometerKm = GeneratedColumn<int>(
+    'odometer_km',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _serviceDateMeta = const VerificationMeta(
+    'serviceDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> serviceDate = GeneratedColumn<DateTime>(
+    'service_date',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _costInrMeta = const VerificationMeta(
+    'costInr',
+  );
+  @override
+  late final GeneratedColumn<double> costInr = GeneratedColumn<double>(
+    'cost_inr',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _serviceNumberMeta = const VerificationMeta(
+    'serviceNumber',
+  );
+  @override
+  late final GeneratedColumn<int> serviceNumber = GeneratedColumn<int>(
+    'service_number',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<List<dynamic>, String>
+  maintenanceItems =
+      GeneratedColumn<String>(
+        'maintenance_items',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('[]'),
+      ).withConverter<List<dynamic>>(
+        $ServiceRecordsTable.$convertermaintenanceItems,
+      );
+  static const VerificationMeta _workshopMeta = const VerificationMeta(
+    'workshop',
+  );
+  @override
+  late final GeneratedColumn<String> workshop = GeneratedColumn<String>(
+    'workshop',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _isScheduledRepairMeta = const VerificationMeta(
+    'isScheduledRepair',
+  );
+  @override
+  late final GeneratedColumn<bool> isScheduledRepair = GeneratedColumn<bool>(
+    'is_scheduled_repair',
+    aliasedName,
+    true,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_scheduled_repair" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _pendingSyncMeta = const VerificationMeta(
+    'pendingSync',
+  );
+  @override
+  late final GeneratedColumn<bool> pendingSync = GeneratedColumn<bool>(
+    'pending_sync',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("pending_sync" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _authoritativeUpdatedAtMeta =
+      const VerificationMeta('authoritativeUpdatedAt');
+  @override
+  late final GeneratedColumn<DateTime> authoritativeUpdatedAt =
+      GeneratedColumn<DateTime>(
+        'authoritative_updated_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _retryCountMeta = const VerificationMeta(
+    'retryCount',
+  );
+  @override
+  late final GeneratedColumn<int> retryCount = GeneratedColumn<int>(
+    'retry_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    bikeId,
+    serviceType,
+    odometerKm,
+    serviceDate,
+    costInr,
+    serviceNumber,
+    maintenanceItems,
+    workshop,
+    notes,
+    isScheduledRepair,
+    pendingSync,
+    updatedAt,
+    authoritativeUpdatedAt,
+    retryCount,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'service_records';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ServiceRecordRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('bike_id')) {
+      context.handle(
+        _bikeIdMeta,
+        bikeId.isAcceptableOrUnknown(data['bike_id']!, _bikeIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bikeIdMeta);
+    }
+    if (data.containsKey('service_type')) {
+      context.handle(
+        _serviceTypeMeta,
+        serviceType.isAcceptableOrUnknown(
+          data['service_type']!,
+          _serviceTypeMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_serviceTypeMeta);
+    }
+    if (data.containsKey('odometer_km')) {
+      context.handle(
+        _odometerKmMeta,
+        odometerKm.isAcceptableOrUnknown(data['odometer_km']!, _odometerKmMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_odometerKmMeta);
+    }
+    if (data.containsKey('service_date')) {
+      context.handle(
+        _serviceDateMeta,
+        serviceDate.isAcceptableOrUnknown(
+          data['service_date']!,
+          _serviceDateMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_serviceDateMeta);
+    }
+    if (data.containsKey('cost_inr')) {
+      context.handle(
+        _costInrMeta,
+        costInr.isAcceptableOrUnknown(data['cost_inr']!, _costInrMeta),
+      );
+    }
+    if (data.containsKey('service_number')) {
+      context.handle(
+        _serviceNumberMeta,
+        serviceNumber.isAcceptableOrUnknown(
+          data['service_number']!,
+          _serviceNumberMeta,
+        ),
+      );
+    }
+    if (data.containsKey('workshop')) {
+      context.handle(
+        _workshopMeta,
+        workshop.isAcceptableOrUnknown(data['workshop']!, _workshopMeta),
+      );
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('is_scheduled_repair')) {
+      context.handle(
+        _isScheduledRepairMeta,
+        isScheduledRepair.isAcceptableOrUnknown(
+          data['is_scheduled_repair']!,
+          _isScheduledRepairMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pending_sync')) {
+      context.handle(
+        _pendingSyncMeta,
+        pendingSync.isAcceptableOrUnknown(
+          data['pending_sync']!,
+          _pendingSyncMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('authoritative_updated_at')) {
+      context.handle(
+        _authoritativeUpdatedAtMeta,
+        authoritativeUpdatedAt.isAcceptableOrUnknown(
+          data['authoritative_updated_at']!,
+          _authoritativeUpdatedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('retry_count')) {
+      context.handle(
+        _retryCountMeta,
+        retryCount.isAcceptableOrUnknown(data['retry_count']!, _retryCountMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ServiceRecordRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ServiceRecordRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      bikeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bike_id'],
+      )!,
+      serviceType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}service_type'],
+      )!,
+      odometerKm: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}odometer_km'],
+      )!,
+      serviceDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}service_date'],
+      )!,
+      costInr: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}cost_inr'],
+      ),
+      serviceNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}service_number'],
+      ),
+      maintenanceItems: $ServiceRecordsTable.$convertermaintenanceItems.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}maintenance_items'],
+        )!,
+      ),
+      workshop: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}workshop'],
+      ),
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      isScheduledRepair: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_scheduled_repair'],
+      ),
+      pendingSync: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}pending_sync'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      authoritativeUpdatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}authoritative_updated_at'],
+      ),
+      retryCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}retry_count'],
+      )!,
+    );
+  }
+
+  @override
+  $ServiceRecordsTable createAlias(String alias) {
+    return $ServiceRecordsTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<List<dynamic>, String> $convertermaintenanceItems =
+      const JsonListConverter();
+}
+
+class ServiceRecordRow extends DataClass
+    implements Insertable<ServiceRecordRow> {
+  /// UUID v4 generated locally at creation. Immutable primary key and the
+  /// Firestore document ID used for idempotent sync retries.
+  final String id;
+
+  /// The bike this service belongs to. Required from v12: every row is
+  /// written with the bikeId the repository's create() already receives
+  /// as a required parameter. The queue parentPath carries the same
+  /// value; this column makes it readable locally after the queue row
+  /// is drained.
+  final String bikeId;
+
+  /// Free-text description of what was serviced. Required by
+  /// firestore.rules.
+  final String serviceType;
+
+  /// Odometer reading in km at the time of the service.
+  final int odometerKm;
+
+  /// When the service happened. Stored as a Drift DateTime (epoch ms).
+  final DateTime serviceDate;
+
+  /// Total cost in Indian Rupees. Null when not recorded.
+  final double? costInr;
+
+  /// Which numbered service from the reference schedule this record
+  /// fulfills, if known. Null for unscheduled work and older records.
+  final int? serviceNumber;
+
+  /// Reference-rule maintenance item identifiers serviced (T-305).
+  /// JSON-encoded list of strings; empty for unscheduled work.
+  final List<dynamic> maintenanceItems;
+
+  /// Workshop or mechanic, free text. Null when not recorded.
+  final String? workshop;
+
+  /// Rider notes, free text. Null when not recorded.
+  final String? notes;
+
+  /// True for scheduled service, false for repair. Null when unknown.
+  final bool? isScheduledRepair;
+
+  /// True until the row has been successfully pushed to Firestore.
+  /// New rows start pending; cleared after a confirmed server write.
+  final bool pendingSync;
+
+  /// Client-side last-write timestamp. Set at local commit; not updated on
+  /// push. Distinct from the authoritative backend timestamp recorded on
+  /// push.
+  final DateTime updatedAt;
+
+  /// Authoritative backend timestamp (T-301 D301-1 shape). Written ONLY
+  /// from a successful BackendSyncWriter response, inside the same
+  /// transaction that acknowledges the queue row. Null until the first
+  /// backend push. Never generated from the device clock; never sent to
+  /// the backend. Stored at SQLite second precision like every other
+  /// dateTime() column; sub-second ties break by document id at pull time.
+  final DateTime? authoritativeUpdatedAt;
+
+  /// How many push attempts have been made for this row.
+  final int retryCount;
+  const ServiceRecordRow({
+    required this.id,
+    required this.bikeId,
+    required this.serviceType,
+    required this.odometerKm,
+    required this.serviceDate,
+    this.costInr,
+    this.serviceNumber,
+    required this.maintenanceItems,
+    this.workshop,
+    this.notes,
+    this.isScheduledRepair,
+    required this.pendingSync,
+    required this.updatedAt,
+    this.authoritativeUpdatedAt,
+    required this.retryCount,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['bike_id'] = Variable<String>(bikeId);
+    map['service_type'] = Variable<String>(serviceType);
+    map['odometer_km'] = Variable<int>(odometerKm);
+    map['service_date'] = Variable<DateTime>(serviceDate);
+    if (!nullToAbsent || costInr != null) {
+      map['cost_inr'] = Variable<double>(costInr);
+    }
+    if (!nullToAbsent || serviceNumber != null) {
+      map['service_number'] = Variable<int>(serviceNumber);
+    }
+    {
+      map['maintenance_items'] = Variable<String>(
+        $ServiceRecordsTable.$convertermaintenanceItems.toSql(maintenanceItems),
+      );
+    }
+    if (!nullToAbsent || workshop != null) {
+      map['workshop'] = Variable<String>(workshop);
+    }
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    if (!nullToAbsent || isScheduledRepair != null) {
+      map['is_scheduled_repair'] = Variable<bool>(isScheduledRepair);
+    }
+    map['pending_sync'] = Variable<bool>(pendingSync);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || authoritativeUpdatedAt != null) {
+      map['authoritative_updated_at'] = Variable<DateTime>(
+        authoritativeUpdatedAt,
+      );
+    }
+    map['retry_count'] = Variable<int>(retryCount);
+    return map;
+  }
+
+  ServiceRecordsCompanion toCompanion(bool nullToAbsent) {
+    return ServiceRecordsCompanion(
+      id: Value(id),
+      bikeId: Value(bikeId),
+      serviceType: Value(serviceType),
+      odometerKm: Value(odometerKm),
+      serviceDate: Value(serviceDate),
+      costInr: costInr == null && nullToAbsent
+          ? const Value.absent()
+          : Value(costInr),
+      serviceNumber: serviceNumber == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serviceNumber),
+      maintenanceItems: Value(maintenanceItems),
+      workshop: workshop == null && nullToAbsent
+          ? const Value.absent()
+          : Value(workshop),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      isScheduledRepair: isScheduledRepair == null && nullToAbsent
+          ? const Value.absent()
+          : Value(isScheduledRepair),
+      pendingSync: Value(pendingSync),
+      updatedAt: Value(updatedAt),
+      authoritativeUpdatedAt: authoritativeUpdatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(authoritativeUpdatedAt),
+      retryCount: Value(retryCount),
+    );
+  }
+
+  factory ServiceRecordRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ServiceRecordRow(
+      id: serializer.fromJson<String>(json['id']),
+      bikeId: serializer.fromJson<String>(json['bikeId']),
+      serviceType: serializer.fromJson<String>(json['serviceType']),
+      odometerKm: serializer.fromJson<int>(json['odometerKm']),
+      serviceDate: serializer.fromJson<DateTime>(json['serviceDate']),
+      costInr: serializer.fromJson<double?>(json['costInr']),
+      serviceNumber: serializer.fromJson<int?>(json['serviceNumber']),
+      maintenanceItems: serializer.fromJson<List<dynamic>>(
+        json['maintenanceItems'],
+      ),
+      workshop: serializer.fromJson<String?>(json['workshop']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      isScheduledRepair: serializer.fromJson<bool?>(json['isScheduledRepair']),
+      pendingSync: serializer.fromJson<bool>(json['pendingSync']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      authoritativeUpdatedAt: serializer.fromJson<DateTime?>(
+        json['authoritativeUpdatedAt'],
+      ),
+      retryCount: serializer.fromJson<int>(json['retryCount']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'bikeId': serializer.toJson<String>(bikeId),
+      'serviceType': serializer.toJson<String>(serviceType),
+      'odometerKm': serializer.toJson<int>(odometerKm),
+      'serviceDate': serializer.toJson<DateTime>(serviceDate),
+      'costInr': serializer.toJson<double?>(costInr),
+      'serviceNumber': serializer.toJson<int?>(serviceNumber),
+      'maintenanceItems': serializer.toJson<List<dynamic>>(maintenanceItems),
+      'workshop': serializer.toJson<String?>(workshop),
+      'notes': serializer.toJson<String?>(notes),
+      'isScheduledRepair': serializer.toJson<bool?>(isScheduledRepair),
+      'pendingSync': serializer.toJson<bool>(pendingSync),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'authoritativeUpdatedAt': serializer.toJson<DateTime?>(
+        authoritativeUpdatedAt,
+      ),
+      'retryCount': serializer.toJson<int>(retryCount),
+    };
+  }
+
+  ServiceRecordRow copyWith({
+    String? id,
+    String? bikeId,
+    String? serviceType,
+    int? odometerKm,
+    DateTime? serviceDate,
+    Value<double?> costInr = const Value.absent(),
+    Value<int?> serviceNumber = const Value.absent(),
+    List<dynamic>? maintenanceItems,
+    Value<String?> workshop = const Value.absent(),
+    Value<String?> notes = const Value.absent(),
+    Value<bool?> isScheduledRepair = const Value.absent(),
+    bool? pendingSync,
+    DateTime? updatedAt,
+    Value<DateTime?> authoritativeUpdatedAt = const Value.absent(),
+    int? retryCount,
+  }) => ServiceRecordRow(
+    id: id ?? this.id,
+    bikeId: bikeId ?? this.bikeId,
+    serviceType: serviceType ?? this.serviceType,
+    odometerKm: odometerKm ?? this.odometerKm,
+    serviceDate: serviceDate ?? this.serviceDate,
+    costInr: costInr.present ? costInr.value : this.costInr,
+    serviceNumber: serviceNumber.present
+        ? serviceNumber.value
+        : this.serviceNumber,
+    maintenanceItems: maintenanceItems ?? this.maintenanceItems,
+    workshop: workshop.present ? workshop.value : this.workshop,
+    notes: notes.present ? notes.value : this.notes,
+    isScheduledRepair: isScheduledRepair.present
+        ? isScheduledRepair.value
+        : this.isScheduledRepair,
+    pendingSync: pendingSync ?? this.pendingSync,
+    updatedAt: updatedAt ?? this.updatedAt,
+    authoritativeUpdatedAt: authoritativeUpdatedAt.present
+        ? authoritativeUpdatedAt.value
+        : this.authoritativeUpdatedAt,
+    retryCount: retryCount ?? this.retryCount,
+  );
+  ServiceRecordRow copyWithCompanion(ServiceRecordsCompanion data) {
+    return ServiceRecordRow(
+      id: data.id.present ? data.id.value : this.id,
+      bikeId: data.bikeId.present ? data.bikeId.value : this.bikeId,
+      serviceType: data.serviceType.present
+          ? data.serviceType.value
+          : this.serviceType,
+      odometerKm: data.odometerKm.present
+          ? data.odometerKm.value
+          : this.odometerKm,
+      serviceDate: data.serviceDate.present
+          ? data.serviceDate.value
+          : this.serviceDate,
+      costInr: data.costInr.present ? data.costInr.value : this.costInr,
+      serviceNumber: data.serviceNumber.present
+          ? data.serviceNumber.value
+          : this.serviceNumber,
+      maintenanceItems: data.maintenanceItems.present
+          ? data.maintenanceItems.value
+          : this.maintenanceItems,
+      workshop: data.workshop.present ? data.workshop.value : this.workshop,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      isScheduledRepair: data.isScheduledRepair.present
+          ? data.isScheduledRepair.value
+          : this.isScheduledRepair,
+      pendingSync: data.pendingSync.present
+          ? data.pendingSync.value
+          : this.pendingSync,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      authoritativeUpdatedAt: data.authoritativeUpdatedAt.present
+          ? data.authoritativeUpdatedAt.value
+          : this.authoritativeUpdatedAt,
+      retryCount: data.retryCount.present
+          ? data.retryCount.value
+          : this.retryCount,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ServiceRecordRow(')
+          ..write('id: $id, ')
+          ..write('bikeId: $bikeId, ')
+          ..write('serviceType: $serviceType, ')
+          ..write('odometerKm: $odometerKm, ')
+          ..write('serviceDate: $serviceDate, ')
+          ..write('costInr: $costInr, ')
+          ..write('serviceNumber: $serviceNumber, ')
+          ..write('maintenanceItems: $maintenanceItems, ')
+          ..write('workshop: $workshop, ')
+          ..write('notes: $notes, ')
+          ..write('isScheduledRepair: $isScheduledRepair, ')
+          ..write('pendingSync: $pendingSync, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('authoritativeUpdatedAt: $authoritativeUpdatedAt, ')
+          ..write('retryCount: $retryCount')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    bikeId,
+    serviceType,
+    odometerKm,
+    serviceDate,
+    costInr,
+    serviceNumber,
+    maintenanceItems,
+    workshop,
+    notes,
+    isScheduledRepair,
+    pendingSync,
+    updatedAt,
+    authoritativeUpdatedAt,
+    retryCount,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ServiceRecordRow &&
+          other.id == this.id &&
+          other.bikeId == this.bikeId &&
+          other.serviceType == this.serviceType &&
+          other.odometerKm == this.odometerKm &&
+          other.serviceDate == this.serviceDate &&
+          other.costInr == this.costInr &&
+          other.serviceNumber == this.serviceNumber &&
+          other.maintenanceItems == this.maintenanceItems &&
+          other.workshop == this.workshop &&
+          other.notes == this.notes &&
+          other.isScheduledRepair == this.isScheduledRepair &&
+          other.pendingSync == this.pendingSync &&
+          other.updatedAt == this.updatedAt &&
+          other.authoritativeUpdatedAt == this.authoritativeUpdatedAt &&
+          other.retryCount == this.retryCount);
+}
+
+class ServiceRecordsCompanion extends UpdateCompanion<ServiceRecordRow> {
+  final Value<String> id;
+  final Value<String> bikeId;
+  final Value<String> serviceType;
+  final Value<int> odometerKm;
+  final Value<DateTime> serviceDate;
+  final Value<double?> costInr;
+  final Value<int?> serviceNumber;
+  final Value<List<dynamic>> maintenanceItems;
+  final Value<String?> workshop;
+  final Value<String?> notes;
+  final Value<bool?> isScheduledRepair;
+  final Value<bool> pendingSync;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> authoritativeUpdatedAt;
+  final Value<int> retryCount;
+  final Value<int> rowid;
+  const ServiceRecordsCompanion({
+    this.id = const Value.absent(),
+    this.bikeId = const Value.absent(),
+    this.serviceType = const Value.absent(),
+    this.odometerKm = const Value.absent(),
+    this.serviceDate = const Value.absent(),
+    this.costInr = const Value.absent(),
+    this.serviceNumber = const Value.absent(),
+    this.maintenanceItems = const Value.absent(),
+    this.workshop = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.isScheduledRepair = const Value.absent(),
+    this.pendingSync = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.authoritativeUpdatedAt = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ServiceRecordsCompanion.insert({
+    required String id,
+    required String bikeId,
+    required String serviceType,
+    required int odometerKm,
+    required DateTime serviceDate,
+    this.costInr = const Value.absent(),
+    this.serviceNumber = const Value.absent(),
+    this.maintenanceItems = const Value.absent(),
+    this.workshop = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.isScheduledRepair = const Value.absent(),
+    this.pendingSync = const Value.absent(),
+    required DateTime updatedAt,
+    this.authoritativeUpdatedAt = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       bikeId = Value(bikeId),
+       serviceType = Value(serviceType),
+       odometerKm = Value(odometerKm),
+       serviceDate = Value(serviceDate),
+       updatedAt = Value(updatedAt);
+  static Insertable<ServiceRecordRow> custom({
+    Expression<String>? id,
+    Expression<String>? bikeId,
+    Expression<String>? serviceType,
+    Expression<int>? odometerKm,
+    Expression<DateTime>? serviceDate,
+    Expression<double>? costInr,
+    Expression<int>? serviceNumber,
+    Expression<String>? maintenanceItems,
+    Expression<String>? workshop,
+    Expression<String>? notes,
+    Expression<bool>? isScheduledRepair,
+    Expression<bool>? pendingSync,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? authoritativeUpdatedAt,
+    Expression<int>? retryCount,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (bikeId != null) 'bike_id': bikeId,
+      if (serviceType != null) 'service_type': serviceType,
+      if (odometerKm != null) 'odometer_km': odometerKm,
+      if (serviceDate != null) 'service_date': serviceDate,
+      if (costInr != null) 'cost_inr': costInr,
+      if (serviceNumber != null) 'service_number': serviceNumber,
+      if (maintenanceItems != null) 'maintenance_items': maintenanceItems,
+      if (workshop != null) 'workshop': workshop,
+      if (notes != null) 'notes': notes,
+      if (isScheduledRepair != null) 'is_scheduled_repair': isScheduledRepair,
+      if (pendingSync != null) 'pending_sync': pendingSync,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (authoritativeUpdatedAt != null)
+        'authoritative_updated_at': authoritativeUpdatedAt,
+      if (retryCount != null) 'retry_count': retryCount,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ServiceRecordsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? bikeId,
+    Value<String>? serviceType,
+    Value<int>? odometerKm,
+    Value<DateTime>? serviceDate,
+    Value<double?>? costInr,
+    Value<int?>? serviceNumber,
+    Value<List<dynamic>>? maintenanceItems,
+    Value<String?>? workshop,
+    Value<String?>? notes,
+    Value<bool?>? isScheduledRepair,
+    Value<bool>? pendingSync,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? authoritativeUpdatedAt,
+    Value<int>? retryCount,
+    Value<int>? rowid,
+  }) {
+    return ServiceRecordsCompanion(
+      id: id ?? this.id,
+      bikeId: bikeId ?? this.bikeId,
+      serviceType: serviceType ?? this.serviceType,
+      odometerKm: odometerKm ?? this.odometerKm,
+      serviceDate: serviceDate ?? this.serviceDate,
+      costInr: costInr ?? this.costInr,
+      serviceNumber: serviceNumber ?? this.serviceNumber,
+      maintenanceItems: maintenanceItems ?? this.maintenanceItems,
+      workshop: workshop ?? this.workshop,
+      notes: notes ?? this.notes,
+      isScheduledRepair: isScheduledRepair ?? this.isScheduledRepair,
+      pendingSync: pendingSync ?? this.pendingSync,
+      updatedAt: updatedAt ?? this.updatedAt,
+      authoritativeUpdatedAt:
+          authoritativeUpdatedAt ?? this.authoritativeUpdatedAt,
+      retryCount: retryCount ?? this.retryCount,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (bikeId.present) {
+      map['bike_id'] = Variable<String>(bikeId.value);
+    }
+    if (serviceType.present) {
+      map['service_type'] = Variable<String>(serviceType.value);
+    }
+    if (odometerKm.present) {
+      map['odometer_km'] = Variable<int>(odometerKm.value);
+    }
+    if (serviceDate.present) {
+      map['service_date'] = Variable<DateTime>(serviceDate.value);
+    }
+    if (costInr.present) {
+      map['cost_inr'] = Variable<double>(costInr.value);
+    }
+    if (serviceNumber.present) {
+      map['service_number'] = Variable<int>(serviceNumber.value);
+    }
+    if (maintenanceItems.present) {
+      map['maintenance_items'] = Variable<String>(
+        $ServiceRecordsTable.$convertermaintenanceItems.toSql(
+          maintenanceItems.value,
+        ),
+      );
+    }
+    if (workshop.present) {
+      map['workshop'] = Variable<String>(workshop.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (isScheduledRepair.present) {
+      map['is_scheduled_repair'] = Variable<bool>(isScheduledRepair.value);
+    }
+    if (pendingSync.present) {
+      map['pending_sync'] = Variable<bool>(pendingSync.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (authoritativeUpdatedAt.present) {
+      map['authoritative_updated_at'] = Variable<DateTime>(
+        authoritativeUpdatedAt.value,
+      );
+    }
+    if (retryCount.present) {
+      map['retry_count'] = Variable<int>(retryCount.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ServiceRecordsCompanion(')
+          ..write('id: $id, ')
+          ..write('bikeId: $bikeId, ')
+          ..write('serviceType: $serviceType, ')
+          ..write('odometerKm: $odometerKm, ')
+          ..write('serviceDate: $serviceDate, ')
+          ..write('costInr: $costInr, ')
+          ..write('serviceNumber: $serviceNumber, ')
+          ..write('maintenanceItems: $maintenanceItems, ')
+          ..write('workshop: $workshop, ')
+          ..write('notes: $notes, ')
+          ..write('isScheduledRepair: $isScheduledRepair, ')
+          ..write('pendingSync: $pendingSync, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('authoritativeUpdatedAt: $authoritativeUpdatedAt, ')
+          ..write('retryCount: $retryCount, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $RiderDocumentsTable extends RiderDocuments
+    with TableInfo<$RiderDocumentsTable, DocumentRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RiderDocumentsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bikeIdMeta = const VerificationMeta('bikeId');
+  @override
+  late final GeneratedColumn<String> bikeId = GeneratedColumn<String>(
+    'bike_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _docTypeMeta = const VerificationMeta(
+    'docType',
+  );
+  @override
+  late final GeneratedColumn<String> docType = GeneratedColumn<String>(
+    'doc_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _docNumberMeta = const VerificationMeta(
+    'docNumber',
+  );
+  @override
+  late final GeneratedColumn<String> docNumber = GeneratedColumn<String>(
+    'doc_number',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _issueDateMeta = const VerificationMeta(
+    'issueDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> issueDate = GeneratedColumn<DateTime>(
+    'issue_date',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _expiryDateMeta = const VerificationMeta(
+    'expiryDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> expiryDate = GeneratedColumn<DateTime>(
+    'expiry_date',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _claimNumberMeta = const VerificationMeta(
+    'claimNumber',
+  );
+  @override
+  late final GeneratedColumn<String> claimNumber = GeneratedColumn<String>(
+    'claim_number',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _issuerMeta = const VerificationMeta('issuer');
+  @override
+  late final GeneratedColumn<String> issuer = GeneratedColumn<String>(
+    'issuer',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<List<dynamic>, String> photoUrls =
+      GeneratedColumn<String>(
+        'photo_urls',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('[]'),
+      ).withConverter<List<dynamic>>($RiderDocumentsTable.$converterphotoUrls);
+  static const VerificationMeta _pendingSyncMeta = const VerificationMeta(
+    'pendingSync',
+  );
+  @override
+  late final GeneratedColumn<bool> pendingSync = GeneratedColumn<bool>(
+    'pending_sync',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("pending_sync" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _authoritativeUpdatedAtMeta =
+      const VerificationMeta('authoritativeUpdatedAt');
+  @override
+  late final GeneratedColumn<DateTime> authoritativeUpdatedAt =
+      GeneratedColumn<DateTime>(
+        'authoritative_updated_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _retryCountMeta = const VerificationMeta(
+    'retryCount',
+  );
+  @override
+  late final GeneratedColumn<int> retryCount = GeneratedColumn<int>(
+    'retry_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    bikeId,
+    docType,
+    docNumber,
+    issueDate,
+    expiryDate,
+    claimNumber,
+    issuer,
+    photoUrls,
+    pendingSync,
+    updatedAt,
+    authoritativeUpdatedAt,
+    retryCount,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'rider_documents';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DocumentRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('bike_id')) {
+      context.handle(
+        _bikeIdMeta,
+        bikeId.isAcceptableOrUnknown(data['bike_id']!, _bikeIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bikeIdMeta);
+    }
+    if (data.containsKey('doc_type')) {
+      context.handle(
+        _docTypeMeta,
+        docType.isAcceptableOrUnknown(data['doc_type']!, _docTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_docTypeMeta);
+    }
+    if (data.containsKey('doc_number')) {
+      context.handle(
+        _docNumberMeta,
+        docNumber.isAcceptableOrUnknown(data['doc_number']!, _docNumberMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_docNumberMeta);
+    }
+    if (data.containsKey('issue_date')) {
+      context.handle(
+        _issueDateMeta,
+        issueDate.isAcceptableOrUnknown(data['issue_date']!, _issueDateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_issueDateMeta);
+    }
+    if (data.containsKey('expiry_date')) {
+      context.handle(
+        _expiryDateMeta,
+        expiryDate.isAcceptableOrUnknown(data['expiry_date']!, _expiryDateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_expiryDateMeta);
+    }
+    if (data.containsKey('claim_number')) {
+      context.handle(
+        _claimNumberMeta,
+        claimNumber.isAcceptableOrUnknown(
+          data['claim_number']!,
+          _claimNumberMeta,
+        ),
+      );
+    }
+    if (data.containsKey('issuer')) {
+      context.handle(
+        _issuerMeta,
+        issuer.isAcceptableOrUnknown(data['issuer']!, _issuerMeta),
+      );
+    }
+    if (data.containsKey('pending_sync')) {
+      context.handle(
+        _pendingSyncMeta,
+        pendingSync.isAcceptableOrUnknown(
+          data['pending_sync']!,
+          _pendingSyncMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('authoritative_updated_at')) {
+      context.handle(
+        _authoritativeUpdatedAtMeta,
+        authoritativeUpdatedAt.isAcceptableOrUnknown(
+          data['authoritative_updated_at']!,
+          _authoritativeUpdatedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('retry_count')) {
+      context.handle(
+        _retryCountMeta,
+        retryCount.isAcceptableOrUnknown(data['retry_count']!, _retryCountMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  DocumentRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DocumentRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      bikeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bike_id'],
+      )!,
+      docType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}doc_type'],
+      )!,
+      docNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}doc_number'],
+      )!,
+      issueDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}issue_date'],
+      )!,
+      expiryDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}expiry_date'],
+      )!,
+      claimNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}claim_number'],
+      ),
+      issuer: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}issuer'],
+      ),
+      photoUrls: $RiderDocumentsTable.$converterphotoUrls.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}photo_urls'],
+        )!,
+      ),
+      pendingSync: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}pending_sync'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      authoritativeUpdatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}authoritative_updated_at'],
+      ),
+      retryCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}retry_count'],
+      )!,
+    );
+  }
+
+  @override
+  $RiderDocumentsTable createAlias(String alias) {
+    return $RiderDocumentsTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<List<dynamic>, String> $converterphotoUrls =
+      const JsonListConverter();
+}
+
+class DocumentRow extends DataClass implements Insertable<DocumentRow> {
+  /// UUID v4 generated locally at creation. Immutable primary key and the
+  /// Firestore document ID used for idempotent sync retries.
+  final String id;
+
+  /// The bike this document belongs to. Required: every row is written
+  /// with the bikeId the repository's create() already receives as a
+  /// required parameter.
+  final String bikeId;
+
+  /// `insurance` | `puc` | `registration`. Stored slug; validated on
+  /// write by the repository, not by a CHECK (keeps the migration
+  /// surface minimal and future types addable without schema work).
+  final String docType;
+
+  /// Document number, exactly as entered. Never normalized.
+  final String docNumber;
+  final DateTime issueDate;
+  final DateTime expiryDate;
+
+  /// Insurance claim number. Null for non-insurance documents.
+  final String? claimNumber;
+
+  /// Insurer or authority, free text. Null when not recorded.
+  final String? issuer;
+
+  /// Photo references, JSON-encoded list. Empty when none.
+  final List<dynamic> photoUrls;
+
+  /// True until the row has been successfully pushed to Firestore.
+  /// New rows start pending; cleared after a confirmed server write.
+  final bool pendingSync;
+
+  /// Client-side last-write timestamp. Set at local commit; not updated on
+  /// push.
+  final DateTime updatedAt;
+
+  /// Authoritative backend timestamp. Written ONLY from a successful
+  /// BackendSyncWriter response, inside the same transaction that
+  /// acknowledges the queue row. Null until the first backend push.
+  /// Never generated from the device clock; never sent to the backend.
+  final DateTime? authoritativeUpdatedAt;
+
+  /// How many push attempts have been made for this row.
+  final int retryCount;
+  const DocumentRow({
+    required this.id,
+    required this.bikeId,
+    required this.docType,
+    required this.docNumber,
+    required this.issueDate,
+    required this.expiryDate,
+    this.claimNumber,
+    this.issuer,
+    required this.photoUrls,
+    required this.pendingSync,
+    required this.updatedAt,
+    this.authoritativeUpdatedAt,
+    required this.retryCount,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['bike_id'] = Variable<String>(bikeId);
+    map['doc_type'] = Variable<String>(docType);
+    map['doc_number'] = Variable<String>(docNumber);
+    map['issue_date'] = Variable<DateTime>(issueDate);
+    map['expiry_date'] = Variable<DateTime>(expiryDate);
+    if (!nullToAbsent || claimNumber != null) {
+      map['claim_number'] = Variable<String>(claimNumber);
+    }
+    if (!nullToAbsent || issuer != null) {
+      map['issuer'] = Variable<String>(issuer);
+    }
+    {
+      map['photo_urls'] = Variable<String>(
+        $RiderDocumentsTable.$converterphotoUrls.toSql(photoUrls),
+      );
+    }
+    map['pending_sync'] = Variable<bool>(pendingSync);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || authoritativeUpdatedAt != null) {
+      map['authoritative_updated_at'] = Variable<DateTime>(
+        authoritativeUpdatedAt,
+      );
+    }
+    map['retry_count'] = Variable<int>(retryCount);
+    return map;
+  }
+
+  RiderDocumentsCompanion toCompanion(bool nullToAbsent) {
+    return RiderDocumentsCompanion(
+      id: Value(id),
+      bikeId: Value(bikeId),
+      docType: Value(docType),
+      docNumber: Value(docNumber),
+      issueDate: Value(issueDate),
+      expiryDate: Value(expiryDate),
+      claimNumber: claimNumber == null && nullToAbsent
+          ? const Value.absent()
+          : Value(claimNumber),
+      issuer: issuer == null && nullToAbsent
+          ? const Value.absent()
+          : Value(issuer),
+      photoUrls: Value(photoUrls),
+      pendingSync: Value(pendingSync),
+      updatedAt: Value(updatedAt),
+      authoritativeUpdatedAt: authoritativeUpdatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(authoritativeUpdatedAt),
+      retryCount: Value(retryCount),
+    );
+  }
+
+  factory DocumentRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DocumentRow(
+      id: serializer.fromJson<String>(json['id']),
+      bikeId: serializer.fromJson<String>(json['bikeId']),
+      docType: serializer.fromJson<String>(json['docType']),
+      docNumber: serializer.fromJson<String>(json['docNumber']),
+      issueDate: serializer.fromJson<DateTime>(json['issueDate']),
+      expiryDate: serializer.fromJson<DateTime>(json['expiryDate']),
+      claimNumber: serializer.fromJson<String?>(json['claimNumber']),
+      issuer: serializer.fromJson<String?>(json['issuer']),
+      photoUrls: serializer.fromJson<List<dynamic>>(json['photoUrls']),
+      pendingSync: serializer.fromJson<bool>(json['pendingSync']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      authoritativeUpdatedAt: serializer.fromJson<DateTime?>(
+        json['authoritativeUpdatedAt'],
+      ),
+      retryCount: serializer.fromJson<int>(json['retryCount']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'bikeId': serializer.toJson<String>(bikeId),
+      'docType': serializer.toJson<String>(docType),
+      'docNumber': serializer.toJson<String>(docNumber),
+      'issueDate': serializer.toJson<DateTime>(issueDate),
+      'expiryDate': serializer.toJson<DateTime>(expiryDate),
+      'claimNumber': serializer.toJson<String?>(claimNumber),
+      'issuer': serializer.toJson<String?>(issuer),
+      'photoUrls': serializer.toJson<List<dynamic>>(photoUrls),
+      'pendingSync': serializer.toJson<bool>(pendingSync),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'authoritativeUpdatedAt': serializer.toJson<DateTime?>(
+        authoritativeUpdatedAt,
+      ),
+      'retryCount': serializer.toJson<int>(retryCount),
+    };
+  }
+
+  DocumentRow copyWith({
+    String? id,
+    String? bikeId,
+    String? docType,
+    String? docNumber,
+    DateTime? issueDate,
+    DateTime? expiryDate,
+    Value<String?> claimNumber = const Value.absent(),
+    Value<String?> issuer = const Value.absent(),
+    List<dynamic>? photoUrls,
+    bool? pendingSync,
+    DateTime? updatedAt,
+    Value<DateTime?> authoritativeUpdatedAt = const Value.absent(),
+    int? retryCount,
+  }) => DocumentRow(
+    id: id ?? this.id,
+    bikeId: bikeId ?? this.bikeId,
+    docType: docType ?? this.docType,
+    docNumber: docNumber ?? this.docNumber,
+    issueDate: issueDate ?? this.issueDate,
+    expiryDate: expiryDate ?? this.expiryDate,
+    claimNumber: claimNumber.present ? claimNumber.value : this.claimNumber,
+    issuer: issuer.present ? issuer.value : this.issuer,
+    photoUrls: photoUrls ?? this.photoUrls,
+    pendingSync: pendingSync ?? this.pendingSync,
+    updatedAt: updatedAt ?? this.updatedAt,
+    authoritativeUpdatedAt: authoritativeUpdatedAt.present
+        ? authoritativeUpdatedAt.value
+        : this.authoritativeUpdatedAt,
+    retryCount: retryCount ?? this.retryCount,
+  );
+  DocumentRow copyWithCompanion(RiderDocumentsCompanion data) {
+    return DocumentRow(
+      id: data.id.present ? data.id.value : this.id,
+      bikeId: data.bikeId.present ? data.bikeId.value : this.bikeId,
+      docType: data.docType.present ? data.docType.value : this.docType,
+      docNumber: data.docNumber.present ? data.docNumber.value : this.docNumber,
+      issueDate: data.issueDate.present ? data.issueDate.value : this.issueDate,
+      expiryDate: data.expiryDate.present
+          ? data.expiryDate.value
+          : this.expiryDate,
+      claimNumber: data.claimNumber.present
+          ? data.claimNumber.value
+          : this.claimNumber,
+      issuer: data.issuer.present ? data.issuer.value : this.issuer,
+      photoUrls: data.photoUrls.present ? data.photoUrls.value : this.photoUrls,
+      pendingSync: data.pendingSync.present
+          ? data.pendingSync.value
+          : this.pendingSync,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      authoritativeUpdatedAt: data.authoritativeUpdatedAt.present
+          ? data.authoritativeUpdatedAt.value
+          : this.authoritativeUpdatedAt,
+      retryCount: data.retryCount.present
+          ? data.retryCount.value
+          : this.retryCount,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DocumentRow(')
+          ..write('id: $id, ')
+          ..write('bikeId: $bikeId, ')
+          ..write('docType: $docType, ')
+          ..write('docNumber: $docNumber, ')
+          ..write('issueDate: $issueDate, ')
+          ..write('expiryDate: $expiryDate, ')
+          ..write('claimNumber: $claimNumber, ')
+          ..write('issuer: $issuer, ')
+          ..write('photoUrls: $photoUrls, ')
+          ..write('pendingSync: $pendingSync, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('authoritativeUpdatedAt: $authoritativeUpdatedAt, ')
+          ..write('retryCount: $retryCount')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    bikeId,
+    docType,
+    docNumber,
+    issueDate,
+    expiryDate,
+    claimNumber,
+    issuer,
+    photoUrls,
+    pendingSync,
+    updatedAt,
+    authoritativeUpdatedAt,
+    retryCount,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DocumentRow &&
+          other.id == this.id &&
+          other.bikeId == this.bikeId &&
+          other.docType == this.docType &&
+          other.docNumber == this.docNumber &&
+          other.issueDate == this.issueDate &&
+          other.expiryDate == this.expiryDate &&
+          other.claimNumber == this.claimNumber &&
+          other.issuer == this.issuer &&
+          other.photoUrls == this.photoUrls &&
+          other.pendingSync == this.pendingSync &&
+          other.updatedAt == this.updatedAt &&
+          other.authoritativeUpdatedAt == this.authoritativeUpdatedAt &&
+          other.retryCount == this.retryCount);
+}
+
+class RiderDocumentsCompanion extends UpdateCompanion<DocumentRow> {
+  final Value<String> id;
+  final Value<String> bikeId;
+  final Value<String> docType;
+  final Value<String> docNumber;
+  final Value<DateTime> issueDate;
+  final Value<DateTime> expiryDate;
+  final Value<String?> claimNumber;
+  final Value<String?> issuer;
+  final Value<List<dynamic>> photoUrls;
+  final Value<bool> pendingSync;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> authoritativeUpdatedAt;
+  final Value<int> retryCount;
+  final Value<int> rowid;
+  const RiderDocumentsCompanion({
+    this.id = const Value.absent(),
+    this.bikeId = const Value.absent(),
+    this.docType = const Value.absent(),
+    this.docNumber = const Value.absent(),
+    this.issueDate = const Value.absent(),
+    this.expiryDate = const Value.absent(),
+    this.claimNumber = const Value.absent(),
+    this.issuer = const Value.absent(),
+    this.photoUrls = const Value.absent(),
+    this.pendingSync = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.authoritativeUpdatedAt = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RiderDocumentsCompanion.insert({
+    required String id,
+    required String bikeId,
+    required String docType,
+    required String docNumber,
+    required DateTime issueDate,
+    required DateTime expiryDate,
+    this.claimNumber = const Value.absent(),
+    this.issuer = const Value.absent(),
+    this.photoUrls = const Value.absent(),
+    this.pendingSync = const Value.absent(),
+    required DateTime updatedAt,
+    this.authoritativeUpdatedAt = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       bikeId = Value(bikeId),
+       docType = Value(docType),
+       docNumber = Value(docNumber),
+       issueDate = Value(issueDate),
+       expiryDate = Value(expiryDate),
+       updatedAt = Value(updatedAt);
+  static Insertable<DocumentRow> custom({
+    Expression<String>? id,
+    Expression<String>? bikeId,
+    Expression<String>? docType,
+    Expression<String>? docNumber,
+    Expression<DateTime>? issueDate,
+    Expression<DateTime>? expiryDate,
+    Expression<String>? claimNumber,
+    Expression<String>? issuer,
+    Expression<String>? photoUrls,
+    Expression<bool>? pendingSync,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? authoritativeUpdatedAt,
+    Expression<int>? retryCount,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (bikeId != null) 'bike_id': bikeId,
+      if (docType != null) 'doc_type': docType,
+      if (docNumber != null) 'doc_number': docNumber,
+      if (issueDate != null) 'issue_date': issueDate,
+      if (expiryDate != null) 'expiry_date': expiryDate,
+      if (claimNumber != null) 'claim_number': claimNumber,
+      if (issuer != null) 'issuer': issuer,
+      if (photoUrls != null) 'photo_urls': photoUrls,
+      if (pendingSync != null) 'pending_sync': pendingSync,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (authoritativeUpdatedAt != null)
+        'authoritative_updated_at': authoritativeUpdatedAt,
+      if (retryCount != null) 'retry_count': retryCount,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RiderDocumentsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? bikeId,
+    Value<String>? docType,
+    Value<String>? docNumber,
+    Value<DateTime>? issueDate,
+    Value<DateTime>? expiryDate,
+    Value<String?>? claimNumber,
+    Value<String?>? issuer,
+    Value<List<dynamic>>? photoUrls,
+    Value<bool>? pendingSync,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? authoritativeUpdatedAt,
+    Value<int>? retryCount,
+    Value<int>? rowid,
+  }) {
+    return RiderDocumentsCompanion(
+      id: id ?? this.id,
+      bikeId: bikeId ?? this.bikeId,
+      docType: docType ?? this.docType,
+      docNumber: docNumber ?? this.docNumber,
+      issueDate: issueDate ?? this.issueDate,
+      expiryDate: expiryDate ?? this.expiryDate,
+      claimNumber: claimNumber ?? this.claimNumber,
+      issuer: issuer ?? this.issuer,
+      photoUrls: photoUrls ?? this.photoUrls,
+      pendingSync: pendingSync ?? this.pendingSync,
+      updatedAt: updatedAt ?? this.updatedAt,
+      authoritativeUpdatedAt:
+          authoritativeUpdatedAt ?? this.authoritativeUpdatedAt,
+      retryCount: retryCount ?? this.retryCount,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (bikeId.present) {
+      map['bike_id'] = Variable<String>(bikeId.value);
+    }
+    if (docType.present) {
+      map['doc_type'] = Variable<String>(docType.value);
+    }
+    if (docNumber.present) {
+      map['doc_number'] = Variable<String>(docNumber.value);
+    }
+    if (issueDate.present) {
+      map['issue_date'] = Variable<DateTime>(issueDate.value);
+    }
+    if (expiryDate.present) {
+      map['expiry_date'] = Variable<DateTime>(expiryDate.value);
+    }
+    if (claimNumber.present) {
+      map['claim_number'] = Variable<String>(claimNumber.value);
+    }
+    if (issuer.present) {
+      map['issuer'] = Variable<String>(issuer.value);
+    }
+    if (photoUrls.present) {
+      map['photo_urls'] = Variable<String>(
+        $RiderDocumentsTable.$converterphotoUrls.toSql(photoUrls.value),
+      );
+    }
+    if (pendingSync.present) {
+      map['pending_sync'] = Variable<bool>(pendingSync.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (authoritativeUpdatedAt.present) {
+      map['authoritative_updated_at'] = Variable<DateTime>(
+        authoritativeUpdatedAt.value,
+      );
+    }
+    if (retryCount.present) {
+      map['retry_count'] = Variable<int>(retryCount.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RiderDocumentsCompanion(')
+          ..write('id: $id, ')
+          ..write('bikeId: $bikeId, ')
+          ..write('docType: $docType, ')
+          ..write('docNumber: $docNumber, ')
+          ..write('issueDate: $issueDate, ')
+          ..write('expiryDate: $expiryDate, ')
+          ..write('claimNumber: $claimNumber, ')
+          ..write('issuer: $issuer, ')
+          ..write('photoUrls: $photoUrls, ')
+          ..write('pendingSync: $pendingSync, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('authoritativeUpdatedAt: $authoritativeUpdatedAt, ')
+          ..write('retryCount: $retryCount, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $RidesTable extends Rides with TableInfo<$RidesTable, RideRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RidesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bikeIdMeta = const VerificationMeta('bikeId');
+  @override
+  late final GeneratedColumn<String> bikeId = GeneratedColumn<String>(
+    'bike_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _startedAtMeta = const VerificationMeta(
+    'startedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> startedAt = GeneratedColumn<DateTime>(
+    'started_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _endedAtMeta = const VerificationMeta(
+    'endedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> endedAt = GeneratedColumn<DateTime>(
+    'ended_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _distanceKmMeta = const VerificationMeta(
+    'distanceKm',
+  );
+  @override
+  late final GeneratedColumn<double> distanceKm = GeneratedColumn<double>(
+    'distance_km',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pointCountMeta = const VerificationMeta(
+    'pointCount',
+  );
+  @override
+  late final GeneratedColumn<int> pointCount = GeneratedColumn<int>(
+    'point_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _pendingSyncMeta = const VerificationMeta(
+    'pendingSync',
+  );
+  @override
+  late final GeneratedColumn<bool> pendingSync = GeneratedColumn<bool>(
+    'pending_sync',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("pending_sync" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _authoritativeUpdatedAtMeta =
+      const VerificationMeta('authoritativeUpdatedAt');
+  @override
+  late final GeneratedColumn<DateTime> authoritativeUpdatedAt =
+      GeneratedColumn<DateTime>(
+        'authoritative_updated_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _retryCountMeta = const VerificationMeta(
+    'retryCount',
+  );
+  @override
+  late final GeneratedColumn<int> retryCount = GeneratedColumn<int>(
+    'retry_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    bikeId,
+    status,
+    startedAt,
+    endedAt,
+    distanceKm,
+    pointCount,
+    pendingSync,
+    updatedAt,
+    authoritativeUpdatedAt,
+    retryCount,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'rides';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RideRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('bike_id')) {
+      context.handle(
+        _bikeIdMeta,
+        bikeId.isAcceptableOrUnknown(data['bike_id']!, _bikeIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bikeIdMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('started_at')) {
+      context.handle(
+        _startedAtMeta,
+        startedAt.isAcceptableOrUnknown(data['started_at']!, _startedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startedAtMeta);
+    }
+    if (data.containsKey('ended_at')) {
+      context.handle(
+        _endedAtMeta,
+        endedAt.isAcceptableOrUnknown(data['ended_at']!, _endedAtMeta),
+      );
+    }
+    if (data.containsKey('distance_km')) {
+      context.handle(
+        _distanceKmMeta,
+        distanceKm.isAcceptableOrUnknown(data['distance_km']!, _distanceKmMeta),
+      );
+    }
+    if (data.containsKey('point_count')) {
+      context.handle(
+        _pointCountMeta,
+        pointCount.isAcceptableOrUnknown(data['point_count']!, _pointCountMeta),
+      );
+    }
+    if (data.containsKey('pending_sync')) {
+      context.handle(
+        _pendingSyncMeta,
+        pendingSync.isAcceptableOrUnknown(
+          data['pending_sync']!,
+          _pendingSyncMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('authoritative_updated_at')) {
+      context.handle(
+        _authoritativeUpdatedAtMeta,
+        authoritativeUpdatedAt.isAcceptableOrUnknown(
+          data['authoritative_updated_at']!,
+          _authoritativeUpdatedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('retry_count')) {
+      context.handle(
+        _retryCountMeta,
+        retryCount.isAcceptableOrUnknown(data['retry_count']!, _retryCountMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RideRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RideRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      bikeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bike_id'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      startedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}started_at'],
+      )!,
+      endedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}ended_at'],
+      ),
+      distanceKm: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}distance_km'],
+      ),
+      pointCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}point_count'],
+      )!,
+      pendingSync: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}pending_sync'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      authoritativeUpdatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}authoritative_updated_at'],
+      ),
+      retryCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}retry_count'],
+      )!,
+    );
+  }
+
+  @override
+  $RidesTable createAlias(String alias) {
+    return $RidesTable(attachedDatabase, alias);
+  }
+}
+
+class RideRow extends DataClass implements Insertable<RideRow> {
+  /// UUID v4 generated locally at creation. Immutable primary key and the
+  /// Firestore document ID used for idempotent sync retries.
+  final String id;
+
+  /// The bike this ride belongs to. Required: every row is written with
+  /// the bikeId the recorder already holds, like ServiceRecords.
+  final String bikeId;
+
+  /// One of the `rideStatus*` slugs. Starts `recording`; T-402 moves it
+  /// to `interrupted` on killed-session recovery; T-403 moves it to
+  /// `finalized` on stop.
+  final String status;
+
+  /// When the rider started recording (device clock at start tap).
+  final DateTime startedAt;
+
+  /// When the rider stopped recording. Null while recording or
+  /// interrupted; set once at finalization.
+  final DateTime? endedAt;
+
+  /// Computed distance in km (T-403, from retained raw points). Null
+  /// until finalization.
+  final double? distanceKm;
+
+  /// Denormalized point count, maintained in the same transaction as
+  /// point inserts. Powers orphan detection and the T-401 point-count
+  /// check without counting rows; the points table stays authoritative
+  /// and this column must equal its row count.
+  final int pointCount;
+
+  /// True until the row has been successfully pushed to Firestore.
+  /// New rows start pending; cleared after a confirmed server write.
+  final bool pendingSync;
+
+  /// Client-side last-write timestamp. Set at local commit; not updated on
+  /// push.
+  final DateTime updatedAt;
+
+  /// Authoritative backend timestamp. Written ONLY from a successful
+  /// BackendSyncWriter response, inside the same transaction that
+  /// acknowledges the queue row. Null until the first backend push.
+  /// Never generated from the device clock; never sent to the backend.
+  final DateTime? authoritativeUpdatedAt;
+
+  /// How many push attempts have been made for this row.
+  final int retryCount;
+  const RideRow({
+    required this.id,
+    required this.bikeId,
+    required this.status,
+    required this.startedAt,
+    this.endedAt,
+    this.distanceKm,
+    required this.pointCount,
+    required this.pendingSync,
+    required this.updatedAt,
+    this.authoritativeUpdatedAt,
+    required this.retryCount,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['bike_id'] = Variable<String>(bikeId);
+    map['status'] = Variable<String>(status);
+    map['started_at'] = Variable<DateTime>(startedAt);
+    if (!nullToAbsent || endedAt != null) {
+      map['ended_at'] = Variable<DateTime>(endedAt);
+    }
+    if (!nullToAbsent || distanceKm != null) {
+      map['distance_km'] = Variable<double>(distanceKm);
+    }
+    map['point_count'] = Variable<int>(pointCount);
+    map['pending_sync'] = Variable<bool>(pendingSync);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || authoritativeUpdatedAt != null) {
+      map['authoritative_updated_at'] = Variable<DateTime>(
+        authoritativeUpdatedAt,
+      );
+    }
+    map['retry_count'] = Variable<int>(retryCount);
+    return map;
+  }
+
+  RidesCompanion toCompanion(bool nullToAbsent) {
+    return RidesCompanion(
+      id: Value(id),
+      bikeId: Value(bikeId),
+      status: Value(status),
+      startedAt: Value(startedAt),
+      endedAt: endedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(endedAt),
+      distanceKm: distanceKm == null && nullToAbsent
+          ? const Value.absent()
+          : Value(distanceKm),
+      pointCount: Value(pointCount),
+      pendingSync: Value(pendingSync),
+      updatedAt: Value(updatedAt),
+      authoritativeUpdatedAt: authoritativeUpdatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(authoritativeUpdatedAt),
+      retryCount: Value(retryCount),
+    );
+  }
+
+  factory RideRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RideRow(
+      id: serializer.fromJson<String>(json['id']),
+      bikeId: serializer.fromJson<String>(json['bikeId']),
+      status: serializer.fromJson<String>(json['status']),
+      startedAt: serializer.fromJson<DateTime>(json['startedAt']),
+      endedAt: serializer.fromJson<DateTime?>(json['endedAt']),
+      distanceKm: serializer.fromJson<double?>(json['distanceKm']),
+      pointCount: serializer.fromJson<int>(json['pointCount']),
+      pendingSync: serializer.fromJson<bool>(json['pendingSync']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      authoritativeUpdatedAt: serializer.fromJson<DateTime?>(
+        json['authoritativeUpdatedAt'],
+      ),
+      retryCount: serializer.fromJson<int>(json['retryCount']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'bikeId': serializer.toJson<String>(bikeId),
+      'status': serializer.toJson<String>(status),
+      'startedAt': serializer.toJson<DateTime>(startedAt),
+      'endedAt': serializer.toJson<DateTime?>(endedAt),
+      'distanceKm': serializer.toJson<double?>(distanceKm),
+      'pointCount': serializer.toJson<int>(pointCount),
+      'pendingSync': serializer.toJson<bool>(pendingSync),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'authoritativeUpdatedAt': serializer.toJson<DateTime?>(
+        authoritativeUpdatedAt,
+      ),
+      'retryCount': serializer.toJson<int>(retryCount),
+    };
+  }
+
+  RideRow copyWith({
+    String? id,
+    String? bikeId,
+    String? status,
+    DateTime? startedAt,
+    Value<DateTime?> endedAt = const Value.absent(),
+    Value<double?> distanceKm = const Value.absent(),
+    int? pointCount,
+    bool? pendingSync,
+    DateTime? updatedAt,
+    Value<DateTime?> authoritativeUpdatedAt = const Value.absent(),
+    int? retryCount,
+  }) => RideRow(
+    id: id ?? this.id,
+    bikeId: bikeId ?? this.bikeId,
+    status: status ?? this.status,
+    startedAt: startedAt ?? this.startedAt,
+    endedAt: endedAt.present ? endedAt.value : this.endedAt,
+    distanceKm: distanceKm.present ? distanceKm.value : this.distanceKm,
+    pointCount: pointCount ?? this.pointCount,
+    pendingSync: pendingSync ?? this.pendingSync,
+    updatedAt: updatedAt ?? this.updatedAt,
+    authoritativeUpdatedAt: authoritativeUpdatedAt.present
+        ? authoritativeUpdatedAt.value
+        : this.authoritativeUpdatedAt,
+    retryCount: retryCount ?? this.retryCount,
+  );
+  RideRow copyWithCompanion(RidesCompanion data) {
+    return RideRow(
+      id: data.id.present ? data.id.value : this.id,
+      bikeId: data.bikeId.present ? data.bikeId.value : this.bikeId,
+      status: data.status.present ? data.status.value : this.status,
+      startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
+      endedAt: data.endedAt.present ? data.endedAt.value : this.endedAt,
+      distanceKm: data.distanceKm.present
+          ? data.distanceKm.value
+          : this.distanceKm,
+      pointCount: data.pointCount.present
+          ? data.pointCount.value
+          : this.pointCount,
+      pendingSync: data.pendingSync.present
+          ? data.pendingSync.value
+          : this.pendingSync,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      authoritativeUpdatedAt: data.authoritativeUpdatedAt.present
+          ? data.authoritativeUpdatedAt.value
+          : this.authoritativeUpdatedAt,
+      retryCount: data.retryCount.present
+          ? data.retryCount.value
+          : this.retryCount,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RideRow(')
+          ..write('id: $id, ')
+          ..write('bikeId: $bikeId, ')
+          ..write('status: $status, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('endedAt: $endedAt, ')
+          ..write('distanceKm: $distanceKm, ')
+          ..write('pointCount: $pointCount, ')
+          ..write('pendingSync: $pendingSync, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('authoritativeUpdatedAt: $authoritativeUpdatedAt, ')
+          ..write('retryCount: $retryCount')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    bikeId,
+    status,
+    startedAt,
+    endedAt,
+    distanceKm,
+    pointCount,
+    pendingSync,
+    updatedAt,
+    authoritativeUpdatedAt,
+    retryCount,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RideRow &&
+          other.id == this.id &&
+          other.bikeId == this.bikeId &&
+          other.status == this.status &&
+          other.startedAt == this.startedAt &&
+          other.endedAt == this.endedAt &&
+          other.distanceKm == this.distanceKm &&
+          other.pointCount == this.pointCount &&
+          other.pendingSync == this.pendingSync &&
+          other.updatedAt == this.updatedAt &&
+          other.authoritativeUpdatedAt == this.authoritativeUpdatedAt &&
+          other.retryCount == this.retryCount);
+}
+
+class RidesCompanion extends UpdateCompanion<RideRow> {
+  final Value<String> id;
+  final Value<String> bikeId;
+  final Value<String> status;
+  final Value<DateTime> startedAt;
+  final Value<DateTime?> endedAt;
+  final Value<double?> distanceKm;
+  final Value<int> pointCount;
+  final Value<bool> pendingSync;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> authoritativeUpdatedAt;
+  final Value<int> retryCount;
+  final Value<int> rowid;
+  const RidesCompanion({
+    this.id = const Value.absent(),
+    this.bikeId = const Value.absent(),
+    this.status = const Value.absent(),
+    this.startedAt = const Value.absent(),
+    this.endedAt = const Value.absent(),
+    this.distanceKm = const Value.absent(),
+    this.pointCount = const Value.absent(),
+    this.pendingSync = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.authoritativeUpdatedAt = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RidesCompanion.insert({
+    required String id,
+    required String bikeId,
+    required String status,
+    required DateTime startedAt,
+    this.endedAt = const Value.absent(),
+    this.distanceKm = const Value.absent(),
+    this.pointCount = const Value.absent(),
+    this.pendingSync = const Value.absent(),
+    required DateTime updatedAt,
+    this.authoritativeUpdatedAt = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       bikeId = Value(bikeId),
+       status = Value(status),
+       startedAt = Value(startedAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<RideRow> custom({
+    Expression<String>? id,
+    Expression<String>? bikeId,
+    Expression<String>? status,
+    Expression<DateTime>? startedAt,
+    Expression<DateTime>? endedAt,
+    Expression<double>? distanceKm,
+    Expression<int>? pointCount,
+    Expression<bool>? pendingSync,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? authoritativeUpdatedAt,
+    Expression<int>? retryCount,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (bikeId != null) 'bike_id': bikeId,
+      if (status != null) 'status': status,
+      if (startedAt != null) 'started_at': startedAt,
+      if (endedAt != null) 'ended_at': endedAt,
+      if (distanceKm != null) 'distance_km': distanceKm,
+      if (pointCount != null) 'point_count': pointCount,
+      if (pendingSync != null) 'pending_sync': pendingSync,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (authoritativeUpdatedAt != null)
+        'authoritative_updated_at': authoritativeUpdatedAt,
+      if (retryCount != null) 'retry_count': retryCount,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RidesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? bikeId,
+    Value<String>? status,
+    Value<DateTime>? startedAt,
+    Value<DateTime?>? endedAt,
+    Value<double?>? distanceKm,
+    Value<int>? pointCount,
+    Value<bool>? pendingSync,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? authoritativeUpdatedAt,
+    Value<int>? retryCount,
+    Value<int>? rowid,
+  }) {
+    return RidesCompanion(
+      id: id ?? this.id,
+      bikeId: bikeId ?? this.bikeId,
+      status: status ?? this.status,
+      startedAt: startedAt ?? this.startedAt,
+      endedAt: endedAt ?? this.endedAt,
+      distanceKm: distanceKm ?? this.distanceKm,
+      pointCount: pointCount ?? this.pointCount,
+      pendingSync: pendingSync ?? this.pendingSync,
+      updatedAt: updatedAt ?? this.updatedAt,
+      authoritativeUpdatedAt:
+          authoritativeUpdatedAt ?? this.authoritativeUpdatedAt,
+      retryCount: retryCount ?? this.retryCount,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (bikeId.present) {
+      map['bike_id'] = Variable<String>(bikeId.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (startedAt.present) {
+      map['started_at'] = Variable<DateTime>(startedAt.value);
+    }
+    if (endedAt.present) {
+      map['ended_at'] = Variable<DateTime>(endedAt.value);
+    }
+    if (distanceKm.present) {
+      map['distance_km'] = Variable<double>(distanceKm.value);
+    }
+    if (pointCount.present) {
+      map['point_count'] = Variable<int>(pointCount.value);
+    }
+    if (pendingSync.present) {
+      map['pending_sync'] = Variable<bool>(pendingSync.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (authoritativeUpdatedAt.present) {
+      map['authoritative_updated_at'] = Variable<DateTime>(
+        authoritativeUpdatedAt.value,
+      );
+    }
+    if (retryCount.present) {
+      map['retry_count'] = Variable<int>(retryCount.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RidesCompanion(')
+          ..write('id: $id, ')
+          ..write('bikeId: $bikeId, ')
+          ..write('status: $status, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('endedAt: $endedAt, ')
+          ..write('distanceKm: $distanceKm, ')
+          ..write('pointCount: $pointCount, ')
+          ..write('pendingSync: $pendingSync, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('authoritativeUpdatedAt: $authoritativeUpdatedAt, ')
+          ..write('retryCount: $retryCount, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $RidePointsTable extends RidePoints
+    with TableInfo<$RidePointsTable, RidePointRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RidePointsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _rideIdMeta = const VerificationMeta('rideId');
+  @override
+  late final GeneratedColumn<String> rideId = GeneratedColumn<String>(
+    'ride_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sequenceMeta = const VerificationMeta(
+    'sequence',
+  );
+  @override
+  late final GeneratedColumn<int> sequence = GeneratedColumn<int>(
+    'sequence',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _latitudeMeta = const VerificationMeta(
+    'latitude',
+  );
+  @override
+  late final GeneratedColumn<double> latitude = GeneratedColumn<double>(
+    'latitude',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _longitudeMeta = const VerificationMeta(
+    'longitude',
+  );
+  @override
+  late final GeneratedColumn<double> longitude = GeneratedColumn<double>(
+    'longitude',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _accuracyMetersMeta = const VerificationMeta(
+    'accuracyMeters',
+  );
+  @override
+  late final GeneratedColumn<double> accuracyMeters = GeneratedColumn<double>(
+    'accuracy_meters',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _altitudeMetersMeta = const VerificationMeta(
+    'altitudeMeters',
+  );
+  @override
+  late final GeneratedColumn<double> altitudeMeters = GeneratedColumn<double>(
+    'altitude_meters',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _providerTimestampMeta = const VerificationMeta(
+    'providerTimestamp',
+  );
+  @override
+  late final GeneratedColumn<DateTime> providerTimestamp =
+      GeneratedColumn<DateTime>(
+        'provider_timestamp',
+        aliasedName,
+        false,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: true,
+      );
+  static const VerificationMeta _observedAtMeta = const VerificationMeta(
+    'observedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> observedAt = GeneratedColumn<DateTime>(
+    'observed_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    rideId,
+    sequence,
+    latitude,
+    longitude,
+    accuracyMeters,
+    altitudeMeters,
+    providerTimestamp,
+    observedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'ride_points';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RidePointRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('ride_id')) {
+      context.handle(
+        _rideIdMeta,
+        rideId.isAcceptableOrUnknown(data['ride_id']!, _rideIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_rideIdMeta);
+    }
+    if (data.containsKey('sequence')) {
+      context.handle(
+        _sequenceMeta,
+        sequence.isAcceptableOrUnknown(data['sequence']!, _sequenceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sequenceMeta);
+    }
+    if (data.containsKey('latitude')) {
+      context.handle(
+        _latitudeMeta,
+        latitude.isAcceptableOrUnknown(data['latitude']!, _latitudeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_latitudeMeta);
+    }
+    if (data.containsKey('longitude')) {
+      context.handle(
+        _longitudeMeta,
+        longitude.isAcceptableOrUnknown(data['longitude']!, _longitudeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_longitudeMeta);
+    }
+    if (data.containsKey('accuracy_meters')) {
+      context.handle(
+        _accuracyMetersMeta,
+        accuracyMeters.isAcceptableOrUnknown(
+          data['accuracy_meters']!,
+          _accuracyMetersMeta,
+        ),
+      );
+    }
+    if (data.containsKey('altitude_meters')) {
+      context.handle(
+        _altitudeMetersMeta,
+        altitudeMeters.isAcceptableOrUnknown(
+          data['altitude_meters']!,
+          _altitudeMetersMeta,
+        ),
+      );
+    }
+    if (data.containsKey('provider_timestamp')) {
+      context.handle(
+        _providerTimestampMeta,
+        providerTimestamp.isAcceptableOrUnknown(
+          data['provider_timestamp']!,
+          _providerTimestampMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_providerTimestampMeta);
+    }
+    if (data.containsKey('observed_at')) {
+      context.handle(
+        _observedAtMeta,
+        observedAt.isAcceptableOrUnknown(data['observed_at']!, _observedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_observedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {rideId, sequence};
+  @override
+  RidePointRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RidePointRow(
+      rideId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ride_id'],
+      )!,
+      sequence: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sequence'],
+      )!,
+      latitude: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}latitude'],
+      )!,
+      longitude: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}longitude'],
+      )!,
+      accuracyMeters: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}accuracy_meters'],
+      ),
+      altitudeMeters: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}altitude_meters'],
+      ),
+      providerTimestamp: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}provider_timestamp'],
+      )!,
+      observedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}observed_at'],
+      )!,
+    );
+  }
+
+  @override
+  $RidePointsTable createAlias(String alias) {
+    return $RidePointsTable(attachedDatabase, alias);
+  }
+}
+
+class RidePointRow extends DataClass implements Insertable<RidePointRow> {
+  /// The ride this point belongs to. Part of the composite primary key
+  /// below (no separate auto-increment id: identity IS ride + sequence).
+  final String rideId;
+
+  /// Durable per-ride sequence, 1-based, strictly increasing in
+  /// acquisition order, assigned by the recorder when it processes each
+  /// fix — never derived from timestamps, which the GPS Spike showed can
+  /// arrive out of order across callbacks. Ordering queries use this
+  /// column only. The composite PK rejects an accidental duplicate
+  /// insert of the same sequence.
+  final int sequence;
+
+  /// WGS84 position. Required: a fix without coordinates is not a point.
+  final double latitude;
+  final double longitude;
+
+  /// Horizontal accuracy in meters, when the fix provides it.
+  final double? accuracyMeters;
+
+  /// Altitude in meters, when the fix provides it. Feeds T-403's
+  /// elevation computation; null never blocks recording.
+  final double? altitudeMeters;
+
+  /// Fix time from the location provider (GPS time). May be out of order
+  /// across callbacks, so it is diagnostic/carried data — never the
+  /// ordering key. Kept (not collapsed into one timestamp) because the
+  /// Spike's failure mode was using the callback timestamp AS the trace
+  /// timestamp; both are stored so provider/callback skew stays visible.
+  final DateTime providerTimestamp;
+
+  /// Local device-clock time the recorder processed this fix. Monotonic
+  /// within a run; the second half of the timing record.
+  final DateTime observedAt;
+  const RidePointRow({
+    required this.rideId,
+    required this.sequence,
+    required this.latitude,
+    required this.longitude,
+    this.accuracyMeters,
+    this.altitudeMeters,
+    required this.providerTimestamp,
+    required this.observedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['ride_id'] = Variable<String>(rideId);
+    map['sequence'] = Variable<int>(sequence);
+    map['latitude'] = Variable<double>(latitude);
+    map['longitude'] = Variable<double>(longitude);
+    if (!nullToAbsent || accuracyMeters != null) {
+      map['accuracy_meters'] = Variable<double>(accuracyMeters);
+    }
+    if (!nullToAbsent || altitudeMeters != null) {
+      map['altitude_meters'] = Variable<double>(altitudeMeters);
+    }
+    map['provider_timestamp'] = Variable<DateTime>(providerTimestamp);
+    map['observed_at'] = Variable<DateTime>(observedAt);
+    return map;
+  }
+
+  RidePointsCompanion toCompanion(bool nullToAbsent) {
+    return RidePointsCompanion(
+      rideId: Value(rideId),
+      sequence: Value(sequence),
+      latitude: Value(latitude),
+      longitude: Value(longitude),
+      accuracyMeters: accuracyMeters == null && nullToAbsent
+          ? const Value.absent()
+          : Value(accuracyMeters),
+      altitudeMeters: altitudeMeters == null && nullToAbsent
+          ? const Value.absent()
+          : Value(altitudeMeters),
+      providerTimestamp: Value(providerTimestamp),
+      observedAt: Value(observedAt),
+    );
+  }
+
+  factory RidePointRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RidePointRow(
+      rideId: serializer.fromJson<String>(json['rideId']),
+      sequence: serializer.fromJson<int>(json['sequence']),
+      latitude: serializer.fromJson<double>(json['latitude']),
+      longitude: serializer.fromJson<double>(json['longitude']),
+      accuracyMeters: serializer.fromJson<double?>(json['accuracyMeters']),
+      altitudeMeters: serializer.fromJson<double?>(json['altitudeMeters']),
+      providerTimestamp: serializer.fromJson<DateTime>(
+        json['providerTimestamp'],
+      ),
+      observedAt: serializer.fromJson<DateTime>(json['observedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'rideId': serializer.toJson<String>(rideId),
+      'sequence': serializer.toJson<int>(sequence),
+      'latitude': serializer.toJson<double>(latitude),
+      'longitude': serializer.toJson<double>(longitude),
+      'accuracyMeters': serializer.toJson<double?>(accuracyMeters),
+      'altitudeMeters': serializer.toJson<double?>(altitudeMeters),
+      'providerTimestamp': serializer.toJson<DateTime>(providerTimestamp),
+      'observedAt': serializer.toJson<DateTime>(observedAt),
+    };
+  }
+
+  RidePointRow copyWith({
+    String? rideId,
+    int? sequence,
+    double? latitude,
+    double? longitude,
+    Value<double?> accuracyMeters = const Value.absent(),
+    Value<double?> altitudeMeters = const Value.absent(),
+    DateTime? providerTimestamp,
+    DateTime? observedAt,
+  }) => RidePointRow(
+    rideId: rideId ?? this.rideId,
+    sequence: sequence ?? this.sequence,
+    latitude: latitude ?? this.latitude,
+    longitude: longitude ?? this.longitude,
+    accuracyMeters: accuracyMeters.present
+        ? accuracyMeters.value
+        : this.accuracyMeters,
+    altitudeMeters: altitudeMeters.present
+        ? altitudeMeters.value
+        : this.altitudeMeters,
+    providerTimestamp: providerTimestamp ?? this.providerTimestamp,
+    observedAt: observedAt ?? this.observedAt,
+  );
+  RidePointRow copyWithCompanion(RidePointsCompanion data) {
+    return RidePointRow(
+      rideId: data.rideId.present ? data.rideId.value : this.rideId,
+      sequence: data.sequence.present ? data.sequence.value : this.sequence,
+      latitude: data.latitude.present ? data.latitude.value : this.latitude,
+      longitude: data.longitude.present ? data.longitude.value : this.longitude,
+      accuracyMeters: data.accuracyMeters.present
+          ? data.accuracyMeters.value
+          : this.accuracyMeters,
+      altitudeMeters: data.altitudeMeters.present
+          ? data.altitudeMeters.value
+          : this.altitudeMeters,
+      providerTimestamp: data.providerTimestamp.present
+          ? data.providerTimestamp.value
+          : this.providerTimestamp,
+      observedAt: data.observedAt.present
+          ? data.observedAt.value
+          : this.observedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RidePointRow(')
+          ..write('rideId: $rideId, ')
+          ..write('sequence: $sequence, ')
+          ..write('latitude: $latitude, ')
+          ..write('longitude: $longitude, ')
+          ..write('accuracyMeters: $accuracyMeters, ')
+          ..write('altitudeMeters: $altitudeMeters, ')
+          ..write('providerTimestamp: $providerTimestamp, ')
+          ..write('observedAt: $observedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    rideId,
+    sequence,
+    latitude,
+    longitude,
+    accuracyMeters,
+    altitudeMeters,
+    providerTimestamp,
+    observedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RidePointRow &&
+          other.rideId == this.rideId &&
+          other.sequence == this.sequence &&
+          other.latitude == this.latitude &&
+          other.longitude == this.longitude &&
+          other.accuracyMeters == this.accuracyMeters &&
+          other.altitudeMeters == this.altitudeMeters &&
+          other.providerTimestamp == this.providerTimestamp &&
+          other.observedAt == this.observedAt);
+}
+
+class RidePointsCompanion extends UpdateCompanion<RidePointRow> {
+  final Value<String> rideId;
+  final Value<int> sequence;
+  final Value<double> latitude;
+  final Value<double> longitude;
+  final Value<double?> accuracyMeters;
+  final Value<double?> altitudeMeters;
+  final Value<DateTime> providerTimestamp;
+  final Value<DateTime> observedAt;
+  final Value<int> rowid;
+  const RidePointsCompanion({
+    this.rideId = const Value.absent(),
+    this.sequence = const Value.absent(),
+    this.latitude = const Value.absent(),
+    this.longitude = const Value.absent(),
+    this.accuracyMeters = const Value.absent(),
+    this.altitudeMeters = const Value.absent(),
+    this.providerTimestamp = const Value.absent(),
+    this.observedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RidePointsCompanion.insert({
+    required String rideId,
+    required int sequence,
+    required double latitude,
+    required double longitude,
+    this.accuracyMeters = const Value.absent(),
+    this.altitudeMeters = const Value.absent(),
+    required DateTime providerTimestamp,
+    required DateTime observedAt,
+    this.rowid = const Value.absent(),
+  }) : rideId = Value(rideId),
+       sequence = Value(sequence),
+       latitude = Value(latitude),
+       longitude = Value(longitude),
+       providerTimestamp = Value(providerTimestamp),
+       observedAt = Value(observedAt);
+  static Insertable<RidePointRow> custom({
+    Expression<String>? rideId,
+    Expression<int>? sequence,
+    Expression<double>? latitude,
+    Expression<double>? longitude,
+    Expression<double>? accuracyMeters,
+    Expression<double>? altitudeMeters,
+    Expression<DateTime>? providerTimestamp,
+    Expression<DateTime>? observedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (rideId != null) 'ride_id': rideId,
+      if (sequence != null) 'sequence': sequence,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      if (accuracyMeters != null) 'accuracy_meters': accuracyMeters,
+      if (altitudeMeters != null) 'altitude_meters': altitudeMeters,
+      if (providerTimestamp != null) 'provider_timestamp': providerTimestamp,
+      if (observedAt != null) 'observed_at': observedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RidePointsCompanion copyWith({
+    Value<String>? rideId,
+    Value<int>? sequence,
+    Value<double>? latitude,
+    Value<double>? longitude,
+    Value<double?>? accuracyMeters,
+    Value<double?>? altitudeMeters,
+    Value<DateTime>? providerTimestamp,
+    Value<DateTime>? observedAt,
+    Value<int>? rowid,
+  }) {
+    return RidePointsCompanion(
+      rideId: rideId ?? this.rideId,
+      sequence: sequence ?? this.sequence,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      accuracyMeters: accuracyMeters ?? this.accuracyMeters,
+      altitudeMeters: altitudeMeters ?? this.altitudeMeters,
+      providerTimestamp: providerTimestamp ?? this.providerTimestamp,
+      observedAt: observedAt ?? this.observedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (rideId.present) {
+      map['ride_id'] = Variable<String>(rideId.value);
+    }
+    if (sequence.present) {
+      map['sequence'] = Variable<int>(sequence.value);
+    }
+    if (latitude.present) {
+      map['latitude'] = Variable<double>(latitude.value);
+    }
+    if (longitude.present) {
+      map['longitude'] = Variable<double>(longitude.value);
+    }
+    if (accuracyMeters.present) {
+      map['accuracy_meters'] = Variable<double>(accuracyMeters.value);
+    }
+    if (altitudeMeters.present) {
+      map['altitude_meters'] = Variable<double>(altitudeMeters.value);
+    }
+    if (providerTimestamp.present) {
+      map['provider_timestamp'] = Variable<DateTime>(providerTimestamp.value);
+    }
+    if (observedAt.present) {
+      map['observed_at'] = Variable<DateTime>(observedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RidePointsCompanion(')
+          ..write('rideId: $rideId, ')
+          ..write('sequence: $sequence, ')
+          ..write('latitude: $latitude, ')
+          ..write('longitude: $longitude, ')
+          ..write('accuracyMeters: $accuracyMeters, ')
+          ..write('altitudeMeters: $altitudeMeters, ')
+          ..write('providerTimestamp: $providerTimestamp, ')
+          ..write('observedAt: $observedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ReminderSettingsTable extends ReminderSettings
+    with TableInfo<$ReminderSettingsTable, ReminderSetting> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ReminderSettingsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _ownerUidMeta = const VerificationMeta(
+    'ownerUid',
+  );
+  @override
+  late final GeneratedColumn<String> ownerUid = GeneratedColumn<String>(
+    'owner_uid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _serviceEnabledMeta = const VerificationMeta(
+    'serviceEnabled',
+  );
+  @override
+  late final GeneratedColumn<bool> serviceEnabled = GeneratedColumn<bool>(
+    'service_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("service_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _serviceLeadDaysMeta = const VerificationMeta(
+    'serviceLeadDays',
+  );
+  @override
+  late final GeneratedColumn<int> serviceLeadDays = GeneratedColumn<int>(
+    'service_lead_days',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(7),
+  );
+  static const VerificationMeta _insuranceEnabledMeta = const VerificationMeta(
+    'insuranceEnabled',
+  );
+  @override
+  late final GeneratedColumn<bool> insuranceEnabled = GeneratedColumn<bool>(
+    'insurance_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("insurance_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _insuranceLeadDaysMeta = const VerificationMeta(
+    'insuranceLeadDays',
+  );
+  @override
+  late final GeneratedColumn<int> insuranceLeadDays = GeneratedColumn<int>(
+    'insurance_lead_days',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(30),
+  );
+  static const VerificationMeta _pucEnabledMeta = const VerificationMeta(
+    'pucEnabled',
+  );
+  @override
+  late final GeneratedColumn<bool> pucEnabled = GeneratedColumn<bool>(
+    'puc_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("puc_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _pucLeadDaysMeta = const VerificationMeta(
+    'pucLeadDays',
+  );
+  @override
+  late final GeneratedColumn<int> pucLeadDays = GeneratedColumn<int>(
+    'puc_lead_days',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(30),
+  );
+  static const VerificationMeta _coverageEnabledMeta = const VerificationMeta(
+    'coverageEnabled',
+  );
+  @override
+  late final GeneratedColumn<bool> coverageEnabled = GeneratedColumn<bool>(
+    'coverage_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("coverage_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _coverageLeadDaysMeta = const VerificationMeta(
+    'coverageLeadDays',
+  );
+  @override
+  late final GeneratedColumn<int> coverageLeadDays = GeneratedColumn<int>(
+    'coverage_lead_days',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    ownerUid,
+    serviceEnabled,
+    serviceLeadDays,
+    insuranceEnabled,
+    insuranceLeadDays,
+    pucEnabled,
+    pucLeadDays,
+    coverageEnabled,
+    coverageLeadDays,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'reminder_settings';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ReminderSetting> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('owner_uid')) {
+      context.handle(
+        _ownerUidMeta,
+        ownerUid.isAcceptableOrUnknown(data['owner_uid']!, _ownerUidMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ownerUidMeta);
+    }
+    if (data.containsKey('service_enabled')) {
+      context.handle(
+        _serviceEnabledMeta,
+        serviceEnabled.isAcceptableOrUnknown(
+          data['service_enabled']!,
+          _serviceEnabledMeta,
+        ),
+      );
+    }
+    if (data.containsKey('service_lead_days')) {
+      context.handle(
+        _serviceLeadDaysMeta,
+        serviceLeadDays.isAcceptableOrUnknown(
+          data['service_lead_days']!,
+          _serviceLeadDaysMeta,
+        ),
+      );
+    }
+    if (data.containsKey('insurance_enabled')) {
+      context.handle(
+        _insuranceEnabledMeta,
+        insuranceEnabled.isAcceptableOrUnknown(
+          data['insurance_enabled']!,
+          _insuranceEnabledMeta,
+        ),
+      );
+    }
+    if (data.containsKey('insurance_lead_days')) {
+      context.handle(
+        _insuranceLeadDaysMeta,
+        insuranceLeadDays.isAcceptableOrUnknown(
+          data['insurance_lead_days']!,
+          _insuranceLeadDaysMeta,
+        ),
+      );
+    }
+    if (data.containsKey('puc_enabled')) {
+      context.handle(
+        _pucEnabledMeta,
+        pucEnabled.isAcceptableOrUnknown(data['puc_enabled']!, _pucEnabledMeta),
+      );
+    }
+    if (data.containsKey('puc_lead_days')) {
+      context.handle(
+        _pucLeadDaysMeta,
+        pucLeadDays.isAcceptableOrUnknown(
+          data['puc_lead_days']!,
+          _pucLeadDaysMeta,
+        ),
+      );
+    }
+    if (data.containsKey('coverage_enabled')) {
+      context.handle(
+        _coverageEnabledMeta,
+        coverageEnabled.isAcceptableOrUnknown(
+          data['coverage_enabled']!,
+          _coverageEnabledMeta,
+        ),
+      );
+    }
+    if (data.containsKey('coverage_lead_days')) {
+      context.handle(
+        _coverageLeadDaysMeta,
+        coverageLeadDays.isAcceptableOrUnknown(
+          data['coverage_lead_days']!,
+          _coverageLeadDaysMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {ownerUid};
+  @override
+  ReminderSetting map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ReminderSetting(
+      ownerUid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_uid'],
+      )!,
+      serviceEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}service_enabled'],
+      )!,
+      serviceLeadDays: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}service_lead_days'],
+      )!,
+      insuranceEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}insurance_enabled'],
+      )!,
+      insuranceLeadDays: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}insurance_lead_days'],
+      )!,
+      pucEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}puc_enabled'],
+      )!,
+      pucLeadDays: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}puc_lead_days'],
+      )!,
+      coverageEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}coverage_enabled'],
+      )!,
+      coverageLeadDays: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}coverage_lead_days'],
+      )!,
+    );
+  }
+
+  @override
+  $ReminderSettingsTable createAlias(String alias) {
+    return $ReminderSettingsTable(attachedDatabase, alias);
+  }
+}
+
+class ReminderSetting extends DataClass implements Insertable<ReminderSetting> {
+  final String ownerUid;
+  final bool serviceEnabled;
+  final int serviceLeadDays;
+  final bool insuranceEnabled;
+  final int insuranceLeadDays;
+  final bool pucEnabled;
+  final int pucLeadDays;
+  final bool coverageEnabled;
+  final int coverageLeadDays;
+  const ReminderSetting({
+    required this.ownerUid,
+    required this.serviceEnabled,
+    required this.serviceLeadDays,
+    required this.insuranceEnabled,
+    required this.insuranceLeadDays,
+    required this.pucEnabled,
+    required this.pucLeadDays,
+    required this.coverageEnabled,
+    required this.coverageLeadDays,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['owner_uid'] = Variable<String>(ownerUid);
+    map['service_enabled'] = Variable<bool>(serviceEnabled);
+    map['service_lead_days'] = Variable<int>(serviceLeadDays);
+    map['insurance_enabled'] = Variable<bool>(insuranceEnabled);
+    map['insurance_lead_days'] = Variable<int>(insuranceLeadDays);
+    map['puc_enabled'] = Variable<bool>(pucEnabled);
+    map['puc_lead_days'] = Variable<int>(pucLeadDays);
+    map['coverage_enabled'] = Variable<bool>(coverageEnabled);
+    map['coverage_lead_days'] = Variable<int>(coverageLeadDays);
+    return map;
+  }
+
+  ReminderSettingsCompanion toCompanion(bool nullToAbsent) {
+    return ReminderSettingsCompanion(
+      ownerUid: Value(ownerUid),
+      serviceEnabled: Value(serviceEnabled),
+      serviceLeadDays: Value(serviceLeadDays),
+      insuranceEnabled: Value(insuranceEnabled),
+      insuranceLeadDays: Value(insuranceLeadDays),
+      pucEnabled: Value(pucEnabled),
+      pucLeadDays: Value(pucLeadDays),
+      coverageEnabled: Value(coverageEnabled),
+      coverageLeadDays: Value(coverageLeadDays),
+    );
+  }
+
+  factory ReminderSetting.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ReminderSetting(
+      ownerUid: serializer.fromJson<String>(json['ownerUid']),
+      serviceEnabled: serializer.fromJson<bool>(json['serviceEnabled']),
+      serviceLeadDays: serializer.fromJson<int>(json['serviceLeadDays']),
+      insuranceEnabled: serializer.fromJson<bool>(json['insuranceEnabled']),
+      insuranceLeadDays: serializer.fromJson<int>(json['insuranceLeadDays']),
+      pucEnabled: serializer.fromJson<bool>(json['pucEnabled']),
+      pucLeadDays: serializer.fromJson<int>(json['pucLeadDays']),
+      coverageEnabled: serializer.fromJson<bool>(json['coverageEnabled']),
+      coverageLeadDays: serializer.fromJson<int>(json['coverageLeadDays']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'ownerUid': serializer.toJson<String>(ownerUid),
+      'serviceEnabled': serializer.toJson<bool>(serviceEnabled),
+      'serviceLeadDays': serializer.toJson<int>(serviceLeadDays),
+      'insuranceEnabled': serializer.toJson<bool>(insuranceEnabled),
+      'insuranceLeadDays': serializer.toJson<int>(insuranceLeadDays),
+      'pucEnabled': serializer.toJson<bool>(pucEnabled),
+      'pucLeadDays': serializer.toJson<int>(pucLeadDays),
+      'coverageEnabled': serializer.toJson<bool>(coverageEnabled),
+      'coverageLeadDays': serializer.toJson<int>(coverageLeadDays),
+    };
+  }
+
+  ReminderSetting copyWith({
+    String? ownerUid,
+    bool? serviceEnabled,
+    int? serviceLeadDays,
+    bool? insuranceEnabled,
+    int? insuranceLeadDays,
+    bool? pucEnabled,
+    int? pucLeadDays,
+    bool? coverageEnabled,
+    int? coverageLeadDays,
+  }) => ReminderSetting(
+    ownerUid: ownerUid ?? this.ownerUid,
+    serviceEnabled: serviceEnabled ?? this.serviceEnabled,
+    serviceLeadDays: serviceLeadDays ?? this.serviceLeadDays,
+    insuranceEnabled: insuranceEnabled ?? this.insuranceEnabled,
+    insuranceLeadDays: insuranceLeadDays ?? this.insuranceLeadDays,
+    pucEnabled: pucEnabled ?? this.pucEnabled,
+    pucLeadDays: pucLeadDays ?? this.pucLeadDays,
+    coverageEnabled: coverageEnabled ?? this.coverageEnabled,
+    coverageLeadDays: coverageLeadDays ?? this.coverageLeadDays,
+  );
+  ReminderSetting copyWithCompanion(ReminderSettingsCompanion data) {
+    return ReminderSetting(
+      ownerUid: data.ownerUid.present ? data.ownerUid.value : this.ownerUid,
+      serviceEnabled: data.serviceEnabled.present
+          ? data.serviceEnabled.value
+          : this.serviceEnabled,
+      serviceLeadDays: data.serviceLeadDays.present
+          ? data.serviceLeadDays.value
+          : this.serviceLeadDays,
+      insuranceEnabled: data.insuranceEnabled.present
+          ? data.insuranceEnabled.value
+          : this.insuranceEnabled,
+      insuranceLeadDays: data.insuranceLeadDays.present
+          ? data.insuranceLeadDays.value
+          : this.insuranceLeadDays,
+      pucEnabled: data.pucEnabled.present
+          ? data.pucEnabled.value
+          : this.pucEnabled,
+      pucLeadDays: data.pucLeadDays.present
+          ? data.pucLeadDays.value
+          : this.pucLeadDays,
+      coverageEnabled: data.coverageEnabled.present
+          ? data.coverageEnabled.value
+          : this.coverageEnabled,
+      coverageLeadDays: data.coverageLeadDays.present
+          ? data.coverageLeadDays.value
+          : this.coverageLeadDays,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReminderSetting(')
+          ..write('ownerUid: $ownerUid, ')
+          ..write('serviceEnabled: $serviceEnabled, ')
+          ..write('serviceLeadDays: $serviceLeadDays, ')
+          ..write('insuranceEnabled: $insuranceEnabled, ')
+          ..write('insuranceLeadDays: $insuranceLeadDays, ')
+          ..write('pucEnabled: $pucEnabled, ')
+          ..write('pucLeadDays: $pucLeadDays, ')
+          ..write('coverageEnabled: $coverageEnabled, ')
+          ..write('coverageLeadDays: $coverageLeadDays')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    ownerUid,
+    serviceEnabled,
+    serviceLeadDays,
+    insuranceEnabled,
+    insuranceLeadDays,
+    pucEnabled,
+    pucLeadDays,
+    coverageEnabled,
+    coverageLeadDays,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ReminderSetting &&
+          other.ownerUid == this.ownerUid &&
+          other.serviceEnabled == this.serviceEnabled &&
+          other.serviceLeadDays == this.serviceLeadDays &&
+          other.insuranceEnabled == this.insuranceEnabled &&
+          other.insuranceLeadDays == this.insuranceLeadDays &&
+          other.pucEnabled == this.pucEnabled &&
+          other.pucLeadDays == this.pucLeadDays &&
+          other.coverageEnabled == this.coverageEnabled &&
+          other.coverageLeadDays == this.coverageLeadDays);
+}
+
+class ReminderSettingsCompanion extends UpdateCompanion<ReminderSetting> {
+  final Value<String> ownerUid;
+  final Value<bool> serviceEnabled;
+  final Value<int> serviceLeadDays;
+  final Value<bool> insuranceEnabled;
+  final Value<int> insuranceLeadDays;
+  final Value<bool> pucEnabled;
+  final Value<int> pucLeadDays;
+  final Value<bool> coverageEnabled;
+  final Value<int> coverageLeadDays;
+  final Value<int> rowid;
+  const ReminderSettingsCompanion({
+    this.ownerUid = const Value.absent(),
+    this.serviceEnabled = const Value.absent(),
+    this.serviceLeadDays = const Value.absent(),
+    this.insuranceEnabled = const Value.absent(),
+    this.insuranceLeadDays = const Value.absent(),
+    this.pucEnabled = const Value.absent(),
+    this.pucLeadDays = const Value.absent(),
+    this.coverageEnabled = const Value.absent(),
+    this.coverageLeadDays = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ReminderSettingsCompanion.insert({
+    required String ownerUid,
+    this.serviceEnabled = const Value.absent(),
+    this.serviceLeadDays = const Value.absent(),
+    this.insuranceEnabled = const Value.absent(),
+    this.insuranceLeadDays = const Value.absent(),
+    this.pucEnabled = const Value.absent(),
+    this.pucLeadDays = const Value.absent(),
+    this.coverageEnabled = const Value.absent(),
+    this.coverageLeadDays = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : ownerUid = Value(ownerUid);
+  static Insertable<ReminderSetting> custom({
+    Expression<String>? ownerUid,
+    Expression<bool>? serviceEnabled,
+    Expression<int>? serviceLeadDays,
+    Expression<bool>? insuranceEnabled,
+    Expression<int>? insuranceLeadDays,
+    Expression<bool>? pucEnabled,
+    Expression<int>? pucLeadDays,
+    Expression<bool>? coverageEnabled,
+    Expression<int>? coverageLeadDays,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (ownerUid != null) 'owner_uid': ownerUid,
+      if (serviceEnabled != null) 'service_enabled': serviceEnabled,
+      if (serviceLeadDays != null) 'service_lead_days': serviceLeadDays,
+      if (insuranceEnabled != null) 'insurance_enabled': insuranceEnabled,
+      if (insuranceLeadDays != null) 'insurance_lead_days': insuranceLeadDays,
+      if (pucEnabled != null) 'puc_enabled': pucEnabled,
+      if (pucLeadDays != null) 'puc_lead_days': pucLeadDays,
+      if (coverageEnabled != null) 'coverage_enabled': coverageEnabled,
+      if (coverageLeadDays != null) 'coverage_lead_days': coverageLeadDays,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ReminderSettingsCompanion copyWith({
+    Value<String>? ownerUid,
+    Value<bool>? serviceEnabled,
+    Value<int>? serviceLeadDays,
+    Value<bool>? insuranceEnabled,
+    Value<int>? insuranceLeadDays,
+    Value<bool>? pucEnabled,
+    Value<int>? pucLeadDays,
+    Value<bool>? coverageEnabled,
+    Value<int>? coverageLeadDays,
+    Value<int>? rowid,
+  }) {
+    return ReminderSettingsCompanion(
+      ownerUid: ownerUid ?? this.ownerUid,
+      serviceEnabled: serviceEnabled ?? this.serviceEnabled,
+      serviceLeadDays: serviceLeadDays ?? this.serviceLeadDays,
+      insuranceEnabled: insuranceEnabled ?? this.insuranceEnabled,
+      insuranceLeadDays: insuranceLeadDays ?? this.insuranceLeadDays,
+      pucEnabled: pucEnabled ?? this.pucEnabled,
+      pucLeadDays: pucLeadDays ?? this.pucLeadDays,
+      coverageEnabled: coverageEnabled ?? this.coverageEnabled,
+      coverageLeadDays: coverageLeadDays ?? this.coverageLeadDays,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (ownerUid.present) {
+      map['owner_uid'] = Variable<String>(ownerUid.value);
+    }
+    if (serviceEnabled.present) {
+      map['service_enabled'] = Variable<bool>(serviceEnabled.value);
+    }
+    if (serviceLeadDays.present) {
+      map['service_lead_days'] = Variable<int>(serviceLeadDays.value);
+    }
+    if (insuranceEnabled.present) {
+      map['insurance_enabled'] = Variable<bool>(insuranceEnabled.value);
+    }
+    if (insuranceLeadDays.present) {
+      map['insurance_lead_days'] = Variable<int>(insuranceLeadDays.value);
+    }
+    if (pucEnabled.present) {
+      map['puc_enabled'] = Variable<bool>(pucEnabled.value);
+    }
+    if (pucLeadDays.present) {
+      map['puc_lead_days'] = Variable<int>(pucLeadDays.value);
+    }
+    if (coverageEnabled.present) {
+      map['coverage_enabled'] = Variable<bool>(coverageEnabled.value);
+    }
+    if (coverageLeadDays.present) {
+      map['coverage_lead_days'] = Variable<int>(coverageLeadDays.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReminderSettingsCompanion(')
+          ..write('ownerUid: $ownerUid, ')
+          ..write('serviceEnabled: $serviceEnabled, ')
+          ..write('serviceLeadDays: $serviceLeadDays, ')
+          ..write('insuranceEnabled: $insuranceEnabled, ')
+          ..write('insuranceLeadDays: $insuranceLeadDays, ')
+          ..write('pucEnabled: $pucEnabled, ')
+          ..write('pucLeadDays: $pucLeadDays, ')
+          ..write('coverageEnabled: $coverageEnabled, ')
+          ..write('coverageLeadDays: $coverageLeadDays, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ReminderScheduledTable extends ReminderScheduled
+    with TableInfo<$ReminderScheduledTable, ScheduledReminderRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ReminderScheduledTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _ownerUidMeta = const VerificationMeta(
+    'ownerUid',
+  );
+  @override
+  late final GeneratedColumn<String> ownerUid = GeneratedColumn<String>(
+    'owner_uid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fireAtMillisMeta = const VerificationMeta(
+    'fireAtMillis',
+  );
+  @override
+  late final GeneratedColumn<int> fireAtMillis = GeneratedColumn<int>(
+    'fire_at_millis',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    ownerUid,
+    category,
+    fireAtMillis,
+    title,
+    body,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'reminder_scheduled';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ScheduledReminderRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('owner_uid')) {
+      context.handle(
+        _ownerUidMeta,
+        ownerUid.isAcceptableOrUnknown(data['owner_uid']!, _ownerUidMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ownerUidMeta);
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_categoryMeta);
+    }
+    if (data.containsKey('fire_at_millis')) {
+      context.handle(
+        _fireAtMillisMeta,
+        fireAtMillis.isAcceptableOrUnknown(
+          data['fire_at_millis']!,
+          _fireAtMillisMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_fireAtMillisMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ScheduledReminderRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ScheduledReminderRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      ownerUid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_uid'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      fireAtMillis: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}fire_at_millis'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+    );
+  }
+
+  @override
+  $ReminderScheduledTable createAlias(String alias) {
+    return $ReminderScheduledTable(attachedDatabase, alias);
+  }
+}
+
+class ScheduledReminderRow extends DataClass
+    implements Insertable<ScheduledReminderRow> {
+  /// Deterministic id (`svc|doc|cov:...`, see reminder IDs).
+  final String id;
+  final String ownerUid;
+  final String category;
+  final int fireAtMillis;
+  final String title;
+  final String body;
+  const ScheduledReminderRow({
+    required this.id,
+    required this.ownerUid,
+    required this.category,
+    required this.fireAtMillis,
+    required this.title,
+    required this.body,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['owner_uid'] = Variable<String>(ownerUid);
+    map['category'] = Variable<String>(category);
+    map['fire_at_millis'] = Variable<int>(fireAtMillis);
+    map['title'] = Variable<String>(title);
+    map['body'] = Variable<String>(body);
+    return map;
+  }
+
+  ReminderScheduledCompanion toCompanion(bool nullToAbsent) {
+    return ReminderScheduledCompanion(
+      id: Value(id),
+      ownerUid: Value(ownerUid),
+      category: Value(category),
+      fireAtMillis: Value(fireAtMillis),
+      title: Value(title),
+      body: Value(body),
+    );
+  }
+
+  factory ScheduledReminderRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ScheduledReminderRow(
+      id: serializer.fromJson<String>(json['id']),
+      ownerUid: serializer.fromJson<String>(json['ownerUid']),
+      category: serializer.fromJson<String>(json['category']),
+      fireAtMillis: serializer.fromJson<int>(json['fireAtMillis']),
+      title: serializer.fromJson<String>(json['title']),
+      body: serializer.fromJson<String>(json['body']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'ownerUid': serializer.toJson<String>(ownerUid),
+      'category': serializer.toJson<String>(category),
+      'fireAtMillis': serializer.toJson<int>(fireAtMillis),
+      'title': serializer.toJson<String>(title),
+      'body': serializer.toJson<String>(body),
+    };
+  }
+
+  ScheduledReminderRow copyWith({
+    String? id,
+    String? ownerUid,
+    String? category,
+    int? fireAtMillis,
+    String? title,
+    String? body,
+  }) => ScheduledReminderRow(
+    id: id ?? this.id,
+    ownerUid: ownerUid ?? this.ownerUid,
+    category: category ?? this.category,
+    fireAtMillis: fireAtMillis ?? this.fireAtMillis,
+    title: title ?? this.title,
+    body: body ?? this.body,
+  );
+  ScheduledReminderRow copyWithCompanion(ReminderScheduledCompanion data) {
+    return ScheduledReminderRow(
+      id: data.id.present ? data.id.value : this.id,
+      ownerUid: data.ownerUid.present ? data.ownerUid.value : this.ownerUid,
+      category: data.category.present ? data.category.value : this.category,
+      fireAtMillis: data.fireAtMillis.present
+          ? data.fireAtMillis.value
+          : this.fireAtMillis,
+      title: data.title.present ? data.title.value : this.title,
+      body: data.body.present ? data.body.value : this.body,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ScheduledReminderRow(')
+          ..write('id: $id, ')
+          ..write('ownerUid: $ownerUid, ')
+          ..write('category: $category, ')
+          ..write('fireAtMillis: $fireAtMillis, ')
+          ..write('title: $title, ')
+          ..write('body: $body')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, ownerUid, category, fireAtMillis, title, body);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ScheduledReminderRow &&
+          other.id == this.id &&
+          other.ownerUid == this.ownerUid &&
+          other.category == this.category &&
+          other.fireAtMillis == this.fireAtMillis &&
+          other.title == this.title &&
+          other.body == this.body);
+}
+
+class ReminderScheduledCompanion extends UpdateCompanion<ScheduledReminderRow> {
+  final Value<String> id;
+  final Value<String> ownerUid;
+  final Value<String> category;
+  final Value<int> fireAtMillis;
+  final Value<String> title;
+  final Value<String> body;
+  final Value<int> rowid;
+  const ReminderScheduledCompanion({
+    this.id = const Value.absent(),
+    this.ownerUid = const Value.absent(),
+    this.category = const Value.absent(),
+    this.fireAtMillis = const Value.absent(),
+    this.title = const Value.absent(),
+    this.body = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ReminderScheduledCompanion.insert({
+    required String id,
+    required String ownerUid,
+    required String category,
+    required int fireAtMillis,
+    required String title,
+    required String body,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       ownerUid = Value(ownerUid),
+       category = Value(category),
+       fireAtMillis = Value(fireAtMillis),
+       title = Value(title),
+       body = Value(body);
+  static Insertable<ScheduledReminderRow> custom({
+    Expression<String>? id,
+    Expression<String>? ownerUid,
+    Expression<String>? category,
+    Expression<int>? fireAtMillis,
+    Expression<String>? title,
+    Expression<String>? body,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (ownerUid != null) 'owner_uid': ownerUid,
+      if (category != null) 'category': category,
+      if (fireAtMillis != null) 'fire_at_millis': fireAtMillis,
+      if (title != null) 'title': title,
+      if (body != null) 'body': body,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ReminderScheduledCompanion copyWith({
+    Value<String>? id,
+    Value<String>? ownerUid,
+    Value<String>? category,
+    Value<int>? fireAtMillis,
+    Value<String>? title,
+    Value<String>? body,
+    Value<int>? rowid,
+  }) {
+    return ReminderScheduledCompanion(
+      id: id ?? this.id,
+      ownerUid: ownerUid ?? this.ownerUid,
+      category: category ?? this.category,
+      fireAtMillis: fireAtMillis ?? this.fireAtMillis,
+      title: title ?? this.title,
+      body: body ?? this.body,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (ownerUid.present) {
+      map['owner_uid'] = Variable<String>(ownerUid.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (fireAtMillis.present) {
+      map['fire_at_millis'] = Variable<int>(fireAtMillis.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReminderScheduledCompanion(')
+          ..write('id: $id, ')
+          ..write('ownerUid: $ownerUid, ')
+          ..write('category: $category, ')
+          ..write('fireAtMillis: $fireAtMillis, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ReminderDeliveriesTable extends ReminderDeliveries
+    with TableInfo<$ReminderDeliveriesTable, ReminderDeliveryRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ReminderDeliveriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _firedAtMillisMeta = const VerificationMeta(
+    'firedAtMillis',
+  );
+  @override
+  late final GeneratedColumn<int> firedAtMillis = GeneratedColumn<int>(
+    'fired_at_millis',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, firedAtMillis];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'reminder_deliveries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ReminderDeliveryRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('fired_at_millis')) {
+      context.handle(
+        _firedAtMillisMeta,
+        firedAtMillis.isAcceptableOrUnknown(
+          data['fired_at_millis']!,
+          _firedAtMillisMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_firedAtMillisMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ReminderDeliveryRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ReminderDeliveryRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      firedAtMillis: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}fired_at_millis'],
+      )!,
+    );
+  }
+
+  @override
+  $ReminderDeliveriesTable createAlias(String alias) {
+    return $ReminderDeliveriesTable(attachedDatabase, alias);
+  }
+}
+
+class ReminderDeliveryRow extends DataClass
+    implements Insertable<ReminderDeliveryRow> {
+  final String id;
+  final int firedAtMillis;
+  const ReminderDeliveryRow({required this.id, required this.firedAtMillis});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['fired_at_millis'] = Variable<int>(firedAtMillis);
+    return map;
+  }
+
+  ReminderDeliveriesCompanion toCompanion(bool nullToAbsent) {
+    return ReminderDeliveriesCompanion(
+      id: Value(id),
+      firedAtMillis: Value(firedAtMillis),
+    );
+  }
+
+  factory ReminderDeliveryRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ReminderDeliveryRow(
+      id: serializer.fromJson<String>(json['id']),
+      firedAtMillis: serializer.fromJson<int>(json['firedAtMillis']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'firedAtMillis': serializer.toJson<int>(firedAtMillis),
+    };
+  }
+
+  ReminderDeliveryRow copyWith({String? id, int? firedAtMillis}) =>
+      ReminderDeliveryRow(
+        id: id ?? this.id,
+        firedAtMillis: firedAtMillis ?? this.firedAtMillis,
+      );
+  ReminderDeliveryRow copyWithCompanion(ReminderDeliveriesCompanion data) {
+    return ReminderDeliveryRow(
+      id: data.id.present ? data.id.value : this.id,
+      firedAtMillis: data.firedAtMillis.present
+          ? data.firedAtMillis.value
+          : this.firedAtMillis,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReminderDeliveryRow(')
+          ..write('id: $id, ')
+          ..write('firedAtMillis: $firedAtMillis')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, firedAtMillis);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ReminderDeliveryRow &&
+          other.id == this.id &&
+          other.firedAtMillis == this.firedAtMillis);
+}
+
+class ReminderDeliveriesCompanion extends UpdateCompanion<ReminderDeliveryRow> {
+  final Value<String> id;
+  final Value<int> firedAtMillis;
+  final Value<int> rowid;
+  const ReminderDeliveriesCompanion({
+    this.id = const Value.absent(),
+    this.firedAtMillis = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ReminderDeliveriesCompanion.insert({
+    required String id,
+    required int firedAtMillis,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       firedAtMillis = Value(firedAtMillis);
+  static Insertable<ReminderDeliveryRow> custom({
+    Expression<String>? id,
+    Expression<int>? firedAtMillis,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (firedAtMillis != null) 'fired_at_millis': firedAtMillis,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ReminderDeliveriesCompanion copyWith({
+    Value<String>? id,
+    Value<int>? firedAtMillis,
+    Value<int>? rowid,
+  }) {
+    return ReminderDeliveriesCompanion(
+      id: id ?? this.id,
+      firedAtMillis: firedAtMillis ?? this.firedAtMillis,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (firedAtMillis.present) {
+      map['fired_at_millis'] = Variable<int>(firedAtMillis.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReminderDeliveriesCompanion(')
+          ..write('id: $id, ')
+          ..write('firedAtMillis: $firedAtMillis, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -6161,6 +10562,17 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $RiderMetricsTable riderMetrics = $RiderMetricsTable(this);
   late final $SyncWatermarksTable syncWatermarks = $SyncWatermarksTable(this);
   late final $SyncConflictsTable syncConflicts = $SyncConflictsTable(this);
+  late final $ServiceRecordsTable serviceRecords = $ServiceRecordsTable(this);
+  late final $RiderDocumentsTable riderDocuments = $RiderDocumentsTable(this);
+  late final $RidesTable rides = $RidesTable(this);
+  late final $RidePointsTable ridePoints = $RidePointsTable(this);
+  late final $ReminderSettingsTable reminderSettings = $ReminderSettingsTable(
+    this,
+  );
+  late final $ReminderScheduledTable reminderScheduled =
+      $ReminderScheduledTable(this);
+  late final $ReminderDeliveriesTable reminderDeliveries =
+      $ReminderDeliveriesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6175,6 +10587,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     riderMetrics,
     syncWatermarks,
     syncConflicts,
+    serviceRecords,
+    riderDocuments,
+    rides,
+    ridePoints,
+    reminderSettings,
+    reminderScheduled,
+    reminderDeliveries,
   ];
 }
 
@@ -8347,6 +12766,8 @@ typedef $$RiderMetricsTableCreateCompanionBuilder =
     RiderMetricsCompanion Function({
       required String ownerUid,
       Value<int> fillUpsLogged,
+      Value<int> servicesLogged,
+      Value<int> ridesLogged,
       required DateTime updatedAt,
       Value<int> rowid,
     });
@@ -8354,6 +12775,8 @@ typedef $$RiderMetricsTableUpdateCompanionBuilder =
     RiderMetricsCompanion Function({
       Value<String> ownerUid,
       Value<int> fillUpsLogged,
+      Value<int> servicesLogged,
+      Value<int> ridesLogged,
       Value<DateTime> updatedAt,
       Value<int> rowid,
     });
@@ -8374,6 +12797,16 @@ class $$RiderMetricsTableFilterComposer
 
   ColumnFilters<int> get fillUpsLogged => $composableBuilder(
     column: $table.fillUpsLogged,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get servicesLogged => $composableBuilder(
+    column: $table.servicesLogged,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get ridesLogged => $composableBuilder(
+    column: $table.ridesLogged,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8402,6 +12835,16 @@ class $$RiderMetricsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get servicesLogged => $composableBuilder(
+    column: $table.servicesLogged,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get ridesLogged => $composableBuilder(
+    column: $table.ridesLogged,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -8422,6 +12865,16 @@ class $$RiderMetricsTableAnnotationComposer
 
   GeneratedColumn<int> get fillUpsLogged => $composableBuilder(
     column: $table.fillUpsLogged,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get servicesLogged => $composableBuilder(
+    column: $table.servicesLogged,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get ridesLogged => $composableBuilder(
+    column: $table.ridesLogged,
     builder: (column) => column,
   );
 
@@ -8462,11 +12915,15 @@ class $$RiderMetricsTableTableManager
               ({
                 Value<String> ownerUid = const Value.absent(),
                 Value<int> fillUpsLogged = const Value.absent(),
+                Value<int> servicesLogged = const Value.absent(),
+                Value<int> ridesLogged = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RiderMetricsCompanion(
                 ownerUid: ownerUid,
                 fillUpsLogged: fillUpsLogged,
+                servicesLogged: servicesLogged,
+                ridesLogged: ridesLogged,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),
@@ -8474,11 +12931,15 @@ class $$RiderMetricsTableTableManager
               ({
                 required String ownerUid,
                 Value<int> fillUpsLogged = const Value.absent(),
+                Value<int> servicesLogged = const Value.absent(),
+                Value<int> ridesLogged = const Value.absent(),
                 required DateTime updatedAt,
                 Value<int> rowid = const Value.absent(),
               }) => RiderMetricsCompanion.insert(
                 ownerUid: ownerUid,
                 fillUpsLogged: fillUpsLogged,
+                servicesLogged: servicesLogged,
+                ridesLogged: ridesLogged,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),
@@ -9052,6 +13513,2059 @@ typedef $$SyncConflictsTableProcessedTableManager =
       SyncConflict,
       PrefetchHooks Function()
     >;
+typedef $$ServiceRecordsTableCreateCompanionBuilder =
+    ServiceRecordsCompanion Function({
+      required String id,
+      required String bikeId,
+      required String serviceType,
+      required int odometerKm,
+      required DateTime serviceDate,
+      Value<double?> costInr,
+      Value<int?> serviceNumber,
+      Value<List<dynamic>> maintenanceItems,
+      Value<String?> workshop,
+      Value<String?> notes,
+      Value<bool?> isScheduledRepair,
+      Value<bool> pendingSync,
+      required DateTime updatedAt,
+      Value<DateTime?> authoritativeUpdatedAt,
+      Value<int> retryCount,
+      Value<int> rowid,
+    });
+typedef $$ServiceRecordsTableUpdateCompanionBuilder =
+    ServiceRecordsCompanion Function({
+      Value<String> id,
+      Value<String> bikeId,
+      Value<String> serviceType,
+      Value<int> odometerKm,
+      Value<DateTime> serviceDate,
+      Value<double?> costInr,
+      Value<int?> serviceNumber,
+      Value<List<dynamic>> maintenanceItems,
+      Value<String?> workshop,
+      Value<String?> notes,
+      Value<bool?> isScheduledRepair,
+      Value<bool> pendingSync,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> authoritativeUpdatedAt,
+      Value<int> retryCount,
+      Value<int> rowid,
+    });
+
+class $$ServiceRecordsTableFilterComposer
+    extends Composer<_$AppDatabase, $ServiceRecordsTable> {
+  $$ServiceRecordsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bikeId => $composableBuilder(
+    column: $table.bikeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serviceType => $composableBuilder(
+    column: $table.serviceType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get odometerKm => $composableBuilder(
+    column: $table.odometerKm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get serviceDate => $composableBuilder(
+    column: $table.serviceDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get costInr => $composableBuilder(
+    column: $table.costInr,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get serviceNumber => $composableBuilder(
+    column: $table.serviceNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<List<dynamic>, List<dynamic>, String>
+  get maintenanceItems => $composableBuilder(
+    column: $table.maintenanceItems,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<String> get workshop => $composableBuilder(
+    column: $table.workshop,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isScheduledRepair => $composableBuilder(
+    column: $table.isScheduledRepair,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get pendingSync => $composableBuilder(
+    column: $table.pendingSync,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get authoritativeUpdatedAt => $composableBuilder(
+    column: $table.authoritativeUpdatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ServiceRecordsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ServiceRecordsTable> {
+  $$ServiceRecordsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get bikeId => $composableBuilder(
+    column: $table.bikeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serviceType => $composableBuilder(
+    column: $table.serviceType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get odometerKm => $composableBuilder(
+    column: $table.odometerKm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get serviceDate => $composableBuilder(
+    column: $table.serviceDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get costInr => $composableBuilder(
+    column: $table.costInr,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get serviceNumber => $composableBuilder(
+    column: $table.serviceNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get maintenanceItems => $composableBuilder(
+    column: $table.maintenanceItems,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get workshop => $composableBuilder(
+    column: $table.workshop,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isScheduledRepair => $composableBuilder(
+    column: $table.isScheduledRepair,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get pendingSync => $composableBuilder(
+    column: $table.pendingSync,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get authoritativeUpdatedAt => $composableBuilder(
+    column: $table.authoritativeUpdatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ServiceRecordsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ServiceRecordsTable> {
+  $$ServiceRecordsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get bikeId =>
+      $composableBuilder(column: $table.bikeId, builder: (column) => column);
+
+  GeneratedColumn<String> get serviceType => $composableBuilder(
+    column: $table.serviceType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get odometerKm => $composableBuilder(
+    column: $table.odometerKm,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get serviceDate => $composableBuilder(
+    column: $table.serviceDate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get costInr =>
+      $composableBuilder(column: $table.costInr, builder: (column) => column);
+
+  GeneratedColumn<int> get serviceNumber => $composableBuilder(
+    column: $table.serviceNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<List<dynamic>, String>
+  get maintenanceItems => $composableBuilder(
+    column: $table.maintenanceItems,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get workshop =>
+      $composableBuilder(column: $table.workshop, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<bool> get isScheduledRepair => $composableBuilder(
+    column: $table.isScheduledRepair,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get pendingSync => $composableBuilder(
+    column: $table.pendingSync,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get authoritativeUpdatedAt => $composableBuilder(
+    column: $table.authoritativeUpdatedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => column,
+  );
+}
+
+class $$ServiceRecordsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ServiceRecordsTable,
+          ServiceRecordRow,
+          $$ServiceRecordsTableFilterComposer,
+          $$ServiceRecordsTableOrderingComposer,
+          $$ServiceRecordsTableAnnotationComposer,
+          $$ServiceRecordsTableCreateCompanionBuilder,
+          $$ServiceRecordsTableUpdateCompanionBuilder,
+          (
+            ServiceRecordRow,
+            BaseReferences<
+              _$AppDatabase,
+              $ServiceRecordsTable,
+              ServiceRecordRow
+            >,
+          ),
+          ServiceRecordRow,
+          PrefetchHooks Function()
+        > {
+  $$ServiceRecordsTableTableManager(
+    _$AppDatabase db,
+    $ServiceRecordsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ServiceRecordsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ServiceRecordsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ServiceRecordsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> bikeId = const Value.absent(),
+                Value<String> serviceType = const Value.absent(),
+                Value<int> odometerKm = const Value.absent(),
+                Value<DateTime> serviceDate = const Value.absent(),
+                Value<double?> costInr = const Value.absent(),
+                Value<int?> serviceNumber = const Value.absent(),
+                Value<List<dynamic>> maintenanceItems = const Value.absent(),
+                Value<String?> workshop = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<bool?> isScheduledRepair = const Value.absent(),
+                Value<bool> pendingSync = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> authoritativeUpdatedAt = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ServiceRecordsCompanion(
+                id: id,
+                bikeId: bikeId,
+                serviceType: serviceType,
+                odometerKm: odometerKm,
+                serviceDate: serviceDate,
+                costInr: costInr,
+                serviceNumber: serviceNumber,
+                maintenanceItems: maintenanceItems,
+                workshop: workshop,
+                notes: notes,
+                isScheduledRepair: isScheduledRepair,
+                pendingSync: pendingSync,
+                updatedAt: updatedAt,
+                authoritativeUpdatedAt: authoritativeUpdatedAt,
+                retryCount: retryCount,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String bikeId,
+                required String serviceType,
+                required int odometerKm,
+                required DateTime serviceDate,
+                Value<double?> costInr = const Value.absent(),
+                Value<int?> serviceNumber = const Value.absent(),
+                Value<List<dynamic>> maintenanceItems = const Value.absent(),
+                Value<String?> workshop = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<bool?> isScheduledRepair = const Value.absent(),
+                Value<bool> pendingSync = const Value.absent(),
+                required DateTime updatedAt,
+                Value<DateTime?> authoritativeUpdatedAt = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ServiceRecordsCompanion.insert(
+                id: id,
+                bikeId: bikeId,
+                serviceType: serviceType,
+                odometerKm: odometerKm,
+                serviceDate: serviceDate,
+                costInr: costInr,
+                serviceNumber: serviceNumber,
+                maintenanceItems: maintenanceItems,
+                workshop: workshop,
+                notes: notes,
+                isScheduledRepair: isScheduledRepair,
+                pendingSync: pendingSync,
+                updatedAt: updatedAt,
+                authoritativeUpdatedAt: authoritativeUpdatedAt,
+                retryCount: retryCount,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ServiceRecordsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ServiceRecordsTable,
+      ServiceRecordRow,
+      $$ServiceRecordsTableFilterComposer,
+      $$ServiceRecordsTableOrderingComposer,
+      $$ServiceRecordsTableAnnotationComposer,
+      $$ServiceRecordsTableCreateCompanionBuilder,
+      $$ServiceRecordsTableUpdateCompanionBuilder,
+      (
+        ServiceRecordRow,
+        BaseReferences<_$AppDatabase, $ServiceRecordsTable, ServiceRecordRow>,
+      ),
+      ServiceRecordRow,
+      PrefetchHooks Function()
+    >;
+typedef $$RiderDocumentsTableCreateCompanionBuilder =
+    RiderDocumentsCompanion Function({
+      required String id,
+      required String bikeId,
+      required String docType,
+      required String docNumber,
+      required DateTime issueDate,
+      required DateTime expiryDate,
+      Value<String?> claimNumber,
+      Value<String?> issuer,
+      Value<List<dynamic>> photoUrls,
+      Value<bool> pendingSync,
+      required DateTime updatedAt,
+      Value<DateTime?> authoritativeUpdatedAt,
+      Value<int> retryCount,
+      Value<int> rowid,
+    });
+typedef $$RiderDocumentsTableUpdateCompanionBuilder =
+    RiderDocumentsCompanion Function({
+      Value<String> id,
+      Value<String> bikeId,
+      Value<String> docType,
+      Value<String> docNumber,
+      Value<DateTime> issueDate,
+      Value<DateTime> expiryDate,
+      Value<String?> claimNumber,
+      Value<String?> issuer,
+      Value<List<dynamic>> photoUrls,
+      Value<bool> pendingSync,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> authoritativeUpdatedAt,
+      Value<int> retryCount,
+      Value<int> rowid,
+    });
+
+class $$RiderDocumentsTableFilterComposer
+    extends Composer<_$AppDatabase, $RiderDocumentsTable> {
+  $$RiderDocumentsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bikeId => $composableBuilder(
+    column: $table.bikeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get docType => $composableBuilder(
+    column: $table.docType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get docNumber => $composableBuilder(
+    column: $table.docNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get issueDate => $composableBuilder(
+    column: $table.issueDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get expiryDate => $composableBuilder(
+    column: $table.expiryDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get claimNumber => $composableBuilder(
+    column: $table.claimNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get issuer => $composableBuilder(
+    column: $table.issuer,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<List<dynamic>, List<dynamic>, String>
+  get photoUrls => $composableBuilder(
+    column: $table.photoUrls,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<bool> get pendingSync => $composableBuilder(
+    column: $table.pendingSync,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get authoritativeUpdatedAt => $composableBuilder(
+    column: $table.authoritativeUpdatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RiderDocumentsTableOrderingComposer
+    extends Composer<_$AppDatabase, $RiderDocumentsTable> {
+  $$RiderDocumentsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get bikeId => $composableBuilder(
+    column: $table.bikeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get docType => $composableBuilder(
+    column: $table.docType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get docNumber => $composableBuilder(
+    column: $table.docNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get issueDate => $composableBuilder(
+    column: $table.issueDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get expiryDate => $composableBuilder(
+    column: $table.expiryDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get claimNumber => $composableBuilder(
+    column: $table.claimNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get issuer => $composableBuilder(
+    column: $table.issuer,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get photoUrls => $composableBuilder(
+    column: $table.photoUrls,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get pendingSync => $composableBuilder(
+    column: $table.pendingSync,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get authoritativeUpdatedAt => $composableBuilder(
+    column: $table.authoritativeUpdatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RiderDocumentsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RiderDocumentsTable> {
+  $$RiderDocumentsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get bikeId =>
+      $composableBuilder(column: $table.bikeId, builder: (column) => column);
+
+  GeneratedColumn<String> get docType =>
+      $composableBuilder(column: $table.docType, builder: (column) => column);
+
+  GeneratedColumn<String> get docNumber =>
+      $composableBuilder(column: $table.docNumber, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get issueDate =>
+      $composableBuilder(column: $table.issueDate, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get expiryDate => $composableBuilder(
+    column: $table.expiryDate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get claimNumber => $composableBuilder(
+    column: $table.claimNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get issuer =>
+      $composableBuilder(column: $table.issuer, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<List<dynamic>, String> get photoUrls =>
+      $composableBuilder(column: $table.photoUrls, builder: (column) => column);
+
+  GeneratedColumn<bool> get pendingSync => $composableBuilder(
+    column: $table.pendingSync,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get authoritativeUpdatedAt => $composableBuilder(
+    column: $table.authoritativeUpdatedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => column,
+  );
+}
+
+class $$RiderDocumentsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RiderDocumentsTable,
+          DocumentRow,
+          $$RiderDocumentsTableFilterComposer,
+          $$RiderDocumentsTableOrderingComposer,
+          $$RiderDocumentsTableAnnotationComposer,
+          $$RiderDocumentsTableCreateCompanionBuilder,
+          $$RiderDocumentsTableUpdateCompanionBuilder,
+          (
+            DocumentRow,
+            BaseReferences<_$AppDatabase, $RiderDocumentsTable, DocumentRow>,
+          ),
+          DocumentRow,
+          PrefetchHooks Function()
+        > {
+  $$RiderDocumentsTableTableManager(
+    _$AppDatabase db,
+    $RiderDocumentsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RiderDocumentsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RiderDocumentsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RiderDocumentsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> bikeId = const Value.absent(),
+                Value<String> docType = const Value.absent(),
+                Value<String> docNumber = const Value.absent(),
+                Value<DateTime> issueDate = const Value.absent(),
+                Value<DateTime> expiryDate = const Value.absent(),
+                Value<String?> claimNumber = const Value.absent(),
+                Value<String?> issuer = const Value.absent(),
+                Value<List<dynamic>> photoUrls = const Value.absent(),
+                Value<bool> pendingSync = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> authoritativeUpdatedAt = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RiderDocumentsCompanion(
+                id: id,
+                bikeId: bikeId,
+                docType: docType,
+                docNumber: docNumber,
+                issueDate: issueDate,
+                expiryDate: expiryDate,
+                claimNumber: claimNumber,
+                issuer: issuer,
+                photoUrls: photoUrls,
+                pendingSync: pendingSync,
+                updatedAt: updatedAt,
+                authoritativeUpdatedAt: authoritativeUpdatedAt,
+                retryCount: retryCount,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String bikeId,
+                required String docType,
+                required String docNumber,
+                required DateTime issueDate,
+                required DateTime expiryDate,
+                Value<String?> claimNumber = const Value.absent(),
+                Value<String?> issuer = const Value.absent(),
+                Value<List<dynamic>> photoUrls = const Value.absent(),
+                Value<bool> pendingSync = const Value.absent(),
+                required DateTime updatedAt,
+                Value<DateTime?> authoritativeUpdatedAt = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RiderDocumentsCompanion.insert(
+                id: id,
+                bikeId: bikeId,
+                docType: docType,
+                docNumber: docNumber,
+                issueDate: issueDate,
+                expiryDate: expiryDate,
+                claimNumber: claimNumber,
+                issuer: issuer,
+                photoUrls: photoUrls,
+                pendingSync: pendingSync,
+                updatedAt: updatedAt,
+                authoritativeUpdatedAt: authoritativeUpdatedAt,
+                retryCount: retryCount,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RiderDocumentsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RiderDocumentsTable,
+      DocumentRow,
+      $$RiderDocumentsTableFilterComposer,
+      $$RiderDocumentsTableOrderingComposer,
+      $$RiderDocumentsTableAnnotationComposer,
+      $$RiderDocumentsTableCreateCompanionBuilder,
+      $$RiderDocumentsTableUpdateCompanionBuilder,
+      (
+        DocumentRow,
+        BaseReferences<_$AppDatabase, $RiderDocumentsTable, DocumentRow>,
+      ),
+      DocumentRow,
+      PrefetchHooks Function()
+    >;
+typedef $$RidesTableCreateCompanionBuilder =
+    RidesCompanion Function({
+      required String id,
+      required String bikeId,
+      required String status,
+      required DateTime startedAt,
+      Value<DateTime?> endedAt,
+      Value<double?> distanceKm,
+      Value<int> pointCount,
+      Value<bool> pendingSync,
+      required DateTime updatedAt,
+      Value<DateTime?> authoritativeUpdatedAt,
+      Value<int> retryCount,
+      Value<int> rowid,
+    });
+typedef $$RidesTableUpdateCompanionBuilder =
+    RidesCompanion Function({
+      Value<String> id,
+      Value<String> bikeId,
+      Value<String> status,
+      Value<DateTime> startedAt,
+      Value<DateTime?> endedAt,
+      Value<double?> distanceKm,
+      Value<int> pointCount,
+      Value<bool> pendingSync,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> authoritativeUpdatedAt,
+      Value<int> retryCount,
+      Value<int> rowid,
+    });
+
+class $$RidesTableFilterComposer extends Composer<_$AppDatabase, $RidesTable> {
+  $$RidesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bikeId => $composableBuilder(
+    column: $table.bikeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get endedAt => $composableBuilder(
+    column: $table.endedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get distanceKm => $composableBuilder(
+    column: $table.distanceKm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pointCount => $composableBuilder(
+    column: $table.pointCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get pendingSync => $composableBuilder(
+    column: $table.pendingSync,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get authoritativeUpdatedAt => $composableBuilder(
+    column: $table.authoritativeUpdatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RidesTableOrderingComposer
+    extends Composer<_$AppDatabase, $RidesTable> {
+  $$RidesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get bikeId => $composableBuilder(
+    column: $table.bikeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get endedAt => $composableBuilder(
+    column: $table.endedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get distanceKm => $composableBuilder(
+    column: $table.distanceKm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get pointCount => $composableBuilder(
+    column: $table.pointCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get pendingSync => $composableBuilder(
+    column: $table.pendingSync,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get authoritativeUpdatedAt => $composableBuilder(
+    column: $table.authoritativeUpdatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RidesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RidesTable> {
+  $$RidesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get bikeId =>
+      $composableBuilder(column: $table.bikeId, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get endedAt =>
+      $composableBuilder(column: $table.endedAt, builder: (column) => column);
+
+  GeneratedColumn<double> get distanceKm => $composableBuilder(
+    column: $table.distanceKm,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get pointCount => $composableBuilder(
+    column: $table.pointCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get pendingSync => $composableBuilder(
+    column: $table.pendingSync,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get authoritativeUpdatedAt => $composableBuilder(
+    column: $table.authoritativeUpdatedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => column,
+  );
+}
+
+class $$RidesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RidesTable,
+          RideRow,
+          $$RidesTableFilterComposer,
+          $$RidesTableOrderingComposer,
+          $$RidesTableAnnotationComposer,
+          $$RidesTableCreateCompanionBuilder,
+          $$RidesTableUpdateCompanionBuilder,
+          (RideRow, BaseReferences<_$AppDatabase, $RidesTable, RideRow>),
+          RideRow,
+          PrefetchHooks Function()
+        > {
+  $$RidesTableTableManager(_$AppDatabase db, $RidesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RidesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RidesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RidesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> bikeId = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<DateTime> startedAt = const Value.absent(),
+                Value<DateTime?> endedAt = const Value.absent(),
+                Value<double?> distanceKm = const Value.absent(),
+                Value<int> pointCount = const Value.absent(),
+                Value<bool> pendingSync = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> authoritativeUpdatedAt = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RidesCompanion(
+                id: id,
+                bikeId: bikeId,
+                status: status,
+                startedAt: startedAt,
+                endedAt: endedAt,
+                distanceKm: distanceKm,
+                pointCount: pointCount,
+                pendingSync: pendingSync,
+                updatedAt: updatedAt,
+                authoritativeUpdatedAt: authoritativeUpdatedAt,
+                retryCount: retryCount,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String bikeId,
+                required String status,
+                required DateTime startedAt,
+                Value<DateTime?> endedAt = const Value.absent(),
+                Value<double?> distanceKm = const Value.absent(),
+                Value<int> pointCount = const Value.absent(),
+                Value<bool> pendingSync = const Value.absent(),
+                required DateTime updatedAt,
+                Value<DateTime?> authoritativeUpdatedAt = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RidesCompanion.insert(
+                id: id,
+                bikeId: bikeId,
+                status: status,
+                startedAt: startedAt,
+                endedAt: endedAt,
+                distanceKm: distanceKm,
+                pointCount: pointCount,
+                pendingSync: pendingSync,
+                updatedAt: updatedAt,
+                authoritativeUpdatedAt: authoritativeUpdatedAt,
+                retryCount: retryCount,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RidesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RidesTable,
+      RideRow,
+      $$RidesTableFilterComposer,
+      $$RidesTableOrderingComposer,
+      $$RidesTableAnnotationComposer,
+      $$RidesTableCreateCompanionBuilder,
+      $$RidesTableUpdateCompanionBuilder,
+      (RideRow, BaseReferences<_$AppDatabase, $RidesTable, RideRow>),
+      RideRow,
+      PrefetchHooks Function()
+    >;
+typedef $$RidePointsTableCreateCompanionBuilder =
+    RidePointsCompanion Function({
+      required String rideId,
+      required int sequence,
+      required double latitude,
+      required double longitude,
+      Value<double?> accuracyMeters,
+      Value<double?> altitudeMeters,
+      required DateTime providerTimestamp,
+      required DateTime observedAt,
+      Value<int> rowid,
+    });
+typedef $$RidePointsTableUpdateCompanionBuilder =
+    RidePointsCompanion Function({
+      Value<String> rideId,
+      Value<int> sequence,
+      Value<double> latitude,
+      Value<double> longitude,
+      Value<double?> accuracyMeters,
+      Value<double?> altitudeMeters,
+      Value<DateTime> providerTimestamp,
+      Value<DateTime> observedAt,
+      Value<int> rowid,
+    });
+
+class $$RidePointsTableFilterComposer
+    extends Composer<_$AppDatabase, $RidePointsTable> {
+  $$RidePointsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get rideId => $composableBuilder(
+    column: $table.rideId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sequence => $composableBuilder(
+    column: $table.sequence,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get latitude => $composableBuilder(
+    column: $table.latitude,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get longitude => $composableBuilder(
+    column: $table.longitude,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get accuracyMeters => $composableBuilder(
+    column: $table.accuracyMeters,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get altitudeMeters => $composableBuilder(
+    column: $table.altitudeMeters,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get providerTimestamp => $composableBuilder(
+    column: $table.providerTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get observedAt => $composableBuilder(
+    column: $table.observedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RidePointsTableOrderingComposer
+    extends Composer<_$AppDatabase, $RidePointsTable> {
+  $$RidePointsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get rideId => $composableBuilder(
+    column: $table.rideId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sequence => $composableBuilder(
+    column: $table.sequence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get latitude => $composableBuilder(
+    column: $table.latitude,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get longitude => $composableBuilder(
+    column: $table.longitude,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get accuracyMeters => $composableBuilder(
+    column: $table.accuracyMeters,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get altitudeMeters => $composableBuilder(
+    column: $table.altitudeMeters,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get providerTimestamp => $composableBuilder(
+    column: $table.providerTimestamp,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get observedAt => $composableBuilder(
+    column: $table.observedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RidePointsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RidePointsTable> {
+  $$RidePointsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get rideId =>
+      $composableBuilder(column: $table.rideId, builder: (column) => column);
+
+  GeneratedColumn<int> get sequence =>
+      $composableBuilder(column: $table.sequence, builder: (column) => column);
+
+  GeneratedColumn<double> get latitude =>
+      $composableBuilder(column: $table.latitude, builder: (column) => column);
+
+  GeneratedColumn<double> get longitude =>
+      $composableBuilder(column: $table.longitude, builder: (column) => column);
+
+  GeneratedColumn<double> get accuracyMeters => $composableBuilder(
+    column: $table.accuracyMeters,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get altitudeMeters => $composableBuilder(
+    column: $table.altitudeMeters,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get providerTimestamp => $composableBuilder(
+    column: $table.providerTimestamp,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get observedAt => $composableBuilder(
+    column: $table.observedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$RidePointsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RidePointsTable,
+          RidePointRow,
+          $$RidePointsTableFilterComposer,
+          $$RidePointsTableOrderingComposer,
+          $$RidePointsTableAnnotationComposer,
+          $$RidePointsTableCreateCompanionBuilder,
+          $$RidePointsTableUpdateCompanionBuilder,
+          (
+            RidePointRow,
+            BaseReferences<_$AppDatabase, $RidePointsTable, RidePointRow>,
+          ),
+          RidePointRow,
+          PrefetchHooks Function()
+        > {
+  $$RidePointsTableTableManager(_$AppDatabase db, $RidePointsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RidePointsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RidePointsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RidePointsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> rideId = const Value.absent(),
+                Value<int> sequence = const Value.absent(),
+                Value<double> latitude = const Value.absent(),
+                Value<double> longitude = const Value.absent(),
+                Value<double?> accuracyMeters = const Value.absent(),
+                Value<double?> altitudeMeters = const Value.absent(),
+                Value<DateTime> providerTimestamp = const Value.absent(),
+                Value<DateTime> observedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RidePointsCompanion(
+                rideId: rideId,
+                sequence: sequence,
+                latitude: latitude,
+                longitude: longitude,
+                accuracyMeters: accuracyMeters,
+                altitudeMeters: altitudeMeters,
+                providerTimestamp: providerTimestamp,
+                observedAt: observedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String rideId,
+                required int sequence,
+                required double latitude,
+                required double longitude,
+                Value<double?> accuracyMeters = const Value.absent(),
+                Value<double?> altitudeMeters = const Value.absent(),
+                required DateTime providerTimestamp,
+                required DateTime observedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => RidePointsCompanion.insert(
+                rideId: rideId,
+                sequence: sequence,
+                latitude: latitude,
+                longitude: longitude,
+                accuracyMeters: accuracyMeters,
+                altitudeMeters: altitudeMeters,
+                providerTimestamp: providerTimestamp,
+                observedAt: observedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RidePointsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RidePointsTable,
+      RidePointRow,
+      $$RidePointsTableFilterComposer,
+      $$RidePointsTableOrderingComposer,
+      $$RidePointsTableAnnotationComposer,
+      $$RidePointsTableCreateCompanionBuilder,
+      $$RidePointsTableUpdateCompanionBuilder,
+      (
+        RidePointRow,
+        BaseReferences<_$AppDatabase, $RidePointsTable, RidePointRow>,
+      ),
+      RidePointRow,
+      PrefetchHooks Function()
+    >;
+typedef $$ReminderSettingsTableCreateCompanionBuilder =
+    ReminderSettingsCompanion Function({
+      required String ownerUid,
+      Value<bool> serviceEnabled,
+      Value<int> serviceLeadDays,
+      Value<bool> insuranceEnabled,
+      Value<int> insuranceLeadDays,
+      Value<bool> pucEnabled,
+      Value<int> pucLeadDays,
+      Value<bool> coverageEnabled,
+      Value<int> coverageLeadDays,
+      Value<int> rowid,
+    });
+typedef $$ReminderSettingsTableUpdateCompanionBuilder =
+    ReminderSettingsCompanion Function({
+      Value<String> ownerUid,
+      Value<bool> serviceEnabled,
+      Value<int> serviceLeadDays,
+      Value<bool> insuranceEnabled,
+      Value<int> insuranceLeadDays,
+      Value<bool> pucEnabled,
+      Value<int> pucLeadDays,
+      Value<bool> coverageEnabled,
+      Value<int> coverageLeadDays,
+      Value<int> rowid,
+    });
+
+class $$ReminderSettingsTableFilterComposer
+    extends Composer<_$AppDatabase, $ReminderSettingsTable> {
+  $$ReminderSettingsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get ownerUid => $composableBuilder(
+    column: $table.ownerUid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get serviceEnabled => $composableBuilder(
+    column: $table.serviceEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get serviceLeadDays => $composableBuilder(
+    column: $table.serviceLeadDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get insuranceEnabled => $composableBuilder(
+    column: $table.insuranceEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get insuranceLeadDays => $composableBuilder(
+    column: $table.insuranceLeadDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get pucEnabled => $composableBuilder(
+    column: $table.pucEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pucLeadDays => $composableBuilder(
+    column: $table.pucLeadDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get coverageEnabled => $composableBuilder(
+    column: $table.coverageEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get coverageLeadDays => $composableBuilder(
+    column: $table.coverageLeadDays,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ReminderSettingsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ReminderSettingsTable> {
+  $$ReminderSettingsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get ownerUid => $composableBuilder(
+    column: $table.ownerUid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get serviceEnabled => $composableBuilder(
+    column: $table.serviceEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get serviceLeadDays => $composableBuilder(
+    column: $table.serviceLeadDays,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get insuranceEnabled => $composableBuilder(
+    column: $table.insuranceEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get insuranceLeadDays => $composableBuilder(
+    column: $table.insuranceLeadDays,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get pucEnabled => $composableBuilder(
+    column: $table.pucEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get pucLeadDays => $composableBuilder(
+    column: $table.pucLeadDays,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get coverageEnabled => $composableBuilder(
+    column: $table.coverageEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get coverageLeadDays => $composableBuilder(
+    column: $table.coverageLeadDays,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ReminderSettingsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ReminderSettingsTable> {
+  $$ReminderSettingsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get ownerUid =>
+      $composableBuilder(column: $table.ownerUid, builder: (column) => column);
+
+  GeneratedColumn<bool> get serviceEnabled => $composableBuilder(
+    column: $table.serviceEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get serviceLeadDays => $composableBuilder(
+    column: $table.serviceLeadDays,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get insuranceEnabled => $composableBuilder(
+    column: $table.insuranceEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get insuranceLeadDays => $composableBuilder(
+    column: $table.insuranceLeadDays,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get pucEnabled => $composableBuilder(
+    column: $table.pucEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get pucLeadDays => $composableBuilder(
+    column: $table.pucLeadDays,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get coverageEnabled => $composableBuilder(
+    column: $table.coverageEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get coverageLeadDays => $composableBuilder(
+    column: $table.coverageLeadDays,
+    builder: (column) => column,
+  );
+}
+
+class $$ReminderSettingsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ReminderSettingsTable,
+          ReminderSetting,
+          $$ReminderSettingsTableFilterComposer,
+          $$ReminderSettingsTableOrderingComposer,
+          $$ReminderSettingsTableAnnotationComposer,
+          $$ReminderSettingsTableCreateCompanionBuilder,
+          $$ReminderSettingsTableUpdateCompanionBuilder,
+          (
+            ReminderSetting,
+            BaseReferences<
+              _$AppDatabase,
+              $ReminderSettingsTable,
+              ReminderSetting
+            >,
+          ),
+          ReminderSetting,
+          PrefetchHooks Function()
+        > {
+  $$ReminderSettingsTableTableManager(
+    _$AppDatabase db,
+    $ReminderSettingsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ReminderSettingsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ReminderSettingsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ReminderSettingsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> ownerUid = const Value.absent(),
+                Value<bool> serviceEnabled = const Value.absent(),
+                Value<int> serviceLeadDays = const Value.absent(),
+                Value<bool> insuranceEnabled = const Value.absent(),
+                Value<int> insuranceLeadDays = const Value.absent(),
+                Value<bool> pucEnabled = const Value.absent(),
+                Value<int> pucLeadDays = const Value.absent(),
+                Value<bool> coverageEnabled = const Value.absent(),
+                Value<int> coverageLeadDays = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ReminderSettingsCompanion(
+                ownerUid: ownerUid,
+                serviceEnabled: serviceEnabled,
+                serviceLeadDays: serviceLeadDays,
+                insuranceEnabled: insuranceEnabled,
+                insuranceLeadDays: insuranceLeadDays,
+                pucEnabled: pucEnabled,
+                pucLeadDays: pucLeadDays,
+                coverageEnabled: coverageEnabled,
+                coverageLeadDays: coverageLeadDays,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String ownerUid,
+                Value<bool> serviceEnabled = const Value.absent(),
+                Value<int> serviceLeadDays = const Value.absent(),
+                Value<bool> insuranceEnabled = const Value.absent(),
+                Value<int> insuranceLeadDays = const Value.absent(),
+                Value<bool> pucEnabled = const Value.absent(),
+                Value<int> pucLeadDays = const Value.absent(),
+                Value<bool> coverageEnabled = const Value.absent(),
+                Value<int> coverageLeadDays = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ReminderSettingsCompanion.insert(
+                ownerUid: ownerUid,
+                serviceEnabled: serviceEnabled,
+                serviceLeadDays: serviceLeadDays,
+                insuranceEnabled: insuranceEnabled,
+                insuranceLeadDays: insuranceLeadDays,
+                pucEnabled: pucEnabled,
+                pucLeadDays: pucLeadDays,
+                coverageEnabled: coverageEnabled,
+                coverageLeadDays: coverageLeadDays,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ReminderSettingsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ReminderSettingsTable,
+      ReminderSetting,
+      $$ReminderSettingsTableFilterComposer,
+      $$ReminderSettingsTableOrderingComposer,
+      $$ReminderSettingsTableAnnotationComposer,
+      $$ReminderSettingsTableCreateCompanionBuilder,
+      $$ReminderSettingsTableUpdateCompanionBuilder,
+      (
+        ReminderSetting,
+        BaseReferences<_$AppDatabase, $ReminderSettingsTable, ReminderSetting>,
+      ),
+      ReminderSetting,
+      PrefetchHooks Function()
+    >;
+typedef $$ReminderScheduledTableCreateCompanionBuilder =
+    ReminderScheduledCompanion Function({
+      required String id,
+      required String ownerUid,
+      required String category,
+      required int fireAtMillis,
+      required String title,
+      required String body,
+      Value<int> rowid,
+    });
+typedef $$ReminderScheduledTableUpdateCompanionBuilder =
+    ReminderScheduledCompanion Function({
+      Value<String> id,
+      Value<String> ownerUid,
+      Value<String> category,
+      Value<int> fireAtMillis,
+      Value<String> title,
+      Value<String> body,
+      Value<int> rowid,
+    });
+
+class $$ReminderScheduledTableFilterComposer
+    extends Composer<_$AppDatabase, $ReminderScheduledTable> {
+  $$ReminderScheduledTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ownerUid => $composableBuilder(
+    column: $table.ownerUid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get fireAtMillis => $composableBuilder(
+    column: $table.fireAtMillis,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ReminderScheduledTableOrderingComposer
+    extends Composer<_$AppDatabase, $ReminderScheduledTable> {
+  $$ReminderScheduledTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ownerUid => $composableBuilder(
+    column: $table.ownerUid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get fireAtMillis => $composableBuilder(
+    column: $table.fireAtMillis,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ReminderScheduledTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ReminderScheduledTable> {
+  $$ReminderScheduledTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get ownerUid =>
+      $composableBuilder(column: $table.ownerUid, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<int> get fireAtMillis => $composableBuilder(
+    column: $table.fireAtMillis,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+}
+
+class $$ReminderScheduledTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ReminderScheduledTable,
+          ScheduledReminderRow,
+          $$ReminderScheduledTableFilterComposer,
+          $$ReminderScheduledTableOrderingComposer,
+          $$ReminderScheduledTableAnnotationComposer,
+          $$ReminderScheduledTableCreateCompanionBuilder,
+          $$ReminderScheduledTableUpdateCompanionBuilder,
+          (
+            ScheduledReminderRow,
+            BaseReferences<
+              _$AppDatabase,
+              $ReminderScheduledTable,
+              ScheduledReminderRow
+            >,
+          ),
+          ScheduledReminderRow,
+          PrefetchHooks Function()
+        > {
+  $$ReminderScheduledTableTableManager(
+    _$AppDatabase db,
+    $ReminderScheduledTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ReminderScheduledTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ReminderScheduledTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ReminderScheduledTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> ownerUid = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<int> fireAtMillis = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ReminderScheduledCompanion(
+                id: id,
+                ownerUid: ownerUid,
+                category: category,
+                fireAtMillis: fireAtMillis,
+                title: title,
+                body: body,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String ownerUid,
+                required String category,
+                required int fireAtMillis,
+                required String title,
+                required String body,
+                Value<int> rowid = const Value.absent(),
+              }) => ReminderScheduledCompanion.insert(
+                id: id,
+                ownerUid: ownerUid,
+                category: category,
+                fireAtMillis: fireAtMillis,
+                title: title,
+                body: body,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ReminderScheduledTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ReminderScheduledTable,
+      ScheduledReminderRow,
+      $$ReminderScheduledTableFilterComposer,
+      $$ReminderScheduledTableOrderingComposer,
+      $$ReminderScheduledTableAnnotationComposer,
+      $$ReminderScheduledTableCreateCompanionBuilder,
+      $$ReminderScheduledTableUpdateCompanionBuilder,
+      (
+        ScheduledReminderRow,
+        BaseReferences<
+          _$AppDatabase,
+          $ReminderScheduledTable,
+          ScheduledReminderRow
+        >,
+      ),
+      ScheduledReminderRow,
+      PrefetchHooks Function()
+    >;
+typedef $$ReminderDeliveriesTableCreateCompanionBuilder =
+    ReminderDeliveriesCompanion Function({
+      required String id,
+      required int firedAtMillis,
+      Value<int> rowid,
+    });
+typedef $$ReminderDeliveriesTableUpdateCompanionBuilder =
+    ReminderDeliveriesCompanion Function({
+      Value<String> id,
+      Value<int> firedAtMillis,
+      Value<int> rowid,
+    });
+
+class $$ReminderDeliveriesTableFilterComposer
+    extends Composer<_$AppDatabase, $ReminderDeliveriesTable> {
+  $$ReminderDeliveriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get firedAtMillis => $composableBuilder(
+    column: $table.firedAtMillis,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ReminderDeliveriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ReminderDeliveriesTable> {
+  $$ReminderDeliveriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get firedAtMillis => $composableBuilder(
+    column: $table.firedAtMillis,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ReminderDeliveriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ReminderDeliveriesTable> {
+  $$ReminderDeliveriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get firedAtMillis => $composableBuilder(
+    column: $table.firedAtMillis,
+    builder: (column) => column,
+  );
+}
+
+class $$ReminderDeliveriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ReminderDeliveriesTable,
+          ReminderDeliveryRow,
+          $$ReminderDeliveriesTableFilterComposer,
+          $$ReminderDeliveriesTableOrderingComposer,
+          $$ReminderDeliveriesTableAnnotationComposer,
+          $$ReminderDeliveriesTableCreateCompanionBuilder,
+          $$ReminderDeliveriesTableUpdateCompanionBuilder,
+          (
+            ReminderDeliveryRow,
+            BaseReferences<
+              _$AppDatabase,
+              $ReminderDeliveriesTable,
+              ReminderDeliveryRow
+            >,
+          ),
+          ReminderDeliveryRow,
+          PrefetchHooks Function()
+        > {
+  $$ReminderDeliveriesTableTableManager(
+    _$AppDatabase db,
+    $ReminderDeliveriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ReminderDeliveriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ReminderDeliveriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ReminderDeliveriesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<int> firedAtMillis = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ReminderDeliveriesCompanion(
+                id: id,
+                firedAtMillis: firedAtMillis,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required int firedAtMillis,
+                Value<int> rowid = const Value.absent(),
+              }) => ReminderDeliveriesCompanion.insert(
+                id: id,
+                firedAtMillis: firedAtMillis,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ReminderDeliveriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ReminderDeliveriesTable,
+      ReminderDeliveryRow,
+      $$ReminderDeliveriesTableFilterComposer,
+      $$ReminderDeliveriesTableOrderingComposer,
+      $$ReminderDeliveriesTableAnnotationComposer,
+      $$ReminderDeliveriesTableCreateCompanionBuilder,
+      $$ReminderDeliveriesTableUpdateCompanionBuilder,
+      (
+        ReminderDeliveryRow,
+        BaseReferences<
+          _$AppDatabase,
+          $ReminderDeliveriesTable,
+          ReminderDeliveryRow
+        >,
+      ),
+      ReminderDeliveryRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -9077,4 +15591,18 @@ class $AppDatabaseManager {
       $$SyncWatermarksTableTableManager(_db, _db.syncWatermarks);
   $$SyncConflictsTableTableManager get syncConflicts =>
       $$SyncConflictsTableTableManager(_db, _db.syncConflicts);
+  $$ServiceRecordsTableTableManager get serviceRecords =>
+      $$ServiceRecordsTableTableManager(_db, _db.serviceRecords);
+  $$RiderDocumentsTableTableManager get riderDocuments =>
+      $$RiderDocumentsTableTableManager(_db, _db.riderDocuments);
+  $$RidesTableTableManager get rides =>
+      $$RidesTableTableManager(_db, _db.rides);
+  $$RidePointsTableTableManager get ridePoints =>
+      $$RidePointsTableTableManager(_db, _db.ridePoints);
+  $$ReminderSettingsTableTableManager get reminderSettings =>
+      $$ReminderSettingsTableTableManager(_db, _db.reminderSettings);
+  $$ReminderScheduledTableTableManager get reminderScheduled =>
+      $$ReminderScheduledTableTableManager(_db, _db.reminderScheduled);
+  $$ReminderDeliveriesTableTableManager get reminderDeliveries =>
+      $$ReminderDeliveriesTableTableManager(_db, _db.reminderDeliveries);
 }

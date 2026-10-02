@@ -27,10 +27,16 @@ class VerifyEmailScreen extends ConsumerStatefulWidget {
     super.key,
     required this.uid,
     required this.email,
+    this.onBeforeSignOut,
   });
 
   final String uid;
   final String email;
+
+  /// T-315 hook: runs before the guarded sign-out sequence so scheduled
+  /// notifications are cancelled while their snapshot rows still exist.
+  /// Wired by the composition root; null keeps historical behavior.
+  final Future<void> Function()? onBeforeSignOut;
 
   @override
   ConsumerState<VerifyEmailScreen> createState() =>
@@ -146,6 +152,14 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
       _signingOut = true;
       _error = null;
     });
+    // T-315: cancel scheduled notifications before the guarded wipe.
+    // Settings survive a refusal: cancelForUser clears derived state
+    // only; the successful wipe clears settings via clearRiderData.
+    try {
+      await widget.onBeforeSignOut?.call();
+    } catch (_) {
+      // Best-effort; the wipe below still removes snapshot rows.
+    }
     try {
       final db = ref.read(appDatabaseProvider);
       final auth = ref.read(authRepositoryProvider);

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/database/app_database.dart';
 import '../../data/vehicle_resolution_service.dart';
 import '../../domain/models/vehicle_candidate.dart';
+import '../../domain/reminder_calculator.dart';
 import '../../domain/vehicle_resolver.dart';
 import '../providers/maintenance_providers.dart';
 
@@ -105,11 +106,11 @@ class _ReminderResult extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final reminderAsync = ref.watch(
+    final statusAsync = ref.watch(
       nextServiceReminderProvider((uid: uid, bikeId: bikeId)),
     );
 
-    return reminderAsync.when(
+    return statusAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (err, stack) => Card(
         color: Colors.red.shade50,
@@ -118,7 +119,19 @@ class _ReminderResult extends ConsumerWidget {
           child: Text('Error: $err', style: const TextStyle(color: Colors.red)),
         ),
       ),
-      data: (reminder) {
+      data: (status) {
+        if (status is ServiceUnknown) {
+          return const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Service status unknown — unresolved vehicle or missing '
+                'reference rules.',
+              ),
+            ),
+          );
+        }
+        final reminder = (status as ServiceKnown).reminder;
         if (reminder == null) {
           return const Card(
             child: Padding(

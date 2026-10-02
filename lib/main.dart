@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:ui' show PluginUtilities;
 import 'firebase_options.dart';
+import 'core/database/app_database.dart';
 import 'core/firebase/firestore_config.dart';
 import 'core/sync/reference_data_hydrator.dart';
 import 'core/sync/sync_drain_coordinator.dart';
@@ -12,9 +18,19 @@ import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/username_screen.dart';
 import 'features/auth/presentation/screens/verify_email_screen.dart';
 import 'features/fuel/presentation/providers/fuel_providers.dart';
+import 'features/reminders/data/boot_entry.dart';
+import 'features/reminders/domain/desired_reminder.dart';
+import 'features/reminders/presentation/providers/reminder_providers.dart';
+import 'features/reminders/presentation/screens/reminder_settings_screen.dart';
 import 'core/bikes/bike_repository.dart';
 import 'features/fuel/data/fill_up_pull_coordinator.dart';
 import 'features/fuel/data/fill_up_pull_source.dart';
+import 'features/maintenance/data/service_pull_coordinator.dart';
+import 'features/maintenance/data/service_pull_source.dart';
+import 'features/maintenance/data/document_pull_coordinator.dart';
+import 'features/maintenance/data/document_pull_source.dart';
+import 'features/maintenance/domain/models/vehicle_document.dart';
+import 'features/maintenance/domain/reminder_calculator.dart';
 import 'features/fuel/data/restore_coordinator.dart';
 import 'features/fuel/domain/models/restore_state.dart';
 import 'features/maintenance/presentation/providers/maintenance_providers.dart';
@@ -23,6 +39,9 @@ import 'features/maintenance/presentation/screens/bike_list_screen.dart';
 import 'core/database/database_provider.dart';
 import 'features/fuel/presentation/screens/fill_up_entry_screen.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
+import 'features/rides/data/ride_task_handler.dart';
+import 'features/rides/presentation/providers/ride_providers.dart';
+import 'features/rides/presentation/screens/ride_recording_panel.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,9 +68,44 @@ Future<void> main() async {
     ],
   );
   await container.read(authRepositoryProvider).initialize();
+  // T-315: persist the headless boot entrypoint's callback handle for
+  // the native BootReceiver (platform plumbing only — not reminder
+  // settings, which live in Drift). Fire-and-forget: boot registration
+  // must never block first frame.
+  unawaited(_persistReminderBootCallback());
+  // T-401: recording-service init (idempotent) + background-fix
+  // delivery. Fixes resolve the active ride inside the recorder; the
+  // service carries no ride state, and a dropped fix is a track gap,
+  // never a crash.
+  initRecordingService();
+  FlutterForegroundTask.addTaskDataCallback((data) {
+    if (data is! Map) {
+      debugPrint('T-401: dropping non-map fix payload.');
+      return;
+    }
+    unawaited(
+      container
+          .read(rideRecorderProvider)
+          .handleFixMap(Map<String, Object?>.from(data)),
+    );
+  });
   runApp(
     UncontrolledProviderScope(container: container, child: const MainStndApp()),
   );
+}
+
+/// Stores the `reminderBootEntry` callback handle where the native
+/// BootReceiver looks for it (SharedPreferences file, `flutter.`-prefixed
+/// key). Missing handle simply means boot restore stays dormant.
+Future<void> _persistReminderBootCallback() async {
+  try {
+    final handle = PluginUtilities.getCallbackHandle(reminderBootEntry);
+    if (handle == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('reminder_boot_callback', handle.toRawHandle());
+  } catch (_) {
+    // Best-effort: foreground scheduling is unaffected.
+  }
 }
 
 class MainStndApp extends StatelessWidget {
@@ -115,6 +169,9 @@ class _AuthGate extends ConsumerWidget {
                     child: VerifyEmailScreen(
                       uid: user.uid,
                       email: email,
+                      onBeforeSignOut: () => ref
+                          .read(reminderSchedulerProvider)
+                          .cancelForUser(user.uid),
                     ),
                   ),
                 );
@@ -206,6 +263,133 @@ class _AuthGate extends ConsumerWidget {
 /// wipe from the database and an action from auth. Phase 2's dirty check lives
 /// in `core`, so the cross-feature question Phase 1 had to ask is gone -- what
 /// remains is composition, which is this file's job.
+/// Gathers desired reminders for [uid] from current providers and
+/// reconciles them through the reminder scheduler (T-315).
+///
+/// Top-level (not a State method) so every composition-root trigger —
+/// session-home init/resume, settings saves, purchase-date saves —
+/// shares one implementation. Never throws: every per-bike read is
+/// guarded so one bad bike cannot block the others, and an empty bike
+/// list SKIPS the run entirely — offline Firestore emits [] (T-302),
+/// which must never be mistaken for "no bikes, cancel everything".
+Future<void> reconcileRemindersFor(WidgetRef ref, String uid) async {
+  try {
+    final bikes = ref.read(bikesStreamProvider(uid)).valueOrNull;
+    if (bikes == null || bikes.isEmpty) return;
+    final db = ref.read(appDatabaseProvider);
+    final settings =
+        await ref.read(reminderSettingsRepositoryProvider).load(uid);
+    final now = DateTime.now();
+    final desired = <DesiredReminder>[];
+
+    List<UnresolvedBikeCaptureRow>? captures;
+    List<VehicleRow>? vehicles;
+    if (settings.coverageEnabled) {
+      captures = await db.select(db.unresolvedBikeCaptures).get();
+      if (captures.isNotEmpty) {
+        vehicles = await db.select(db.vehicles).get();
+      }
+    }
+
+    for (final bike in bikes) {
+      try {
+        if (settings.serviceEnabled) {
+          final status = await ref
+              .read(
+                nextServiceReminderProvider(
+                  (uid: uid, bikeId: bike.bikeId),
+                ).future,
+              );
+          final reminder = status is ServiceKnown ? status.reminder : null;
+          if (reminder != null) {
+            final bikeLabel =
+                await ref.read(
+                      vehicleDisplayNameProvider(bike.vehicleId).future,
+                    ) ??
+                    'your bike';
+            final item = buildServiceDesired(
+              uid: uid,
+              bikeId: bike.bikeId,
+              bikeLabel: bikeLabel,
+              serviceNumber: reminder.scheduleEntry.serviceNumber,
+              serviceLabel: reminder.scheduleEntry.serviceLabel,
+              kmRemaining: reminder.kmRemaining,
+              daysRemaining: reminder.daysRemaining,
+              isOverdue: reminder.urgency == ReminderUrgency.overdue,
+              isEstimated: !reminder.anchor.fromHistory,
+              leadDays: settings.serviceLeadDays,
+              now: now,
+            );
+            if (item != null) desired.add(item);
+          }
+        }
+        final insuranceOn = settings.insuranceEnabled;
+        final pucOn = settings.pucEnabled;
+        if (insuranceOn || pucOn) {
+          final docs = await ref
+              .read(
+                documentsStreamProvider((uid: uid, bikeId: bike.bikeId)).future,
+              );
+          for (final doc in docs) {
+            final isInsurance = doc.type == DocumentType.insurance;
+            if (isInsurance && !insuranceOn) continue;
+            if (!isInsurance && !pucOn) continue;
+            if (doc.type != DocumentType.insurance &&
+                doc.type != DocumentType.puc) {
+              continue;
+            }
+            desired.add(
+              buildDocumentDesired(
+                uid: uid,
+                bikeId: bike.bikeId,
+                documentId: doc.id,
+                isInsurance: isInsurance,
+                typeLabel: doc.type.label,
+                expiryDate: doc.expiryDate,
+                leadDays: isInsurance
+                    ? settings.insuranceLeadDays
+                    : settings.pucLeadDays,
+                now: now,
+              ),
+            );
+          }
+        }
+      } catch (_) {
+        // One bad bike must not block the others; its reminders stay
+        // as last reconciled until readable again.
+        continue;
+      }
+    }
+
+    if (settings.coverageEnabled && captures != null && vehicles != null) {
+      for (final capture in captures) {
+        final resolved = vehicles.any(
+          (v) =>
+              v.brand.trim().toLowerCase() ==
+                  capture.brand.trim().toLowerCase() &&
+              v.model.trim().toLowerCase() ==
+                  capture.model.trim().toLowerCase(),
+        );
+        if (resolved) {
+          desired.add(
+            ReminderCopy.coverage(
+              uid: uid,
+              captureId: capture.id,
+              brand: capture.brand,
+              model: capture.model,
+              fireAt: now,
+            ),
+          );
+        }
+      }
+    }
+
+    await ref.read(reminderSchedulerProvider).reconcile(uid, desired);
+  } catch (e) {
+    debugPrint('T-315 reconcile skipped: $e');
+  }
+}
+
 class _SignedInHome extends ConsumerStatefulWidget {
   const _SignedInHome({super.key, required this.uid});
 
@@ -232,6 +416,15 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
   /// advances inside committed transactions).
   late final FillUpPullCoordinator _pullCoordinator;
 
+  /// Inbound service-record pull for this session (T-305). Same
+  /// composition reason as the fill-up pull; wired into the restore
+  /// orchestrator's optional service leg.
+  late final ServicePullCoordinator _servicePullCoordinator;
+
+  /// Inbound document pull for this session (T-311). Same composition
+  /// reason; wired into the restore orchestrator's optional document leg.
+  late final DocumentPullCoordinator _documentPullCoordinator;
+
   /// Fresh-device restore for this sign-in (T-302 Slice 2). Observes the
   /// coordinator's ChangeNotifier to rebuild on state transitions; the
   /// coordinator itself joins repeated starts into one run.
@@ -245,19 +438,38 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
     // current auth (T-201 D6). The processor is app-scoped, so its per-uid
     // single-flight (T-201 D5) coalesces overlapping triggers.
     final db = ref.read(appDatabaseProvider);
+    Future<List<String>> listBikeIds(String uid) => ref
+        .read(bikeRepositoryProvider)
+        .watchAll(uid)
+        .first
+        .then((bikes) => bikes.map((b) => b.bikeId).toList());
+    String? currentUid() =>
+        ref.read(authRepositoryProvider).currentUser?.uid;
     _pullCoordinator = FillUpPullCoordinator(
       db: db,
       pullPage: firestoreFillUpPage,
-      listBikeIds: (uid) => ref
-          .read(bikeRepositoryProvider)
-          .watchAll(uid)
-          .first
-          .then((bikes) => bikes.map((b) => b.bikeId).toList()),
-      currentUid: () => ref.read(authRepositoryProvider).currentUser?.uid,
+      listBikeIds: listBikeIds,
+      currentUid: currentUid,
+    );
+    _servicePullCoordinator = ServicePullCoordinator(
+      db: db,
+      pullPage: firestoreServicePage,
+      listBikeIds: listBikeIds,
+      currentUid: currentUid,
+    );
+    _documentPullCoordinator = DocumentPullCoordinator(
+      db: db,
+      pullPage: firestoreDocumentPage,
+      listBikeIds: listBikeIds,
+      currentUid: currentUid,
     );
     _restoreCoordinator = RestoreCoordinator(
       hydrator: ref.read(referenceDataHydratorProvider),
       pullCoordinator: _pullCoordinator,
+      pullServiceBike: (uid, bikeId) =>
+          _servicePullCoordinator.pullBike(uid, bikeId),
+      pullDocumentBike: (uid, bikeId) =>
+          _documentPullCoordinator.pullBike(uid, bikeId),
       // Server-confirmed bike discovery (T-302 Slice 5 fix): the restore
       // requires a server-confirmed snapshot because an offline Firestore
       // stream can emit an empty snapshot when no local Firestore
@@ -269,7 +481,7 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
           ref.read(bikeRepositoryProvider).fetchBikesFromServer(uid),
       isReferencePresent: () async =>
           (await db.select(db.vehicles).get()).isNotEmpty,
-      currentUid: () => ref.read(authRepositoryProvider).currentUser?.uid,
+      currentUid: currentUid,
     );
     _restoreCoordinator.addListener(_onRestoreState);
     // Fire-and-forget: outcomes (including failure) land in
@@ -284,12 +496,54 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
       onPull: () => _pullCoordinator.pullForUid(widget.uid),
     );
     _coordinator.start();
+    // T-315: post-write trigger doubling as the reminder trigger — every
+    // local write that enqueues sync work also re-evaluates reminder
+    // schedules (debounced inside reconcile via the scheduler's
+    // single-flight). Purchase-date and settings saves wire explicitly
+    // below; they enqueue no sync work of their own.
+    ref.read(syncTriggerProvider).addListener(_onLocalWriteForReminders);
+    // First evaluation for this session; safe to skip when bikes are not
+    // yet loaded (later triggers re-run it).
+    unawaited(_reconcileReminders());
+    // T-315: reference-data trigger. The catalog hydrates once per launch
+    // (referenceDataRefreshProvider, watched from _AuthGate); a new or
+    // corrected rule/vehicle can move or resolve a reminder, so reconcile
+    // again once hydration lands. Reads stay live — nothing is pinned.
+    ref.read(referenceDataRefreshProvider.future).then((_) {
+      _reconcileReminders();
+    }, onError: (_) {});
+  }
+
+  /// SyncTrigger listener: re-evaluate reminder schedules after local
+  /// writes (T-315 post-write trigger). Fire-and-forget; the scheduler
+  /// single-flights overlapping runs and never throws to listeners.
+  void _onLocalWriteForReminders() {
+    unawaited(_reconcileReminders());
+  }
+
+  /// Gathers desired reminders for this session from current providers
+  /// and reconciles them through the reminder scheduler (T-315).
+  ///
+  /// Never throws (a throw would surface in initState/resume paths):
+  /// every per-bike read is guarded so one bad bike cannot block the
+  /// others, and an empty bike list SKIPS the run entirely — offline
+  /// Firestore emits [] (T-302), which must never be mistaken for "no
+  /// bikes, cancel everything".
+  /// Delegates to the top-level [reconcileRemindersFor] so the bike-list
+  /// home (settings entry, purchase saves) can trigger the same run.
+  Future<void> _reconcileReminders() {
+    if (!mounted) return Future.value();
+    return reconcileRemindersFor(ref, widget.uid);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Trigger 2: an app resume drains immediately (T-201 D4).
     if (state == AppLifecycleState.resumed) _coordinator.onResume();
+    // T-315: resume also re-evaluates reminder schedules.
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_reconcileReminders());
+    }
   }
 
   @override
@@ -298,6 +552,11 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
     WidgetsBinding.instance.removeObserver(this);
     _restoreCoordinator.removeListener(_onRestoreState);
     _coordinator.dispose();
+    try {
+      ref.read(syncTriggerProvider).removeListener(_onLocalWriteForReminders);
+    } catch (_) {
+      // Provider already gone with the scope; nothing to detach.
+    }
     super.dispose();
   }
 
@@ -320,6 +579,18 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
     // A successful sign-out unmounts this widget, so dispose() finalises it;
     // a refused sign-out restarts the triggers below.
     _coordinator.stop();
+    // T-315: cancel this owner's scheduled notifications BEFORE the
+    // guarded wipe (cancel needs the snapshot rows the wipe deletes).
+    // Settings are NOT cancelled here: a refused sign-out must leave
+    // them exactly as they were, and the successful wipe clears them
+    // via clearRiderData. Derived schedules rebuild on next reconcile.
+    try {
+      await ref.read(reminderSchedulerProvider).cancelForUser(widget.uid);
+    } catch (_) {
+      // Cancellation is best-effort here; the wipe below still removes
+      // the snapshot rows, and a stale plugin schedule is replaced on
+      // next reconcile by same-id semantics.
+    }
     try {
       final db = ref.read(appDatabaseProvider);
       final auth = ref.read(authRepositoryProvider);
@@ -710,6 +981,19 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
               ),
             ),
           ),
+          // Reminder settings (T-315).
+          IconButton(
+            icon: const Icon(Icons.notifications_outlined),
+            tooltip: 'Reminder settings',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => ReminderSettingsScreen(
+                  uid: uid,
+                  onSaved: () => reconcileRemindersFor(ref, uid),
+                ),
+              ),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: widget.signingOut ? 'Signing out...' : 'Sign out',
@@ -734,6 +1018,11 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
               defaultBikeId: defaultBikeId,
               bikes: bikes,
               updateDefaultBikeId: widget.updateDefaultBikeId,
+              onPurchaseDateSaved: () => reconcileRemindersFor(ref, uid),
+              // T-401: the Rides tab content. Built here because only
+              // the composition root may construct across features.
+              ridesTabBuilder: (bikeId) =>
+                  RideRecordingPanel(bikeId: bikeId),
             ),
           ),
         ],

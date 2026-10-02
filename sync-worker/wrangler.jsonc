@@ -1,0 +1,19 @@
+{
+  "$schema": "https://developers.cloudflare.com/schemas/wrangler.jsonc",
+  "name": "t301-sync-boundary",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+  "vars": {
+    "PROJECT_ID": "mainstnd-dev",
+    "FIRESTORE_DATABASE_ID": "(default)"
+  },
+  "env": {
+    "staging": {
+      "name": "t301-sync-staging-staging",
+      "vars": {
+        "PROJECT_ID": "mainstnd-t301-staging",
+        "FIRESTORE_DATABASE_ID": "(default)"
+      }
+    }
+  }
+}

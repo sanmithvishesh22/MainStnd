@@ -63,6 +63,9 @@ node_modules/
 .env.local
 *.env.local
 
+# Cloudflare Worker local secrets (SA_JSON service-account key lives here)
+sync-worker/.dev.vars
+
 # Firebase local emulator debug output
 firestore-debug.log
 

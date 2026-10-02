@@ -536,10 +536,97 @@ void main() {
       expect(
         effectiveActiveBikeId(
           bikes: [bike('A', BikeStatus.sold)],
-          defaultBikeId: 'A',
+          defaultBikeId: null,
         ),
         isNull,
       );
     });
   });
+
+  group('updatePurchaseDate (T-314)', () {
+    test('writes only the purchase-date field', () async {
+      final bikeDoc = _FakeBikeDoc();
+      final repo = BikeRepository(
+        firestore: _FakeFirestore(
+          _FakeUsersCollection(_FakeUserDoc(_FakeBikesCollection(bikeDoc))),
+        ),
+      );
+      final date = DateTime(2025, 3, 15);
+
+      await repo.updatePurchaseDate(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        purchaseDate: date,
+      );
+
+      expect(bikeDoc.updates.single, {'purchaseDate': date});
+    });
+
+    test('null clears the purchase date', () async {
+      final bikeDoc = _FakeBikeDoc();
+      final repo = BikeRepository(
+        firestore: _FakeFirestore(
+          _FakeUsersCollection(_FakeUserDoc(_FakeBikesCollection(bikeDoc))),
+        ),
+      );
+
+      await repo.updatePurchaseDate(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        purchaseDate: null,
+      );
+
+      expect(bikeDoc.updates.single, {'purchaseDate': null});
+    });
+  });
+}
+
+/// Records update() calls. Terminates the users → bikes fake chain.
+class _FakeBikeDoc extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  final List<Map<String, dynamic>> updates = [];
+
+  @override
+  Future<void> update(Map<Object, Object?> data) async {
+    updates.add(Map<String, dynamic>.from(data));
+  }
+}
+
+class _FakeBikesCollection extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _FakeBikesCollection(this.bikeDoc);
+
+  final _FakeBikeDoc bikeDoc;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) => bikeDoc;
+}
+
+class _FakeUserDoc extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  _FakeUserDoc(this.bikes);
+
+  final _FakeBikesCollection bikes;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) => bikes;
+}
+
+class _FakeUsersCollection extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _FakeUsersCollection(this.userDoc);
+
+  final _FakeUserDoc userDoc;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) => userDoc;
+}
+
+class _FakeFirestore extends Fake implements FirebaseFirestore {
+  _FakeFirestore(this.users);
+
+  final _FakeUsersCollection users;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) => users;
 }

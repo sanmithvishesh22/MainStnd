@@ -420,12 +420,12 @@ void main() {
     test(
       'unknown entityType reaches neither writer (allowlist holds)',
       () async {
-        // Future direct-write entities (Bike/profile/ServiceRecord shapes):
-        // payload reconstruction already returns null for unknown types, so
+        // Future direct-write entities (Bike/profile shapes): payload
+        // reconstruction already returns null for unknown types, so
         // the rows are skipped before any transport decision. Belt and
         // braces with isBackendRouted: unknown types can never enter the
         // backend.
-        for (final type in ['bike', 'service_record']) {
+        for (final type in ['bike', 'ride']) {
           await db.into(db.syncQueueEntries).insert(
                 SyncQueueEntriesCompanion.insert(
                   ownerUid: 'uid-1',

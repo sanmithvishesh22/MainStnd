@@ -243,6 +243,18 @@ class UnresolvedBikeCaptures extends Table {
 class RiderMetrics extends Table {
   TextColumn get ownerUid => text()();
   IntColumn get fillUpsLogged => integer().withDefault(const Constant(0))();
+
+  /// Service records created (T-305). Incremented once per local commit
+  /// inside the write transaction, exactly like fillUpsLogged (T-207):
+  /// never on push, never reset by sync.
+  IntColumn get servicesLogged => integer().withDefault(const Constant(0))();
+
+  /// Rides finalized (T-401, T-207 mechanism). Incremented once per local
+  /// finalization inside the write transaction, exactly like
+  /// servicesLogged: never on push, never reset by sync. The increment
+  /// itself lands with the recorder/finalizer slice; this column is the
+  /// schema foundation for it.
+  IntColumn get ridesLogged => integer().withDefault(const Constant(0))();
   DateTimeColumn get updatedAt => dateTime()();
 
   @override
@@ -339,6 +351,350 @@ class FillUps extends Table {
 
   /// How many push attempts have been made for this row.
   IntColumn get retryCount => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Local service records — the rider-owned entity table for T-305.
+///
+/// Mirrors the FillUps shape deliberately: locally generated UUID v4 (D2)
+/// that doubles as the immutable Firestore document ID for idempotent
+/// retries, per-bike attribution, and the same sync-lifecycle columns so
+/// the existing queue, pull, watermark, and conflict machinery applies
+/// unchanged.
+///
+/// No ownerUid column here (D3a): rider-owned Drift entity tables are
+/// single-rider-owned by invariant. ownerUid lives only on SyncQueueEntries.
+@DataClassName('ServiceRecordRow')
+class ServiceRecords extends Table {
+  /// UUID v4 generated locally at creation. Immutable primary key and the
+  /// Firestore document ID used for idempotent sync retries.
+  TextColumn get id => text()();
+
+  /// The bike this service belongs to. Required from v12: every row is
+  /// written with the bikeId the repository's create() already receives
+  /// as a required parameter. The queue parentPath carries the same
+  /// value; this column makes it readable locally after the queue row
+  /// is drained.
+  TextColumn get bikeId => text()();
+
+  /// Free-text description of what was serviced. Required by
+  /// firestore.rules.
+  TextColumn get serviceType => text()();
+
+  /// Odometer reading in km at the time of the service.
+  IntColumn get odometerKm => integer()();
+
+  /// When the service happened. Stored as a Drift DateTime (epoch ms).
+  DateTimeColumn get serviceDate => dateTime()();
+
+  /// Total cost in Indian Rupees. Null when not recorded.
+  RealColumn get costInr => real().nullable()();
+
+  /// Which numbered service from the reference schedule this record
+  /// fulfills, if known. Null for unscheduled work and older records.
+  IntColumn get serviceNumber => integer().nullable()();
+
+  /// Reference-rule maintenance item identifiers serviced (T-305).
+  /// JSON-encoded list of strings; empty for unscheduled work.
+  TextColumn get maintenanceItems =>
+      text().map(const JsonListConverter()).withDefault(const Constant('[]'))();
+
+  /// Workshop or mechanic, free text. Null when not recorded.
+  TextColumn get workshop => text().nullable()();
+
+  /// Rider notes, free text. Null when not recorded.
+  TextColumn get notes => text().nullable()();
+
+  /// True for scheduled service, false for repair. Null when unknown.
+  BoolColumn get isScheduledRepair => boolean().nullable()();
+
+  // --- Sync lifecycle fields (T-201 shape, T-305) ---
+
+  /// True until the row has been successfully pushed to Firestore.
+  /// New rows start pending; cleared after a confirmed server write.
+  BoolColumn get pendingSync =>
+      boolean().withDefault(const Constant(true))();
+
+  /// Client-side last-write timestamp. Set at local commit; not updated on
+  /// push. Distinct from the authoritative backend timestamp recorded on
+  /// push.
+  DateTimeColumn get updatedAt => dateTime()();
+
+  /// Authoritative backend timestamp (T-301 D301-1 shape). Written ONLY
+  /// from a successful BackendSyncWriter response, inside the same
+  /// transaction that acknowledges the queue row. Null until the first
+  /// backend push. Never generated from the device clock; never sent to
+  /// the backend. Stored at SQLite second precision like every other
+  /// dateTime() column; sub-second ties break by document id at pull time.
+  DateTimeColumn get authoritativeUpdatedAt => dateTime().nullable()();
+
+  /// How many push attempts have been made for this row.
+  IntColumn get retryCount => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Local vehicle documents — the rider-owned entity table for T-311
+/// (insurance, PUC, registration).
+///
+/// Mirrors the FillUps/ServiceRecords shape deliberately: locally
+/// generated UUID v4 that doubles as the immutable Firestore document
+/// ID for idempotent retries, per-bike attribution, and the same
+/// sync-lifecycle columns so the existing queue, pull, watermark, and
+/// conflict machinery applies unchanged.
+///
+/// No ownerUid column here (D3a): rider-owned Drift entity tables are
+/// single-rider-owned by invariant. ownerUid lives only on SyncQueueEntries.
+///
+/// Numbers ride exactly as entered (spaces, hyphens, case) — no
+/// normalization column exists on purpose.
+@DataClassName('DocumentRow')
+class RiderDocuments extends Table {
+  /// UUID v4 generated locally at creation. Immutable primary key and the
+  /// Firestore document ID used for idempotent sync retries.
+  TextColumn get id => text()();
+
+  /// The bike this document belongs to. Required: every row is written
+  /// with the bikeId the repository's create() already receives as a
+  /// required parameter.
+  TextColumn get bikeId => text()();
+
+  /// `insurance` | `puc` | `registration`. Stored slug; validated on
+  /// write by the repository, not by a CHECK (keeps the migration
+  /// surface minimal and future types addable without schema work).
+  TextColumn get docType => text()();
+
+  /// Document number, exactly as entered. Never normalized.
+  TextColumn get docNumber => text()();
+
+  DateTimeColumn get issueDate => dateTime()();
+  DateTimeColumn get expiryDate => dateTime()();
+
+  /// Insurance claim number. Null for non-insurance documents.
+  TextColumn get claimNumber => text().nullable()();
+
+  /// Insurer or authority, free text. Null when not recorded.
+  TextColumn get issuer => text().nullable()();
+
+  /// Photo references, JSON-encoded list. Empty when none.
+  TextColumn get photoUrls =>
+      text().map(const JsonListConverter()).withDefault(const Constant('[]'))();
+
+  // --- Sync lifecycle fields (T-201 shape) ---
+
+  /// True until the row has been successfully pushed to Firestore.
+  /// New rows start pending; cleared after a confirmed server write.
+  BoolColumn get pendingSync =>
+      boolean().withDefault(const Constant(true))();
+
+  /// Client-side last-write timestamp. Set at local commit; not updated on
+  /// push.
+  DateTimeColumn get updatedAt => dateTime()();
+
+  /// Authoritative backend timestamp. Written ONLY from a successful
+  /// BackendSyncWriter response, inside the same transaction that
+  /// acknowledges the queue row. Null until the first backend push.
+  /// Never generated from the device clock; never sent to the backend.
+  DateTimeColumn get authoritativeUpdatedAt => dateTime().nullable()();
+
+  /// How many push attempts have been made for this row.
+  IntColumn get retryCount => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// The three ride lifecycle states (T-401 Slice 1, owned by T-402's
+/// recovery semantics later).
+///
+/// `recording` = currently being recorded. `interrupted` = the OS killed
+/// the session; points are kept and the rider chooses resume/finalise/
+/// discard (T-402). `finalized` = stopped and computed (T-403). Discard is
+/// explicit row deletion, never a fourth state. Stored slugs, validated by
+/// the recorder/finalizer, not by a CHECK (same minimal-migration-surface
+/// reason as `RiderDocuments.docType`).
+const String rideStatusRecording = 'recording';
+const String rideStatusInterrupted = 'interrupted';
+const String rideStatusFinalized = 'finalized';
+
+/// Local ride sessions — the rider-owned entity table for T-401.
+///
+/// Mirrors the FillUps/ServiceRecords shape deliberately: locally
+/// generated UUID v4 (D2) that doubles as the immutable Firestore
+/// document ID for idempotent retries, required per-bike attribution
+/// (T-304 D1 shape: a ride carries a bike identifier like every other
+/// owned record), and the same sync-lifecycle columns so the existing
+/// queue machinery applies unchanged when T-403 pushes the finalized
+/// ride (one logical queue entry per ride).
+///
+/// No ownerUid column here (D3a): rider-owned Drift entity tables are
+/// single-rider-owned by invariant. ownerUid lives only on
+/// SyncQueueEntries.
+///
+/// No speed anywhere in this table or in `RidePoints`: T-401 forbids a
+/// speed column (derivable from position and time; storing it doubles
+/// row size for a recomputable value).
+@DataClassName('RideRow')
+class Rides extends Table {
+  /// UUID v4 generated locally at creation. Immutable primary key and the
+  /// Firestore document ID used for idempotent sync retries.
+  TextColumn get id => text()();
+
+  /// The bike this ride belongs to. Required: every row is written with
+  /// the bikeId the recorder already holds, like ServiceRecords.
+  TextColumn get bikeId => text()();
+
+  /// One of the `rideStatus*` slugs. Starts `recording`; T-402 moves it
+  /// to `interrupted` on killed-session recovery; T-403 moves it to
+  /// `finalized` on stop.
+  TextColumn get status => text()();
+
+  /// When the rider started recording (device clock at start tap).
+  DateTimeColumn get startedAt => dateTime()();
+
+  /// When the rider stopped recording. Null while recording or
+  /// interrupted; set once at finalization.
+  DateTimeColumn get endedAt => dateTime().nullable()();
+
+  /// Computed distance in km (T-403, from retained raw points). Null
+  /// until finalization.
+  RealColumn get distanceKm => real().nullable()();
+
+  /// Denormalized point count, maintained in the same transaction as
+  /// point inserts. Powers orphan detection and the T-401 point-count
+  /// check without counting rows; the points table stays authoritative
+  /// and this column must equal its row count.
+  IntColumn get pointCount => integer().withDefault(const Constant(0))();
+
+  // --- Sync lifecycle fields (T-201 shape) ---
+
+  /// True until the row has been successfully pushed to Firestore.
+  /// New rows start pending; cleared after a confirmed server write.
+  BoolColumn get pendingSync =>
+      boolean().withDefault(const Constant(true))();
+
+  /// Client-side last-write timestamp. Set at local commit; not updated on
+  /// push.
+  DateTimeColumn get updatedAt => dateTime()();
+
+  /// Authoritative backend timestamp. Written ONLY from a successful
+  /// BackendSyncWriter response, inside the same transaction that
+  /// acknowledges the queue row. Null until the first backend push.
+  /// Never generated from the device clock; never sent to the backend.
+  DateTimeColumn get authoritativeUpdatedAt => dateTime().nullable()();
+
+  /// How many push attempts have been made for this row.
+  IntColumn get retryCount => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Raw recorded GPS points — the durable, ordered, local-only track for
+/// T-401 (T-403 D1: retained after finalization as the replay/recompute
+/// source; T-404 replays from here, never from the compressed blob).
+///
+/// Points never enter the sync queue: only the finalized ride row (with
+/// its compressed blob, T-403) is pushed. No ownerUid (D3a, via the ride),
+/// no speed column (T-401), no sync-lifecycle columns.
+@DataClassName('RidePointRow')
+class RidePoints extends Table {
+  /// The ride this point belongs to. Part of the composite primary key
+  /// below (no separate auto-increment id: identity IS ride + sequence).
+  TextColumn get rideId => text()();
+
+  /// Durable per-ride sequence, 1-based, strictly increasing in
+  /// acquisition order, assigned by the recorder when it processes each
+  /// fix — never derived from timestamps, which the GPS Spike showed can
+  /// arrive out of order across callbacks. Ordering queries use this
+  /// column only. The composite PK rejects an accidental duplicate
+  /// insert of the same sequence.
+  IntColumn get sequence => integer()();
+
+  /// WGS84 position. Required: a fix without coordinates is not a point.
+  RealColumn get latitude => real()();
+  RealColumn get longitude => real()();
+
+  /// Horizontal accuracy in meters, when the fix provides it.
+  RealColumn get accuracyMeters => real().nullable()();
+
+  /// Altitude in meters, when the fix provides it. Feeds T-403's
+  /// elevation computation; null never blocks recording.
+  RealColumn get altitudeMeters => real().nullable()();
+
+  /// Fix time from the location provider (GPS time). May be out of order
+  /// across callbacks, so it is diagnostic/carried data — never the
+  /// ordering key. Kept (not collapsed into one timestamp) because the
+  /// Spike's failure mode was using the callback timestamp AS the trace
+  /// timestamp; both are stored so provider/callback skew stays visible.
+  DateTimeColumn get providerTimestamp => dateTime()();
+
+  /// Local device-clock time the recorder processed this fix. Monotonic
+  /// within a run; the second half of the timing record.
+  DateTimeColumn get observedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {rideId, sequence};
+}
+
+/// Reminder settings per rider (T-315).
+///
+/// One row per ownerUid (PK). Defaults match the locked lead times
+/// (service 7d, insurance/PUC 30d, coverage immediate); all categories
+/// enabled unless the rider changes them. Rider-scoped, so sign-out
+/// wipes them with all other rider data.
+class ReminderSettings extends Table {
+  TextColumn get ownerUid => text()();
+  BoolColumn get serviceEnabled =>
+      boolean().withDefault(const Constant(true))();
+  IntColumn get serviceLeadDays => integer().withDefault(const Constant(7))();
+  BoolColumn get insuranceEnabled =>
+      boolean().withDefault(const Constant(true))();
+  IntColumn get insuranceLeadDays =>
+      integer().withDefault(const Constant(30))();
+  BoolColumn get pucEnabled => boolean().withDefault(const Constant(true))();
+  IntColumn get pucLeadDays => integer().withDefault(const Constant(30))();
+  BoolColumn get coverageEnabled =>
+      boolean().withDefault(const Constant(true))();
+  IntColumn get coverageLeadDays => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {ownerUid};
+}
+
+/// Persisted snapshot of desired scheduled reminders (T-315).
+///
+/// Written by every foreground reconciliation; read by the boot receiver
+/// to re-register schedules without recomputing (bike enumeration needs
+/// providers the headless isolate does not have). Rows are the exact
+/// payloads handed to the notification plugin.
+@DataClassName('ScheduledReminderRow')
+class ReminderScheduled extends Table {
+  /// Deterministic id (`svc|doc|cov:...`, see reminder IDs).
+  TextColumn get id => text()();
+  TextColumn get ownerUid => text()();
+  TextColumn get category => text()();
+  IntColumn get fireAtMillis => integer()();
+  TextColumn get title => text()();
+  TextColumn get body => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Fire-once memory for past-due and coverage triggers (T-315).
+///
+/// A past-due desired reminder fires immediately once, then its id
+/// lands here so later reconciles do not re-fire it while it stays
+/// overdue. Coverage ids land here after their single fire. Rows die
+/// with sign-out like all rider state.
+@DataClassName('ReminderDeliveryRow')
+class ReminderDeliveries extends Table {
+  TextColumn get id => text()();
+  IntColumn get firedAtMillis => integer()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -539,6 +895,13 @@ class _RiderWriteMutex {
     RiderMetrics,
     SyncWatermarks,
     SyncConflicts,
+    ServiceRecords,
+    RiderDocuments,
+    Rides,
+    RidePoints,
+    ReminderSettings,
+    ReminderScheduled,
+    ReminderDeliveries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -557,8 +920,23 @@ class AppDatabase extends _$AppDatabase {
   /// v7 adds `fill_ups.bike_id`, nullable (T-304 Slice 1, T-304 D1).
   /// v11 drops the removed auth-halt marker table. Devices that
   /// never reached v10 never created it, so only v10 databases drop it.
+  /// v12 adds `service_records` and `rider_metrics.services_logged`
+  /// (T-305). Neither existed before, so every device below v12 creates
+  /// the table and the column.
+  /// v13 adds `rider_documents` (T-311). It never existed before, so
+  /// every device below v13 creates it.
+  /// v14 adds the T-315 reminder tables (`reminder_settings`,
+  /// `reminder_scheduled`, `reminder_deliveries`). None existed before,
+  /// so every device below v14 creates all three.
+  /// v15 adds the T-401 ride tables (`rides`, `ride_points`) and the
+  /// `rider_metrics.rides_logged` counter. None existed before, so every
+  /// device below v15 creates both tables; the counter column follows
+  /// the guarded historical pattern (T-202 duplicate-column lesson):
+  /// riderMetrics itself is created at v4 with the full current schema,
+  /// so only a device that stopped at v4..v14 — which has the table but
+  /// not the column — needs the add.
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -616,6 +994,42 @@ class AppDatabase extends _$AppDatabase {
       if (from == 10) {
         await m.deleteTable('auth_halt_markers');
       }
+      // v12 adds the T-305 service-records table and the services-logged
+      // counter column. The table never existed before, so every device
+      // below v12 creates it. The counter column follows the guarded
+      // historical pattern (T-202 duplicate-column lesson): riderMetrics
+      // itself is created at v4 with the full current schema, so only a
+      // device that stopped at v4..v11 — which has the table but not the
+      // column — needs the add.
+      if (from < 12) {
+        await m.createTable(serviceRecords);
+      }
+      if (from >= 4 && from < 12) {
+        await m.addColumn(riderMetrics, riderMetrics.servicesLogged);
+      }
+      // v13 adds the T-311 rider-documents table. It never existed
+      // before, so every device below v13 creates it.
+      if (from < 13) {
+        await m.createTable(riderDocuments);
+      }
+      // v14 adds the T-315 reminder tables. None existed before, so
+      // every device below v14 creates all three.
+      if (from < 14) {
+        await m.createTable(reminderSettings);
+        await m.createTable(reminderScheduled);
+        await m.createTable(reminderDeliveries);
+      }
+      // v15 adds the T-401 ride tables and the rides-logged counter
+      // column. The tables never existed before, so every device below
+      // v15 creates both. The counter follows the guarded historical
+      // pattern: only a device that stopped at v4..v14 needs the add.
+      if (from < 15) {
+        await m.createTable(rides);
+        await m.createTable(ridePoints);
+      }
+      if (from >= 4 && from < 15) {
+        await m.addColumn(riderMetrics, riderMetrics.ridesLogged);
+      }
     },
   );
 
@@ -659,10 +1073,17 @@ class AppDatabase extends _$AppDatabase {
   Future<void> clearRiderData() => transaction(() async {
     await delete(unresolvedBikeCaptures).go();
     await delete(fillUps).go();
+    await delete(serviceRecords).go();
+    await delete(riderDocuments).go();
+    await delete(ridePoints).go();
+    await delete(rides).go();
     await delete(syncQueueEntries).go();
     await delete(riderMetrics).go();
     await delete(syncWatermarks).go();
     await delete(syncConflicts).go();
+    await delete(reminderSettings).go();
+    await delete(reminderScheduled).go();
+    await delete(reminderDeliveries).go();
   });
 
   /// Counts rider-owned rows that have not been confirmed backed up (T-110
@@ -688,6 +1109,9 @@ class AppDatabase extends _$AppDatabase {
     final fills = await (select(fillUps)
           ..where((t) => t.pendingSync.equals(true)))
         .get();
+    final rideRows = await (select(rides)
+          ..where((t) => t.pendingSync.equals(true)))
+        .get();
     final queued = await (select(syncQueueEntries)
           ..where((t) => t.ownerUid.equals(ownerUid)))
         .get();
@@ -700,6 +1124,7 @@ class AppDatabase extends _$AppDatabase {
     return RiderDirtyState(
       unresolvedCaptures: captures.length,
       pendingFillUps: fills.length,
+      pendingRides: rideRows.length,
       queuedWrites: queued.length,
       unresolvedConflicts: conflicts.length,
     );

@@ -1,4 +1,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- T-315: reminder notifications need post + boot reception. Exact
+         alarms are requested at runtime only when needed (the app falls
+         back to inexact scheduling when denied). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- T-401: foreground location recording. Fine + coarse for the fix,
+         FOREGROUND_SERVICE + LOCATION type for the recording service.
+         No background-location permission: recording always runs inside
+         the location-type foreground service. No OEM/battery entries:
+         T-407 owns those. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <application
         android:label="mainstnd"
         android:name="${applicationName}"
@@ -28,8 +43,27 @@
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
-            android:name="flutterEmbedding"
-            android:value="2" />
+          android:name="flutterEmbedding"
+          android:value="2" />
+        <!-- T-315: re-registers reminder schedules after reboot. The
+             receiver runs headless Dart (no UI, no network) and finishes
+             by destroying its engine. -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <!-- T-401: ride recording foreground service (location type).
+             Declared here (not in the plugin) so the type is explicit and
+             reviewable. Name must match the plugin's service class exactly.
+             No stopWithTask: task-removal behavior is owned by T-402
+             recovery, and nothing here auto-restarts anything. -->
+        <service
+            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+            android:foregroundServiceType="location"
+            android:exported="false" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

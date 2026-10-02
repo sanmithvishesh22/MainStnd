@@ -2,13 +2,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/database_provider.dart';
 import '../../../../core/bikes/bike_repository.dart';
+import '../../../../core/sync/sync_drain_coordinator.dart';
 import '../../data/service_interval_rules_repository.dart';
+import '../../data/service_record_repository.dart';
 import '../../data/service_records_repository.dart';
+import '../../data/document_repository.dart';
+import '../../domain/maintenance_failure.dart';
+import '../../data/warranty_rules_repository.dart';
 import '../../data/unresolved_capture_repository.dart';
 import '../../data/vehicle_resolution_service.dart';
 import '../../data/vehicles_repository.dart';
 import '../../domain/models/service_interval_rule.dart';
 import '../../domain/models/service_record.dart';
+import '../../domain/models/vehicle_document.dart';
+import '../../domain/models/warranty_rule.dart';
+import '../../domain/warranty_status.dart';
 import '../../domain/reminder_calculator.dart';
 import '../../domain/vehicle_resolver.dart';
 
@@ -26,6 +34,39 @@ final serviceRecordsRepositoryProvider = Provider<ServiceRecordsRepository>((
 ) {
   return ServiceRecordsRepository();
 });
+
+/// Local-first service-record writes (T-305). Same trigger seam as the
+/// fill-up repository: the shared app-scoped [syncTriggerProvider].
+final serviceRecordRepositoryProvider = Provider<ServiceRecordRepository>((
+  ref,
+) {
+  return ServiceRecordRepository(
+    ref.watch(appDatabaseProvider),
+    onSyncEnqueued: ref.read(syncTriggerProvider).requestDrain,
+  );
+});
+
+/// Local-first document writes (T-311). Same trigger seam as the
+/// fill-up and service repositories: the shared app-scoped
+/// [syncTriggerProvider].
+final documentRepositoryProvider = Provider<DocumentRepository>((ref) {
+  return DocumentRepository(
+    ref.watch(appDatabaseProvider),
+    onSyncEnqueued: ref.read(syncTriggerProvider).requestDrain,
+  );
+});
+
+/// Warranty rule covering a vehicle (T-306).
+///
+/// Throws [WarrantyRuleFailure] — never null — when the vehicle is
+/// unknown or its brand has no rule. Loud by design: a missing answer
+/// here is a data defect, not an empty state. T-308 maps these throws
+/// to its explicit unknown UI.
+final warrantyRuleProvider =
+    FutureProvider.family<WarrantyRule, String>((ref, vehicleId) {
+      final repo = WarrantyRulesRepository(ref.watch(appDatabaseProvider));
+      return repo.fetchForVehicleId(vehicleId);
+    });
 
 final bikeRepositoryProvider = Provider<BikeRepository>((ref) {
   return BikeRepository();
@@ -106,23 +147,43 @@ final serviceIntervalRuleProvider =
       return repo.fetch(vehicleId);
     });
 
-/// autoDispose, same reason as [bikesStreamProvider]: auth-gated
-/// Firestore listener, must not outlive the signed-in session.
+/// autoDispose: the subscription is per signed-in session like the other
+/// auth-scoped providers, so it never outlives a sign-out.
+///
+/// T-305: streams the LOCAL service-records table (not Firestore), so
+/// history — including offline writes not yet pushed — is readable with
+/// no network. Pulled remote rows land in the same table, so this is
+/// the merged local+remote view.
 final serviceRecordsStreamProvider =
     StreamProvider.autoDispose.family<List<ServiceRecord>, ({String uid, String bikeId})>((
       ref,
       key,
     ) {
-      final repo = ref.watch(serviceRecordsRepositoryProvider);
-      return repo.watch(userId: key.uid, bikeId: key.bikeId);
+      final repo = ref.watch(serviceRecordRepositoryProvider);
+      return repo.watchByBike(key.bikeId);
+    });
+
+/// autoDispose: the subscription is per signed-in session like the other
+/// auth-scoped providers, so it never outlives a sign-out.
+///
+/// T-311: streams the LOCAL rider-documents table (not Firestore), so
+/// documents — including offline writes not yet pushed — are readable
+/// with no network. Pulled remote rows land in the same table.
+final documentsStreamProvider =
+    StreamProvider.autoDispose.family<List<VehicleDocument>, ({String uid, String bikeId})>((
+      ref,
+      key,
+    ) {
+      final repo = ref.watch(documentRepositoryProvider);
+      return repo.watchByBike(key.bikeId);
     });
 
 // ---------------------------------------------------------------
 // Computed reminder
 // ---------------------------------------------------------------
 
-/// The next-due service reminder for a bike, or null if there's
-/// nothing left in the schedule to remind about.
+/// The next-due service status for a bike: evaluated, unknown, or an
+/// error — never a silent empty.
 ///
 /// Combines three async sources (bike, service rules, service
 /// records) -- written as nested `.when()` rather than a
@@ -133,34 +194,106 @@ final serviceRecordsStreamProvider =
 /// Shares its family key shape with the two providers it composes, so the
 /// key passes straight through rather than being unpacked and rebuilt.
 ///
-/// purchaseDate: when null (bike added without it), the time-based half of
-/// the reminder cannot fire, so this provider returns null in that case
-/// rather than fabricating a date.
+/// Unresolved vehicle or missing reference rules yield explicit
+/// [ServiceUnknown] (T-307) — the `no-service-rules-for-vehicle`
+/// failure is mapped here, everything else rethrows as a genuine
+/// error. A null reminder inside [ServiceKnown] means evaluated with
+/// nothing further: no anchor at all (no relevant history and no
+/// purchase date — T-314 owns the estimated variant) or nothing left
+/// in the schedule.
 final nextServiceReminderProvider =
-    FutureProvider.family<ServiceReminder?, ({String uid, String bikeId})>((
+    FutureProvider.family<ServiceStatus, ({String uid, String bikeId})>((
       ref,
       key,
     ) async {
       final bike = await ref.watch(bikeStreamProvider(key).future);
 
-      // purchaseDate is not collected during Add Bike (D18). Without it the
-      // time-based trigger has no anchor. Return null rather than inventing
-      // a date -- the user can add purchaseDate later.
-      if (bike.purchaseDate == null) return null;
-
-      final rule = await ref.watch(
-        serviceIntervalRuleProvider(bike.vehicleId).future,
-      );
+      late final ServiceIntervalRule rule;
+      try {
+        rule = await ref.watch(
+          serviceIntervalRuleProvider(bike.vehicleId).future,
+        );
+      } on MaintenanceFailure catch (e) {
+        if (e.code == 'no-service-rules-for-vehicle') {
+          return const ServiceUnknown();
+        }
+        rethrow;
+      }
       final records = await ref.watch(serviceRecordsStreamProvider(key).future);
 
       final calculator = ref.watch(reminderCalculatorProvider);
       final entry = calculator.nextDueEntry(rule: rule, records: records);
-      if (entry == null) return null;
+      if (entry == null) return const ServiceKnown(null);
 
-      return calculator.computeReminder(
-        entry: entry,
-        purchaseDate: bike.purchaseDate!,
-        currentOdometerKm: bike.currentOdometer,
+      return ServiceKnown(
+        calculator.computeStatus(
+          entry: entry,
+          records: records,
+          purchaseDate: bike.purchaseDate,
+          currentOdometerKm: bike.currentOdometer,
+        ),
+      );
+    });
+
+// ---------------------------------------------------------------
+// Warranty status (T-308)
+// ---------------------------------------------------------------
+
+/// Warranty evaluation for a bike, composed read-only from finished
+/// pieces: the bike (purchase date, odometer), the T-307 service
+/// status (missed-service risk input), and the T-306 warranty rule.
+///
+/// [WarrantyInfo.unknown] is returned — never thrown — when the rule
+/// is missing/unresolvable or the bike carries no purchase date, so
+/// the UI renders explicit unknown copy. Genuine errors (anything but
+/// the two warranty lookup failures) rethrow. Deterministic, reactive
+/// (every input is watched), offline-safe (every input is local), and
+/// live: a corrected rule recomputes on the next evaluation with no
+/// snapshots anywhere.
+class WarrantyInfo {
+  const WarrantyInfo({required this.status, this.rule});
+
+  final WarrantyStatus status;
+  final WarrantyRule? rule;
+}
+
+final warrantyStatusProvider =
+    FutureProvider.family<WarrantyInfo, ({String uid, String bikeId})>((
+      ref,
+      key,
+    ) async {
+      final bike = await ref.watch(bikeStreamProvider(key).future);
+      final serviceStatus = await ref.watch(
+        nextServiceReminderProvider(key).future,
+      );
+
+      WarrantyRule? rule;
+      try {
+        rule = await ref.watch(
+          warrantyRuleProvider(bike.vehicleId).future,
+        );
+      } on WarrantyRuleFailure {
+        // Unresolved vehicle or brand without a rule: explicit
+        // unknown, matching the T-307 unknown semantics.
+        return const WarrantyInfo(
+          status: WarrantyStatus(
+            coverage: WarrantyCoverage.unknown,
+            missedServiceRisk: false,
+          ),
+        );
+      }
+
+      final reminder = serviceStatus is ServiceKnown
+          ? serviceStatus.reminder
+          : null;
+      return WarrantyInfo(
+        status: computeWarrantyStatus(
+          rule: rule!,
+          purchaseDate: bike.purchaseDate,
+          currentOdometerKm: bike.currentOdometer,
+          reminder: reminder,
+        ),
+        rule: rule,
       );
     });
 

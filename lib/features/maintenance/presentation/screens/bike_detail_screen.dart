@@ -1,13 +1,24 @@
 // Bike detail -- the four-tab view opened when a bike is selected from the list.
 //
 // Service reuses the existing reminder chain (nextServiceReminderProvider).
-// Warranty, Rides, and Fuel are truthful placeholders -- no fake data.
+// Warranty and Fuel are truthful placeholders -- no fake data. The Rides
+// tab content is injected by the composition root (T-401 Slice 4): this
+// feature must never import the rides feature (Rules.md Section 8), so
+// the tab arrives as a builder and defaults to a placeholder.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/maintenance_providers.dart';
 import '../../../../core/bikes/bike_repository.dart';
+import '../../domain/models/vehicle_document.dart';
+import '../../domain/models/service_record.dart';
+import '../../domain/reminder_calculator.dart';
+import '../../domain/warranty_status.dart';
+import '../../domain/item_costs.dart';
+import '../../domain/models/service_interval_rule.dart';
+import 'service_entry_screen.dart';
+import 'document_entry_screen.dart';
 
 class BikeDetailScreen extends ConsumerWidget {
   const BikeDetailScreen({
@@ -15,11 +26,22 @@ class BikeDetailScreen extends ConsumerWidget {
     required this.uid,
     required this.bikeId,
     required this.bikeName,
+    this.onPurchaseDateSaved,
+    this.ridesTabBuilder,
   });
 
   final String uid;
   final String bikeId;
   final String bikeName;
+
+  /// T-315 hook: fired after a purchase date is saved. Wired by the
+  /// composition root through BikeListScreen.
+  final Future<void> Function()? onPurchaseDateSaved;
+
+  /// T-401 hook: builds the Rides tab content for [bikeId]. Wired by
+  /// the composition root (the only place allowed to construct across
+  /// features). Null keeps the historical placeholder.
+  final Widget Function(String bikeId)? ridesTabBuilder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -31,7 +53,7 @@ class BikeDetailScreen extends ConsumerWidget {
     final isActive = bikeAsync.valueOrNull?.status == BikeStatus.active;
 
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           title: Text(bikeName),
@@ -45,6 +67,7 @@ class BikeDetailScreen extends ConsumerWidget {
           bottom: const TabBar(
             tabs: [
               Tab(text: 'Service'),
+              Tab(text: 'Documents'),
               Tab(text: 'Warranty'),
               Tab(text: 'Rides'),
               Tab(text: 'Fuel'),
@@ -53,9 +76,15 @@ class BikeDetailScreen extends ConsumerWidget {
         ),
         body: TabBarView(
           children: [
-            _ServiceTab(uid: uid, bikeId: bikeId),
+            _ServiceTab(
+              uid: uid,
+              bikeId: bikeId,
+              onPurchaseDateSaved: onPurchaseDateSaved,
+            ),
+            _DocumentsTab(uid: uid, bikeId: bikeId),
             const _PlaceholderTab(feature: 'Warranty'),
-            const _PlaceholderTab(feature: 'Rides'),
+            ridesTabBuilder?.call(bikeId) ??
+                const _PlaceholderTab(feature: 'Rides'),
             const _PlaceholderTab(feature: 'Fuel'),
           ],
         ),
@@ -109,73 +138,603 @@ class BikeDetailScreen extends ConsumerWidget {
 
 /// Service tab -- reuses the existing nextServiceReminderProvider chain.
 class _ServiceTab extends ConsumerWidget {
-  const _ServiceTab({required this.uid, required this.bikeId});
+  const _ServiceTab({
+    required this.uid,
+    required this.bikeId,
+    this.onPurchaseDateSaved,
+  });
+
+  final String uid;
+  final String bikeId;
+  final Future<void> Function()? onPurchaseDateSaved;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final statusAsync = ref.watch(
+      nextServiceReminderProvider((uid: uid, bikeId: bikeId)),
+    );
+    final recordsAsync = ref.watch(
+      serviceRecordsStreamProvider((uid: uid, bikeId: bikeId)),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => ServiceEntryScreen(uid: uid, bikeId: bikeId),
+              ),
+            ),
+            child: const Text('Log service'),
+          ),
+          const SizedBox(height: 8),
+          _PurchaseDateRow(
+            uid: uid,
+            bikeId: bikeId,
+            onSaved: onPurchaseDateSaved,
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  statusAsync.when(
+                    loading: () => const Center(
+                      child: CircularProgressIndicator(),
+                    ),
+                    error: (err, _) => Center(
+                      child: Text(
+                        'Could not load service data.\n$err',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                    ),
+                    data: (status) {
+                      if (status is ServiceUnknown) {
+                        // T-307: unresolved vehicle or missing reference
+                        // rules. Explicit unknown — not an error, not an
+                        // empty schedule.
+                        return const Center(
+                          child: Text(
+                            'Service status unknown.\n\n'
+                            'This bike could not be matched to our service '
+                            'catalog, so no due dates can be computed.',
+                            textAlign: TextAlign.center,
+                          ),
+                        );
+                      }
+                      final reminder = (status as ServiceKnown).reminder;
+                      if (reminder == null) {
+                        return const Center(
+                          child: Text(
+                            'No upcoming service found.\n\n'
+                            'Either every scheduled service is done, the schedule '
+                            'is empty, or a purchase date has not been set for '
+                            'this bike yet.',
+                            textAlign: TextAlign.center,
+                          ),
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!reminder.anchor.fromHistory)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                'Estimated schedule — based on the purchase '
+                                'date, since no service has been logged yet.',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                            ),
+                          Text(
+                            reminder.scheduleEntry.serviceLabel,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Service #${reminder.scheduleEntry.serviceNumber}',
+                          ),
+                          Text('Urgency: ${reminder.urgency.name}'),
+                          Text('Trigger: ${reminder.triggerReason.name}'),
+                          if (reminder.kmRemaining != null)
+                            Text('Km remaining: ${reminder.kmRemaining}'),
+                          if (reminder.daysRemaining != null)
+                            Text('Days remaining: ${reminder.daysRemaining}'),
+                          const Divider(height: 24),
+                          Text(
+                            'Maintenance items:',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          ...reminder.scheduleEntry.maintenanceItems.map(
+                            (item) => _ItemCostLine(
+                              uid: uid,
+                              bikeId: bikeId,
+                              item: item,
+                              records:
+                                  recordsAsync.valueOrNull ?? const [],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const Divider(height: 24),
+                  _WarrantySection(uid: uid, bikeId: bikeId),
+                  const Divider(height: 24),
+                  _CostSection(uid: uid, bikeId: bikeId),
+                  const Divider(height: 24),
+                  Text(
+                    'Service history',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  recordsAsync.when(
+                    loading: () => const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                    error: (err, _) => Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Could not load service history.\n$err',
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                    ),
+                    data: (records) {
+                      if (records.isEmpty) {
+                        return const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Text('No services logged yet.'),
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final record in records)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                '  • ${record.serviceType} — '
+                                '${record.odometerKm} km',
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Warranty section (T-308) — coverage verdict, limiting dimension,
+/// missed-service risk statement, and the rule's own disclaimer.
+///
+/// Renders from [warrantyStatusProvider]: unknown stays visually
+/// distinct (its own copy, never the covered/exceeded wording), errors
+/// propagate as errors. No legal claims are ever rendered here.
+class _WarrantySection extends ConsumerWidget {
+  const _WarrantySection({required this.uid, required this.bikeId});
 
   final String uid;
   final String bikeId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final reminderAsync = ref.watch(
-      nextServiceReminderProvider((uid: uid, bikeId: bikeId)),
+    final warrantyAsync = ref.watch(
+      warrantyStatusProvider((uid: uid, bikeId: bikeId)),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Warranty',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        warrantyAsync.when(
+          loading: () => const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          error: (err, _) => Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Could not load warranty status.\n$err',
+              style: const TextStyle(color: Colors.red),
+            ),
+          ),
+          data: (info) {
+            final status = info.status;
+            final String headline;
+            switch (status.coverage) {
+              case WarrantyCoverage.within:
+                headline = 'Within warranty period';
+              case WarrantyCoverage.exceededTime:
+                headline = 'Warranty period exceeded (time)';
+              case WarrantyCoverage.exceededMileage:
+                headline = 'Warranty mileage exceeded';
+              case WarrantyCoverage.unknown:
+                headline = 'Warranty coverage cannot be determined';
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(headline),
+                ),
+                if (status.missedServiceRisk)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Service timing may affect warranty eligibility.',
+                    ),
+                  ),
+                if (info.rule?.disclaimerNote != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      info.rule!.disclaimerNote,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Cost section (T-308) — the reference cost tier as a coarse label
+/// plus the rider's own recorded costs, kept visually and textually
+/// distinct. No rupee figure is ever derived from the tier.
+class _CostSection extends ConsumerWidget {
+  const _CostSection({required this.uid, required this.bikeId});
+
+  final String uid;
+  final String bikeId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bikeAsync = ref.watch(
+      bikeStreamProvider((uid: uid, bikeId: bikeId)),
+    );
+    final vehicleId = bikeAsync.valueOrNull?.vehicleId;
+    final recordsAsync = ref.watch(
+      serviceRecordsStreamProvider((uid: uid, bikeId: bikeId)),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Costs',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        if (vehicleId == null)
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text('Reference cost tier unavailable.'),
+          )
+        else
+          _TierLine(vehicleId: vehicleId),
+        recordsAsync.when(
+          loading: () => const SizedBox.shrink(),
+          error: (_, _) => const SizedBox.shrink(),
+          data: (records) {
+            final costs = [
+              for (final record in records)
+                if (record.costInr != null) record.costInr!,
+            ];
+            if (costs.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text('No recorded service costs yet.'),
+              );
+            }
+            return Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Your recorded costs: ${costs.map((c) => '₹$c').join(', ')}',
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Reference-tier line: reads the rule for one vehicleId. A missing
+/// rule renders as unavailable — never a fabricated tier.
+class _TierLine extends ConsumerWidget {
+  const _TierLine({required this.vehicleId});
+
+  final String vehicleId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ruleAsync = ref.watch(serviceIntervalRuleProvider(vehicleId));
+    return ruleAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const Padding(
+        padding: EdgeInsets.only(top: 4),
+        child: Text('Reference cost tier unavailable.'),
+      ),
+      data: (rule) => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(
+          'Reference cost tier (coarse guide, not a price): '
+          '${rule.costTier}',
+        ),
+      ),
+    );
+  }
+}
+
+/// Per-item tier + own-cost line (T-312).
+///
+/// Renders one schedule item with its reference cost tier (the parent
+/// rule's tier — the same value may legitimately repeat across items)
+/// plus each matching recorded own cost, listed individually and never
+/// summed. A missing rule renders the item without a tier label rather
+/// than a fabricated one; items with no matching costs render no cost
+/// line (empties live in [_CostSection]).
+class _ItemCostLine extends ConsumerWidget {
+  const _ItemCostLine({
+    required this.uid,
+    required this.bikeId,
+    required this.item,
+    required this.records,
+  });
+
+  final String uid;
+  final String bikeId;
+  final MaintenanceItem item;
+  final List<ServiceRecord> records;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bikeAsync = ref.watch(
+      bikeStreamProvider((uid: uid, bikeId: bikeId)),
+    );
+    final vehicleId = bikeAsync.valueOrNull?.vehicleId;
+    final costs = costsForItem(item: item, records: records);
+
+    Widget line(String? tier) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '  • ${item.item} (${item.action}'
+              '${item.itemType != null ? ', ${item.itemType}' : ''})'
+              '${tier != null ? ' · Tier: $tier' : ''}',
+            ),
+          ),
+          for (final cost in costs)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text('    Your recorded cost: ₹$cost'),
+            ),
+        ],
+      );
+    }
+
+    if (vehicleId == null) return line(null);
+    final ruleAsync = ref.watch(serviceIntervalRuleProvider(vehicleId));
+    return ruleAsync.when(
+      loading: () => line(null),
+      error: (_, _) => line(null),
+      data: (rule) => line(rule.costTier),
+    );
+  }
+}
+
+/// Documents tab (T-311) — local document list plus entry.
+/// Expiry status renders from stored dates only, with no network.
+class _DocumentsTab extends ConsumerWidget {
+  const _DocumentsTab({required this.uid, required this.bikeId});
+
+  final String uid;
+  final String bikeId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final documentsAsync = ref.watch(
+      documentsStreamProvider((uid: uid, bikeId: bikeId)),
     );
 
     return Padding(
       padding: const EdgeInsets.all(16),
-      child: reminderAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(
-          child: Text(
-            'Could not load service data.\n$err',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.red),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => DocumentEntryScreen(uid: uid, bikeId: bikeId),
+              ),
+            ),
+            child: const Text('Add document'),
           ),
-        ),
-        data: (reminder) {
-          if (reminder == null) {
-            return const Center(
-              child: Text(
-                'No upcoming service found.\n\n'
-                'Either every scheduled service is done, the schedule '
-                'is empty, or a purchase date has not been set for '
-                'this bike yet.',
-                textAlign: TextAlign.center,
-              ),
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                reminder.scheduleEntry.serviceLabel,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              Text('Service #${reminder.scheduleEntry.serviceNumber}'),
-              Text('Urgency: ${reminder.urgency.name}'),
-              Text('Trigger: ${reminder.triggerReason.name}'),
-              if (reminder.kmRemaining != null)
-                Text('Km remaining: ${reminder.kmRemaining}'),
-              if (reminder.daysRemaining != null)
-                Text('Days remaining: ${reminder.daysRemaining}'),
-              const Divider(height: 24),
-              Text(
-                'Maintenance items:',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              ...reminder.scheduleEntry.maintenanceItems.map(
-                (item) => Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    '  • ${item.item} (${item.action}'
-                    '${item.itemType != null ? ', ${item.itemType}' : ''})',
-                  ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: documentsAsync.when(
+              loading: () =>
+                  const Center(child: CircularProgressIndicator()),
+              error: (err, _) => Center(
+                child: Text(
+                  'Could not load documents.\n$err',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.red),
                 ),
               ),
-            ],
-          );
-        },
+              data: (documents) {
+                if (documents.isEmpty) {
+                  return const Center(
+                    child: Text(
+                      'No documents yet.\n\n'
+                      'Add insurance, pollution certificate, or '
+                      'registration documents for this bike.',
+                      textAlign: TextAlign.center,
+                    ),
+                  );
+                }
+                final now = DateTime.now();
+                return ListView(
+                  children: [
+                    for (final document in documents)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '  • ${document.type.label} — ${document.number}\n'
+                          '    ${_expiryLine(document, now)}',
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
       ),
+    );
+  }
+
+  static String _expiryLine(VehicleDocument doc, DateTime now) {
+    if (doc.isExpired(now)) return 'Expired';
+    final days = doc.daysUntilExpiry(now);
+    return 'Expires in $days day${days == 1 ? '' : 's'}';
+  }
+}
+
+/// Purchase-date row (T-314) — capture point for the date the
+/// time-based service arithmetic anchors on when no history exists.
+///
+/// Shows the current value (or Not set), offers Change via the
+/// platform date picker and an explicit "I don't know" that stores
+/// null. Persists through [BikeRepository.updatePurchaseDate], which
+/// writes only that field. Failures surface inline; the stream
+/// re-emits on success so every watcher recomputes.
+class _PurchaseDateRow extends ConsumerStatefulWidget {
+  const _PurchaseDateRow({
+    required this.uid,
+    required this.bikeId,
+    this.onSaved,
+  });
+
+  final String uid;
+  final String bikeId;
+  final Future<void> Function()? onSaved;
+
+  @override
+  ConsumerState<_PurchaseDateRow> createState() => _PurchaseDateRowState();
+}
+
+class _PurchaseDateRowState extends ConsumerState<_PurchaseDateRow> {
+  bool _busy = false;
+  String? _error;
+
+  String _label(DateTime? date) {
+    if (date == null) return 'Not set';
+    return '${date.year}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _pick() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (picked == null || !mounted) return;
+    await _save(picked);
+  }
+
+  Future<void> _save(DateTime? date) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(bikeRepositoryProvider)
+          .updatePurchaseDate(
+            uid: widget.uid,
+            bikeId: widget.bikeId,
+            purchaseDate: date,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Purchase date saved.')),
+      );
+      // T-315: purchase date moves time anchors — re-evaluate schedules.
+      await widget.onSaved?.call();
+    } catch (_) {
+      // Never expose raw exception text to the rider.
+      if (mounted) {
+        setState(
+          () => _error = 'Could not save the purchase date. '
+              'Check connection and try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bikeAsync = ref.watch(
+      bikeStreamProvider((uid: widget.uid, bikeId: widget.bikeId)),
+    );
+    final purchaseDate = bikeAsync.valueOrNull?.purchaseDate;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('Purchased: ${_label(purchaseDate)}')),
+            TextButton(
+              onPressed: _busy ? null : _pick,
+              child: _busy
+                  ? const SizedBox(
+                      height: 16,
+                      width: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Change'),
+            ),
+            TextButton(
+              onPressed: _busy ? null : () => _save(null),
+              child: const Text("I don't know"),
+            ),
+          ],
+        ),
+        if (_error != null)
+          Text(
+            _error!,
+            style: const TextStyle(color: Colors.red),
+            textAlign: TextAlign.center,
+          ),
+      ],
     );
   }
 }

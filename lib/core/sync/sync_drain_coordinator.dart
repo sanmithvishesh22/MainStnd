@@ -15,6 +15,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// A process-wide "drain the outbound queue soon" signal (T-201 D4, trigger 1).
 ///
@@ -25,6 +26,19 @@ import 'package:flutter/foundation.dart';
 class SyncTrigger extends ChangeNotifier {
   void requestDrain() => notifyListeners();
 }
+
+/// The explicit seam (T-201 D4, trigger 1) write paths call after a
+/// write enqueues sync work: `ref.read(syncTriggerProvider).requestDrain()`.
+/// The signed-in coordinator in main.dart listens to this and debounces, so
+/// repositories never import the drain machinery or call processPending
+/// directly. App-scoped: one instance for the container's life. Lives in
+/// core (not a feature) so every feature's repositories share the single
+/// trigger the coordinator listens to.
+final syncTriggerProvider = Provider<SyncTrigger>((ref) {
+  final trigger = SyncTrigger();
+  ref.onDispose(trigger.dispose);
+  return trigger;
+});
 
 /// Owns the three foreground drain triggers (T-201 D4) for one signed-in
 /// session. It never reads auth — the uid lives inside the [drain] callback

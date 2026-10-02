@@ -414,4 +414,69 @@ void main() {
     final marks = await db.select(db.syncWatermarks).get();
     expect(marks.where((m) => m.ownerUid == 'uid-B'), isEmpty);
   });
+
+  test('optional service leg runs per bike during restore (T-305)',
+      () async {
+    // The leg is a plain function seam (no cross-feature import): the
+    // composition root supplies the maintenance pull. Here a recorder
+    // proves restore invokes it once per restored bike, in order.
+    snapshot = [_bike('bike-b'), _bike('bike-a')];
+    final pulled = <String>[];
+    final withServices = RestoreCoordinator(
+      hydrator: ReferenceDataHydrator(db, (collection, since) async {
+        if (collection == 'vehicles') return [_vehicle()];
+        return [];
+      }),
+      pullCoordinator: FillUpPullCoordinator(
+        db: db,
+        pullPage: fakePages,
+        listBikeIds: (_) async => snapshot.map((b) => b.bikeId).toList(),
+        currentUid: () => currentUid,
+      ),
+      snapshotBikes: (_) async => snapshot,
+      isReferencePresent: () async =>
+          (await db.select(db.vehicles).get()).isNotEmpty,
+      currentUid: () => currentUid,
+      pullServiceBike: (uid, bikeId) async {
+        pulled.add('$uid/$bikeId');
+      },
+    );
+
+    await withServices.start('uid-1');
+
+    expect(withServices.state.status, RestoreStatus.completed);
+    expect(pulled, ['uid-1/bike-a', 'uid-1/bike-b']);
+  });
+
+  test('optional document leg runs per bike during restore (T-311)',
+      () async {
+    // Same seam shape as the service leg: recorder proves per-bike
+    // invocation in sorted order.
+    snapshot = [_bike('bike-b'), _bike('bike-a')];
+    final pulled = <String>[];
+    final withDocuments = RestoreCoordinator(
+      hydrator: ReferenceDataHydrator(db, (collection, since) async {
+        if (collection == 'vehicles') return [_vehicle()];
+        return [];
+      }),
+      pullCoordinator: FillUpPullCoordinator(
+        db: db,
+        pullPage: fakePages,
+        listBikeIds: (_) async => snapshot.map((b) => b.bikeId).toList(),
+        currentUid: () => currentUid,
+      ),
+      snapshotBikes: (_) async => snapshot,
+      isReferencePresent: () async =>
+          (await db.select(db.vehicles).get()).isNotEmpty,
+      currentUid: () => currentUid,
+      pullDocumentBike: (uid, bikeId) async {
+        pulled.add('$uid/$bikeId');
+      },
+    );
+
+    await withDocuments.start('uid-1');
+
+    expect(withDocuments.state.status, RestoreStatus.completed);
+    expect(pulled, ['uid-1/bike-a', 'uid-1/bike-b']);
+  });
 }

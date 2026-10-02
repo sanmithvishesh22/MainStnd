@@ -53,6 +53,17 @@ dependencies:
   # android/app/build.gradle.kts).
   google_mlkit_text_recognition: ^0.13.0
   image_picker: ^1.1.2
+  flutter_local_notifications: ^22.3.1
+  timezone: ^0.11.1
+  flutter_timezone: ^5.1.0
+  shared_preferences: ^2.5.5
+
+  # T-401 Slice 3 — ride recording location + foreground service.
+  # Versions pinned to the GPS Spike's proven pair; both satisfy this
+  # project's Dart/Flutter constraints. No map, routing, or commercial
+  # background-location SDK.
+  geolocator: ^13.0.4
+  flutter_foreground_task: ^8.17.0
 
 dev_dependencies:
   flutter_test:

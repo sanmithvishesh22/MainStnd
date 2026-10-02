@@ -528,6 +528,75 @@ describe('Service record validation', () => {
   });
 });
 
+describe('Documents (T-311)', () => {
+  const documentPath = `${bikePath}/documents/test-doc`;
+
+  const validDocument = {
+    docType: 'puc',
+    docNumber: 'PUC 12-AB 3456',
+    issueDate: new Date('2026-01-10T00:00:00Z'),
+    expiryDate: new Date('2026-07-10T00:00:00Z'),
+  };
+
+  it('allows owner read of documents', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      getDoc(doc(db, documentPath)),
+    );
+  });
+
+  it('denies other-user read of documents', async () => {
+    const db = dbFor(OTHER_UID);
+
+    await assertFails(
+      getDoc(doc(db, documentPath)),
+    );
+  });
+
+  it('denies direct client create (backend Worker only)', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(doc(db, documentPath), validDocument),
+    );
+  });
+
+  it('denies direct client update (backend Worker only)', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      updateDoc(doc(db, documentPath), validDocument),
+    );
+  });
+
+  it('allows owner delete of a seeded document', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+
+      await setDoc(doc(db, documentPath), validDocument);
+    });
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      deleteDoc(doc(db, documentPath)),
+    );
+  });
+
+  it('denies other-user delete of a seeded document', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+
+      await setDoc(doc(db, documentPath), validDocument);
+    });
+    const db = dbFor(OTHER_UID);
+
+    await assertFails(
+      deleteDoc(doc(db, documentPath)),
+    );
+  });
+});
+
 describe('Server-authoritative collections', () => {
   it('allows authenticated read of vehicles', async () => {
     const db = dbFor(OWNER_UID);

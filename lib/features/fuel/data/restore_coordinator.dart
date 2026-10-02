@@ -34,6 +34,8 @@ class RestoreCoordinator extends ChangeNotifier {
     required Future<bool> Function() isReferencePresent,
     required String? Function() currentUid,
     this.discoveryTimeout = const Duration(seconds: 15),
+    this.pullServiceBike,
+    this.pullDocumentBike,
   }) : _hydrator = hydrator,
        _pullCoordinator = pullCoordinator,
        _snapshotBikes = snapshotBikes,
@@ -45,6 +47,16 @@ class RestoreCoordinator extends ChangeNotifier {
   final Future<List<Bike>> Function(String uid) _snapshotBikes;
   final Future<bool> Function() _isReferencePresent;
   final String? Function() _currentUid;
+
+  /// Optional per-bike service-history pull (T-305). A plain function
+  /// seam — like the SyncWriter typedef — so the composition root can
+  /// supply the maintenance pull without this fuel-owned file importing
+  /// another feature. Null keeps the historical fill-ups-only restore.
+  final Future<void> Function(String uid, String bikeId)? pullServiceBike;
+
+  /// Optional per-bike document pull (T-311). Same seam shape and
+  /// contract as [pullServiceBike].
+  final Future<void> Function(String uid, String bikeId)? pullDocumentBike;
 
   /// Bound on the server-confirmed bike discovery read (T-302 Slice 5
   /// fix). Same 15 s precedent as the pull path's queryTimeout: expiry
@@ -142,6 +154,19 @@ class RestoreCoordinator extends ChangeNotifier {
         // restored. The throw below keeps it out of completedBikes; the
         // committed prefix stays under its durable watermark for resume.
         _requireUid(uid);
+        // Optional service-history leg (T-305): same per-bike pull
+        // contract, same uid re-checks. Absent when unwired.
+        final pullServices = pullServiceBike;
+        if (pullServices != null) {
+          await pullServices(uid, bikeId);
+          _requireUid(uid);
+        }
+        // Optional document leg (T-311): same contract again.
+        final pullDocuments = pullDocumentBike;
+        if (pullDocuments != null) {
+          await pullDocuments(uid, bikeId);
+          _requireUid(uid);
+        }
         completed.add(bikeId);
       }
 

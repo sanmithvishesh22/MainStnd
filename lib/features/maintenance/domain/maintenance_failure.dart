@@ -83,3 +83,35 @@ class MalformedReferenceDataFailure extends MaintenanceFailure {
       'MalformedReferenceDataFailure($code): $field=$offendingValue '
       'on vehicleId=$vehicleId — $message';
 }
+
+/// T-306 — a warranty rule that cannot be resolved loudly and exactly.
+///
+/// Thrown when a warranty lookup or coverage check hits a broken
+/// identifier instead of a rule: an unknown vehicleId, a vehicle brand
+/// with no warranty rule, a rule whose document id is not the slug of
+/// its brand, or a rule whose brand matches no catalogued vehicle. A
+/// subclass (not another `code` string) so callers — T-308's
+/// unknown-state mapping first among them — can distinguish these cases
+/// by type. Like [MalformedReferenceDataFailure], the rider-facing
+/// [message] names nothing technical; [toString] names everything, for
+/// the log.
+class WarrantyRuleFailure extends MaintenanceFailure {
+  const WarrantyRuleFailure({
+    required super.code,
+    required super.message,
+    required this.ruleId,
+    required this.expected,
+  });
+
+  /// The warranty document id involved (or the vehicleId, for
+  /// vehicle-side failures — see [expected]).
+  final String ruleId;
+
+  /// The other identifier: the expected slug or brand for rule-side
+  /// failures, or the missing vehicleId for vehicle-side failures.
+  final String expected;
+
+  @override
+  String toString() =>
+      'WarrantyRuleFailure($code): rule=$ruleId expected=$expected — $message';
+}

@@ -15,6 +15,7 @@ class RiderDirtyState {
     required this.pendingFillUps,
     required this.queuedWrites,
     this.unresolvedConflicts = 0,
+    this.pendingRides = 0,
   });
 
   /// Captures still unmatched to the catalogue. A resolved capture is ordinary
@@ -23,6 +24,11 @@ class RiderDirtyState {
 
   /// Fill-ups whose row has never been confirmed written to Firestore.
   final int pendingFillUps;
+
+  /// Rides whose row has never been confirmed written to Firestore
+  /// (T-401). Defaults to 0 so existing constructions keep compiling;
+  /// the database always passes the real count.
+  final int pendingRides;
 
   /// Outbound queue entries for this rider. Both retrying and terminally
   /// failed entries count: a successful push deletes the entry, so any
@@ -37,6 +43,7 @@ class RiderDirtyState {
   bool get isDirty =>
       unresolvedCaptures > 0 ||
       pendingFillUps > 0 ||
+      pendingRides > 0 ||
       queuedWrites > 0 ||
       unresolvedConflicts > 0;
 }

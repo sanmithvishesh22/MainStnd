@@ -48,6 +48,10 @@ String _collectionName(String entityType) {
   switch (entityType) {
     case 'fill_up':
       return 'fillUps';
+    case 'service_record':
+      return 'serviceRecords';
+    case 'document':
+      return 'documents';
     case 'rider_metrics':
       return 'riderMetrics';
     default:
@@ -68,18 +72,22 @@ class SyncQueueProcessor {
 
   /// Optional backend transport (T-301 Slice 2, D301-B7). When present,
   /// backend-routed entries go through it; every other entry keeps the
-  /// legacy [_write] path. Only fill_up and rider_metrics are routed:
-  /// they are the only entityTypes the queue ever contains (both producers
-  /// live in FillUpRepository.create; Bike/profile/ServiceRecords write
-  /// Firestore directly and never enqueue), so no broader routing table
-  /// exists to maintain.
+  /// legacy [_write] path. fill_up, service_record, document, and
+  /// rider_metrics are routed: they are the only entityTypes the queue
+  /// ever contains (their producers live in FillUpRepository.create,
+  /// ServiceRecordRepository.create, and DocumentRepository.create;
+  /// Bike/profile writes Firestore directly and never enqueue), so no
+  /// broader routing table exists to maintain.
   final BackendSyncWriter? _backendWriter;
 
   /// Entity types routed through the backend when [_backendWriter] is set.
   /// Anything else keeps the direct Firestore path (future direct-write
   /// entities land here by default — allowlist, not blocklist).
   static bool isBackendRouted(String entityType) =>
-      entityType == 'fill_up' || entityType == 'rider_metrics';
+      entityType == 'fill_up' ||
+      entityType == 'service_record' ||
+      entityType == 'document' ||
+      entityType == 'rider_metrics';
 
   /// One in-flight drain per [ownerUid] (T-201 D5). A second call for a uid
   /// already draining joins the running Future instead of starting a second
@@ -198,6 +206,40 @@ class SyncQueueProcessor {
             'pumpMeterOcrRawText': row.pumpMeterOcrRawText,
         };
 
+      case 'service_record':
+        final row = await (_db.select(_db.serviceRecords)
+              ..where((t) => t.id.equals(entry.entityId)))
+            .getSingleOrNull();
+        if (row == null) return null;
+        return {
+          'serviceType': row.serviceType,
+          'odometerKm': row.odometerKm,
+          'serviceDate': row.serviceDate,
+          if (row.costInr != null) 'costInr': row.costInr,
+          if (row.serviceNumber != null) 'serviceNumber': row.serviceNumber,
+          if (row.maintenanceItems.isNotEmpty)
+            'maintenanceItems': row.maintenanceItems,
+          if (row.workshop != null) 'workshop': row.workshop,
+          if (row.notes != null) 'notes': row.notes,
+          if (row.isScheduledRepair != null)
+            'isScheduledRepair': row.isScheduledRepair,
+        };
+
+      case 'document':
+        final row = await (_db.select(_db.riderDocuments)
+              ..where((t) => t.id.equals(entry.entityId)))
+            .getSingleOrNull();
+        if (row == null) return null;
+        return {
+          'docType': row.docType,
+          'docNumber': row.docNumber,
+          'issueDate': row.issueDate,
+          'expiryDate': row.expiryDate,
+          if (row.claimNumber != null) 'claimNumber': row.claimNumber,
+          if (row.issuer != null) 'issuer': row.issuer,
+          if (row.photoUrls.isNotEmpty) 'photoUrls': row.photoUrls,
+        };
+
       case 'rider_metrics':
         final row = await (_db.select(_db.riderMetrics)
               ..where((t) => t.ownerUid.equals(entry.entityId)))
@@ -205,6 +247,7 @@ class SyncQueueProcessor {
         if (row == null) return null;
         return {
           'fillUpsLogged': row.fillUpsLogged,
+          'servicesLogged': row.servicesLogged,
           'updatedAt': row.updatedAt,
         };
 
@@ -214,11 +257,21 @@ class SyncQueueProcessor {
   }
 
   Future<void> _onSuccess(SyncQueueEntryRow entry) async {
-    // Mark fill_up row as no longer pending.
+    // Mark fill_up / service_record / document rows as no longer pending.
     if (entry.entityType == 'fill_up') {
       await (_db.update(_db.fillUps)
             ..where((t) => t.id.equals(entry.entityId)))
           .write(const FillUpsCompanion(pendingSync: Value(false)));
+    }
+    if (entry.entityType == 'service_record') {
+      await (_db.update(_db.serviceRecords)
+            ..where((t) => t.id.equals(entry.entityId)))
+          .write(const ServiceRecordsCompanion(pendingSync: Value(false)));
+    }
+    if (entry.entityType == 'document') {
+      await (_db.update(_db.riderDocuments)
+            ..where((t) => t.id.equals(entry.entityId)))
+          .write(const RiderDocumentsCompanion(pendingSync: Value(false)));
     }
     // Remove the queue entry.
     await (_db.delete(_db.syncQueueEntries)
@@ -234,10 +287,11 @@ class SyncQueueProcessor {
   /// above keeps its historical two-statement shape; convergence there
   /// rests on idempotent set(), unchanged.)
   ///
-  /// Only fill_up rows store the authoritative timestamp. rider_metrics is
-  /// derived from local FillUps and never an LWW source (D301-5): its
-  /// queue row is acknowledged and the returned timestamp is not stored.
-  /// Event timestamp and device-clock updatedAt are untouched.
+  /// Only fill_up, service_record, and document rows store the
+  /// authoritative timestamp. rider_metrics is derived from local rows
+  /// and never an LWW source (D301-5): its queue row is acknowledged and
+  /// the returned timestamp is not stored. Event timestamp and
+  /// device-clock updatedAt are untouched.
   Future<void> _onBackendSuccess(
     SyncQueueEntryRow entry,
     BackendWriteOutcome outcome,
@@ -247,6 +301,22 @@ class SyncQueueProcessor {
         await (_db.update(_db.fillUps)
               ..where((t) => t.id.equals(entry.entityId)))
             .write(FillUpsCompanion(
+              pendingSync: const Value(false),
+              authoritativeUpdatedAt: Value(outcome.authoritativeUpdatedAt),
+            ));
+      }
+      if (entry.entityType == 'service_record') {
+        await (_db.update(_db.serviceRecords)
+              ..where((t) => t.id.equals(entry.entityId)))
+            .write(ServiceRecordsCompanion(
+              pendingSync: const Value(false),
+              authoritativeUpdatedAt: Value(outcome.authoritativeUpdatedAt),
+            ));
+      }
+      if (entry.entityType == 'document') {
+        await (_db.update(_db.riderDocuments)
+              ..where((t) => t.id.equals(entry.entityId)))
+            .write(RiderDocumentsCompanion(
               pendingSync: const Value(false),
               authoritativeUpdatedAt: Value(outcome.authoritativeUpdatedAt),
             ));

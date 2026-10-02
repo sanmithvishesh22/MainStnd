@@ -35,16 +35,9 @@ final syncQueueProcessorProvider = Provider<SyncQueueProcessor>((ref) {
   );
 });
 
-/// The explicit seam (T-201 D4, trigger 1) the fill-up write path calls after a
-/// write enqueues sync work: `ref.read(syncTriggerProvider).requestDrain()`.
-/// The signed-in coordinator in main.dart listens to this and debounces, so
-/// repositories never import the drain machinery or call processPending
-/// directly. App-scoped: one instance for the container's life.
-final syncTriggerProvider = Provider<SyncTrigger>((ref) {
-  final trigger = SyncTrigger();
-  ref.onDispose(trigger.dispose);
-  return trigger;
-});
+/// Write paths call the shared trigger after a write enqueues sync work;
+/// see [syncTriggerProvider] in core/sync (single instance per container).
+/// The signed-in coordinator in main.dart listens to this and debounces.
 
 /// On-device text recognizer (Google ML Kit). Held as the domain port so the
 /// form/service depend on the interface, not the engine (T-206, D206-44).

@@ -24,12 +24,22 @@ class BikeListScreen extends ConsumerWidget {
     required this.defaultBikeId,
     required this.bikes,
     required this.updateDefaultBikeId,
+    this.onPurchaseDateSaved,
+    this.ridesTabBuilder,
   });
 
   final String uid;
   final String? defaultBikeId;
   final List<Bike> bikes;
   final Future<void> Function(String bikeId) updateDefaultBikeId;
+
+  /// T-315 hook: fired after a purchase date is saved, so reminder
+  /// schedules re-evaluate. Wired by the composition root.
+  final Future<void> Function()? onPurchaseDateSaved;
+
+  /// T-401 hook: builds the Rides tab content per bike. Wired by the
+  /// composition root through to BikeDetailScreen.
+  final Widget Function(String bikeId)? ridesTabBuilder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -45,6 +55,8 @@ class BikeListScreen extends ConsumerWidget {
         bike: bike,
         isDefault: isDefault,
         updateDefaultBikeId: updateDefaultBikeId,
+        onPurchaseDateSaved: onPurchaseDateSaved,
+        ridesTabBuilder: ridesTabBuilder,
       );
     }
 
@@ -70,12 +82,16 @@ class _BikeCard extends ConsumerWidget {
     required this.bike,
     required this.isDefault,
     required this.updateDefaultBikeId,
+    this.onPurchaseDateSaved,
+    this.ridesTabBuilder,
   });
 
   final String uid;
   final Bike bike;
   final bool isDefault;
   final Future<void> Function(String bikeId) updateDefaultBikeId;
+  final Future<void> Function()? onPurchaseDateSaved;
+  final Widget Function(String bikeId)? ridesTabBuilder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -111,6 +127,8 @@ class _BikeCard extends ConsumerWidget {
               uid: uid,
               bikeId: bike.bikeId,
               bikeName: displayText,
+              onPurchaseDateSaved: onPurchaseDateSaved,
+              ridesTabBuilder: ridesTabBuilder,
             ),
           ),
         ),

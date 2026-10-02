@@ -186,6 +186,23 @@ class BikeRepository {
     ).doc(bikeId).update({'status': BikeStatus.sold.name});
   }
 
+  /// Sets or clears the bike's purchase date (T-314).
+  ///
+  /// Updates only the `purchaseDate` field — never rewrites the document.
+  /// A null date records an explicit "I don't know". Ownership is
+  /// enforced by `firestore.rules` (owner-only update; the merged
+  /// document still satisfies every update constraint because nothing
+  /// else changes). Direct Firestore write, online-only, like [markSold]:
+  /// no queue entry is produced — the next stream emission carries the
+  /// new date to every watcher.
+  Future<void> updatePurchaseDate({
+    required String uid,
+    required String bikeId,
+    required DateTime? purchaseDate,
+  }) {
+    return _collection(uid).doc(bikeId).update({'purchaseDate': purchaseDate});
+  }
+
   /// All bikes for a user. The stream fires on any change to the collection.
   Stream<List<Bike>> watchAll(String uid) {
     return _collection(uid).snapshots().map(

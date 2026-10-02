@@ -17,6 +17,10 @@ class ServiceRecord {
     required this.serviceDate,
     this.costInr,
     this.serviceNumber,
+    this.maintenanceItems = const [],
+    this.workshop,
+    this.notes,
+    this.isScheduledRepair,
   });
 
   final String id;
@@ -45,6 +49,23 @@ class ServiceRecord {
   /// ReminderCalculator's doc comment for the full explanation.
   final int? serviceNumber;
 
+  /// Maintenance item identifiers serviced (T-305). These are the
+  /// reference-rule keys (`MaintenanceItem.itemType` where present,
+  /// else the item label) — the same identifiers the reference
+  /// interval rules use, so history reconciles against the schedule.
+  /// Empty for older records and unscheduled work.
+  final List<String> maintenanceItems;
+
+  /// Workshop or mechanic, free text. Never validated.
+  final String? workshop;
+
+  /// Rider notes, free text. Never validated.
+  final String? notes;
+
+  /// True for scheduled service, false for repair. Null when unknown
+  /// (e.g. older records). Never validated.
+  final bool? isScheduledRepair;
+
   factory ServiceRecord.fromMap(String id, Map<String, dynamic> data) {
     return ServiceRecord(
       id: id,
@@ -52,6 +73,12 @@ class ServiceRecord {
       odometerKm: (data['odometerKm'] as num).toInt(),
       costInr: data['costInr'] as num?,
       serviceNumber: (data['serviceNumber'] as num?)?.toInt(),
+      maintenanceItems:
+          (data['maintenanceItems'] as List?)?.map((e) => e.toString()).toList() ??
+          const [],
+      workshop: data['workshop'] as String?,
+      notes: data['notes'] as String?,
+      isScheduledRepair: data['isScheduledRepair'] as bool?,
       // Fallback for any record missing serviceDate (not
       // rules-enforced, so this is a real possibility, not
       // defensive-for-its-own-sake): fall back to the Firestore
@@ -74,6 +101,10 @@ class ServiceRecord {
       'serviceDate': serviceDate,
       if (costInr != null) 'costInr': costInr,
       if (serviceNumber != null) 'serviceNumber': serviceNumber,
+      if (maintenanceItems.isNotEmpty) 'maintenanceItems': maintenanceItems,
+      if (workshop != null) 'workshop': workshop,
+      if (notes != null) 'notes': notes,
+      if (isScheduledRepair != null) 'isScheduledRepair': isScheduledRepair,
     };
   }
 }

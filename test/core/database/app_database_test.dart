@@ -45,7 +45,7 @@ void main() {
     // than on construction. This is what triggers it.
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 11);
+    expect(db.schemaVersion, 15);
 
     final List<QueryRow> rows = await db
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -305,7 +305,7 @@ void main() {
     final QueryRow version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.read<int>('user_version'), 11);
+    expect(version.read<int>('user_version'), 15);
   });
 
   test('the migrated capture table enforces the CHECK constraint', () async {
@@ -371,11 +371,11 @@ void main() {
   // ---------------------------------------------------------------------------
 
   group('T-201 Slice 1 — FillUps and SyncQueueEntries schema', () {
-    test('schema version is 11 after a fresh open', () async {
+    test('schema version is 15 after a fresh open', () async {
       final AppDatabase db = openDatabase();
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 11);
+      expect(db.schemaVersion, 15);
     });
 
     test(
@@ -624,7 +624,7 @@ void main() {
         final versionRow = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(versionRow.read<int>('user_version'), 11);
+        expect(versionRow.read<int>('user_version'), 15);
       },
     );
 
@@ -689,6 +689,12 @@ void main() {
         await v5.customStatement(
           'ALTER TABLE fill_ups DROP COLUMN authoritative_updated_at',
         );
+        await v5.customStatement(
+          'ALTER TABLE rider_metrics DROP COLUMN services_logged',
+        );
+        await v5.customStatement(
+          'ALTER TABLE rider_metrics DROP COLUMN rides_logged',
+        );
         // v9 pull tables must also be absent for a genuine v5 file.
         await v5.customStatement('DROP TABLE sync_watermarks');
         await v5.customStatement('DROP TABLE sync_conflicts');
@@ -725,7 +731,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 11);
+        expect(version.read<int>('user_version'), 15);
       },
     );
 
@@ -791,7 +797,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 11);
+        expect(version.read<int>('user_version'), 15);
       },
     );
   });
@@ -864,6 +870,12 @@ void main() {
         await v7.customStatement(
           'ALTER TABLE fill_ups DROP COLUMN authoritative_updated_at',
         );
+        await v7.customStatement(
+          'ALTER TABLE rider_metrics DROP COLUMN services_logged',
+        );
+        await v7.customStatement(
+          'ALTER TABLE rider_metrics DROP COLUMN rides_logged',
+        );
         // v9 pull tables must also be absent for a genuine v7 file.
         await v7.customStatement('DROP TABLE sync_watermarks');
         await v7.customStatement('DROP TABLE sync_conflicts');
@@ -899,7 +911,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 11);
+        expect(version.read<int>('user_version'), 15);
       },
     );
   });
@@ -930,6 +942,12 @@ void main() {
         await v6.customStatement(
           'ALTER TABLE fill_ups DROP COLUMN authoritative_updated_at',
         );
+        await v6.customStatement(
+          'ALTER TABLE rider_metrics DROP COLUMN services_logged',
+        );
+        await v6.customStatement(
+          'ALTER TABLE rider_metrics DROP COLUMN rides_logged',
+        );
         // v9 pull tables must also be absent for a genuine v6 file.
         await v6.customStatement('DROP TABLE sync_watermarks');
         await v6.customStatement('DROP TABLE sync_conflicts');
@@ -956,7 +974,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 11);
+        expect(version.read<int>('user_version'), 15);
       },
     );
   });
@@ -981,6 +999,12 @@ void main() {
           );
       await v8.customStatement('DROP TABLE sync_watermarks');
       await v8.customStatement('DROP TABLE sync_conflicts');
+      await v8.customStatement(
+        'ALTER TABLE rider_metrics DROP COLUMN services_logged',
+      );
+      await v8.customStatement(
+        'ALTER TABLE rider_metrics DROP COLUMN rides_logged',
+      );
       await v8.customStatement('PRAGMA user_version = 8');
       await v8.close();
 
@@ -1014,7 +1038,7 @@ void main() {
 
       final version =
           await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 11);
+      expect(version.read<int>('user_version'), 15);
     });
   });
 
@@ -1045,10 +1069,16 @@ void main() {
         "INSERT INTO auth_halt_markers (owner_uid, halted_at, "
         "arming_source) VALUES ('uid-1', 0, 'second401')",
       );
+      await v10.customStatement(
+        'ALTER TABLE rider_metrics DROP COLUMN services_logged',
+      );
+      await v10.customStatement(
+        'ALTER TABLE rider_metrics DROP COLUMN rides_logged',
+      );
       await v10.customStatement('PRAGMA user_version = 10');
       await v10.close();
 
-      // Reopening runs onUpgrade: the file says 10, the code says 11.
+      // Reopening runs onUpgrade: the file says 10, the code says 15.
       final AppDatabase upgraded = openDatabase();
       addTearDown(upgraded.close);
       await upgraded.customSelect('SELECT 1').get();
@@ -1066,7 +1096,150 @@ void main() {
 
       final version =
           await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 11);
+      expect(version.read<int>('user_version'), 15);
+    });
+  });
+
+  // v12 adds service_records + rider_metrics.services_logged (T-305).
+  // ---------------------------------------------------------------------------
+
+  group('v12 service records', () {
+    test('fresh open creates the table with version 12', () async {
+      final AppDatabase db = openDatabase();
+      addTearDown(db.close);
+      await db.customSelect('SELECT 1').get();
+
+      final tables = (await db
+              .customSelect(
+                  "SELECT name FROM sqlite_master WHERE type = 'table'")
+              .get())
+          .map((r) => r.read<String>('name'))
+          .toList();
+      expect(tables, contains('service_records'));
+      expect(db.schemaVersion, 15);
+    });
+
+    test('v11 → v12 creates the table, adds the counter, keeps rows',
+        () async {
+      // A genuine v11 file: current tables minus the v12 additions.
+      final AppDatabase v11 = openDatabase();
+      await v11.into(v11.fillUps).insert(
+            FillUpsCompanion.insert(
+              id: 'fillup-1',
+              timestamp: DateTime(2026, 9, 1, 10),
+              litres: 10.5,
+              odometerKm: 5000,
+              updatedAt: DateTime(2026, 9, 1, 10),
+            ),
+          );
+      await v11.into(v11.riderMetrics).insert(
+            RiderMetricsCompanion.insert(
+              ownerUid: 'uid-1',
+              updatedAt: DateTime(2026, 9, 1, 10),
+            ),
+          );
+      await v11.customStatement('DROP TABLE service_records');
+      await v11.customStatement(
+        'ALTER TABLE rider_metrics DROP COLUMN services_logged',
+      );
+      await v11.customStatement(
+        'ALTER TABLE rider_metrics DROP COLUMN rides_logged',
+      );
+      await v11.customStatement('PRAGMA user_version = 11');
+      await v11.close();
+
+      // Reopening runs onUpgrade: the file says 11, the code says 15.
+      final AppDatabase upgraded = openDatabase();
+      addTearDown(upgraded.close);
+      await upgraded.customSelect('SELECT 1').get();
+
+      // Table created, counter backfilled to 0, old rows intact.
+      await upgraded.into(upgraded.serviceRecords).insert(
+            ServiceRecordsCompanion.insert(
+              id: 'svc-1',
+              bikeId: 'bike-1',
+              serviceType: 'Oil change',
+              odometerKm: 5000,
+              serviceDate: DateTime(2026, 9, 20, 10),
+              updatedAt: DateTime(2026, 9, 20, 10),
+            ),
+          );
+      expect(await upgraded.select(upgraded.serviceRecords).get(),
+          hasLength(1));
+      expect(
+        (await upgraded.select(upgraded.riderMetrics).getSingle())
+            .servicesLogged,
+        0,
+      );
+      expect(await upgraded.select(upgraded.fillUps).get(), hasLength(1));
+
+      final version =
+          await upgraded.customSelect('PRAGMA user_version').getSingle();
+      expect(version.read<int>('user_version'), 15);
+    });
+  });
+
+  // v13 adds rider_documents (T-311).
+  // ---------------------------------------------------------------------------
+
+  group('v13 rider documents', () {
+    test('fresh open creates the table with version 15', () async {
+      final AppDatabase db = openDatabase();
+      addTearDown(db.close);
+      await db.customSelect('SELECT 1').get();
+
+      final tables = (await db
+              .customSelect(
+                  "SELECT name FROM sqlite_master WHERE type = 'table'")
+              .get())
+          .map((r) => r.read<String>('name'))
+          .toList();
+      expect(tables, contains('rider_documents'));
+      expect(db.schemaVersion, 15);
+    });
+
+    test('v12 → v13 creates the table and keeps rows', () async {
+      // A genuine v12 file: current schema minus the v13 table.
+      final AppDatabase v12 = openDatabase();
+      await v12.into(v12.fillUps).insert(
+            FillUpsCompanion.insert(
+              id: 'fillup-1',
+              timestamp: DateTime(2026, 9, 1, 10),
+              litres: 10.5,
+              odometerKm: 5000,
+              updatedAt: DateTime(2026, 9, 1, 10),
+            ),
+          );
+      await v12.customStatement('DROP TABLE rider_documents');
+      await v12.customStatement(
+        'ALTER TABLE rider_metrics DROP COLUMN rides_logged',
+      );
+      await v12.customStatement('PRAGMA user_version = 12');
+      await v12.close();
+
+      // Reopening runs onUpgrade: the file says 12, the code says 15.
+      final AppDatabase upgraded = openDatabase();
+      addTearDown(upgraded.close);
+      await upgraded.customSelect('SELECT 1').get();
+
+      await upgraded.into(upgraded.riderDocuments).insert(
+            RiderDocumentsCompanion.insert(
+              id: 'doc-1',
+              bikeId: 'bike-1',
+              docType: 'puc',
+              docNumber: 'PUC 123',
+              issueDate: DateTime(2026, 1, 10),
+              expiryDate: DateTime(2026, 7, 10),
+              updatedAt: DateTime(2026, 1, 10),
+            ),
+          );
+      expect(await upgraded.select(upgraded.riderDocuments).get(),
+          hasLength(1));
+      expect(await upgraded.select(upgraded.fillUps).get(), hasLength(1));
+
+      final version =
+          await upgraded.customSelect('PRAGMA user_version').getSingle();
+      expect(version.read<int>('user_version'), 15);
     });
   });
 }
