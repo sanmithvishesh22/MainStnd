@@ -754,26 +754,34 @@ void main() {
 
   group('T-304 Slice 2 — per-bike mileage isolation', () {
     test('readByBike excludes other bikes fill-ups from mileage input', () async {
-      // A: full-to-full 10000->10300, +10 L => 30.0 km/L
-      // B: full-to-full 5000->5200, +20 L => 10.0 km/L
+      // A: 10000 (10 L) -> 10300 => 300 / 10 = 30.0 km/L (previous fuel).
+      // B: 5000 (20 L) -> 5200 => 200 / 20 = 10.0 km/L (previous fuel).
+      // Closing entries' litres are fuel for the next interval, hence
+      // irrelevant here (set distinct to lock previous-litres semantics).
       // Interleaved timestamps to prove the ordering is per-bike.
       await repo.create(
-        fillUp: makeAt(odometerKm: 10000, timestamp: DateTime(2026, 9, 1, 8)),
+        fillUp: makeAt(
+            odometerKm: 10000,
+            timestamp: DateTime(2026, 9, 1, 8),
+            litres: 10),
         bikeId: 'A',
         ownerUid: 'u',
       );
       await repo.create(
-        fillUp: makeAt(odometerKm: 5000, timestamp: DateTime(2026, 9, 1, 9)),
+        fillUp: makeAt(
+            odometerKm: 5000,
+            timestamp: DateTime(2026, 9, 1, 9),
+            litres: 20),
         bikeId: 'B',
         ownerUid: 'u',
       );
       await repo.create(
-        fillUp: makeAt(odometerKm: 5200, timestamp: DateTime(2026, 9, 2, 8), litres: 20),
+        fillUp: makeAt(odometerKm: 5200, timestamp: DateTime(2026, 9, 2, 8), litres: 99),
         bikeId: 'B',
         ownerUid: 'u',
       );
       await repo.create(
-        fillUp: makeAt(odometerKm: 10300, timestamp: DateTime(2026, 9, 2, 9)),
+        fillUp: makeAt(odometerKm: 10300, timestamp: DateTime(2026, 9, 2, 9), litres: 99),
         bikeId: 'A',
         ownerUid: 'u',
       );

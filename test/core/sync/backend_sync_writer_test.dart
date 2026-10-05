@@ -383,6 +383,95 @@ void main() {
       );
     });
   });
+
+  group('timestamp serialization (5 Oct -> 6 Oct regression)', () {
+    Future<String> sentTimestamp(Map<String, dynamic> payload) async {
+      http.BaseRequest? seen;
+      final w = _writer(
+        poster: (req) async {
+          seen = req;
+          final sent =
+              jsonDecode((req as http.Request).body) as Map<String, dynamic>;
+          return _ok(key: sent['idempotencyKey'] as String);
+        },
+      );
+      await w.writeEntry(entry: _entry(), path: 'p', payload: payload);
+      final body =
+          jsonDecode((seen! as http.Request).body) as Map<String, dynamic>;
+      return (body['payload'] as Map<String, dynamic>)['timestamp'] as String;
+    }
+
+    test('local DateTime is emitted as UTC with a zone designator', () async {
+      // 5 Oct 20:35 local: the exact wall time that displayed as 6/10/2026
+      // after a zone-lossy round trip (offset-less ISO parsed as UTC).
+      final local = DateTime(2026, 10, 5, 20, 35, 12);
+      final sent = await sentTimestamp({'timestamp': local});
+
+      // Unambiguous: always UTC with a trailing Z, never offset-less.
+      expect(sent, endsWith('Z'));
+      expect(sent, local.toUtc().toIso8601String());
+      // Same instant: parsing the sent string recovers the original.
+      expect(DateTime.parse(sent).toUtc(), local.toUtc());
+    });
+
+    test('calendar date survives the transport for 4/5/6 Oct', () async {
+      for (final day in [4, 5, 6]) {
+        final local = DateTime(2026, 10, day, 20, 35, 12);
+        final sent = await sentTimestamp({'timestamp': local});
+        final back = DateTime.parse(sent).toLocal();
+        expect(
+          (back.year, back.month, back.day),
+          (local.year, local.month, local.day),
+          reason: 'day $day Oct must not shift',
+        );
+      }
+    });
+
+    test('midnight-boundary times keep their calendar day', () async {
+      // 00:30 local: a UTC-normalized instant that must still read back
+      // on the same local calendar date (not the previous UTC day).
+      final local = DateTime(2026, 10, 5, 0, 30);
+      final sent = await sentTimestamp({'timestamp': local});
+      final back = DateTime.parse(sent).toLocal();
+      expect((back.year, back.month, back.day), (2026, 10, 5));
+    });
+
+    test('nested timestamps are converted too', () async {
+      http.BaseRequest? seen;
+      final w = _writer(
+        poster: (req) async {
+          seen = req;
+          final sent =
+              jsonDecode((req as http.Request).body) as Map<String, dynamic>;
+          return _ok(key: sent['idempotencyKey'] as String);
+        },
+      );
+      final at = DateTime(2026, 10, 5, 12);
+      await w.writeEntry(
+        entry: _entry(),
+        path: 'p',
+        payload: {
+          'timestamp': at,
+          'meta': {
+            'at': at,
+            'list': [at],
+          },
+        },
+      );
+      final body =
+          jsonDecode((seen! as http.Request).body) as Map<String, dynamic>;
+      final payload = body['payload'] as Map<String, dynamic>;
+      expect(payload['timestamp'], at.toUtc().toIso8601String());
+      expect(
+        (payload['meta'] as Map<String, dynamic>)['at'],
+        at.toUtc().toIso8601String(),
+      );
+      expect(
+        ((payload['meta'] as Map<String, dynamic>)['list'] as List).single,
+        at.toUtc().toIso8601String(),
+      );
+    });
+  });
 }
 
 class SocketExceptionClosed implements Exception {

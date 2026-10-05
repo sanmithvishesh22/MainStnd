@@ -73,12 +73,11 @@ class FillUp {
 
   /// Whether the tank was filled to full.
   ///
-  /// This is not cosmetic and not optional. Mileage (km/l) can only be
-  /// derived full-tank-to-full-tank: a partial fill tells you how much
-  /// fuel went in, but not how much was actually burned since the last
-  /// stop, because the starting level is unknown. Any km/l trend or
-  /// anomaly check must therefore skip or special-case partial fills
-  /// rather than treating every consecutive pair as comparable.
+  /// Recorded for display only. It does NOT gate mileage: mileage is the
+  /// average across every consecutive fill-up pair, so partial fills are
+  /// valid inputs. Each interval uses the PREVIOUS fill-up's litres
+  /// (fuel added at the previous odometer point, consumed over the
+  /// distance until the next entry).
   final bool isFullTank;
 
   /// T-202: whether the rider marked the odometer as reset, rolled over, or
@@ -183,11 +182,10 @@ class FillUp {
       timestamp: timestamp,
       litres: rawLitres.toDouble(),
       odometerKm: rawOdometerKm.toInt(),
-      // Defaults to false when absent, which is the fail-safe
-      // direction: a record that only *might* be a full tank gets
-      // excluded from km/l maths rather than silently producing a
-      // wrong figure. Not rules-enforced, so absence is a real
-      // possibility for any record written before this field existed.
+      // Defaults to false when absent. Recorded for display only: it does
+      // not gate km/l maths (partial fills are valid inputs; every
+      // consecutive pair is comparable). Absence is a real possibility
+      // for any record written before this field existed.
       isFullTank: data['isFullTank'] as bool? ?? false,
       // Absent on every document written before the backend stamped it;
       // null (not epoch, not now) so pull-side LWW can distinguish

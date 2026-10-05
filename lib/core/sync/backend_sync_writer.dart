@@ -216,8 +216,17 @@ class BackendSyncWriter {
   /// Deep-converts a rebuilt payload to JSON-safe values. Only DateTime
   /// needs conversion today (all other payload values are JSON-native);
   /// anything else passes through untouched.
+  ///
+  /// DateTimes are always emitted as UTC (`Z`-suffixed): a local
+  /// `toIso8601String()` carries no offset, and the worker parses ISO
+  /// strings with `Date.parse`, which treats an offset-less string as UTC.
+  /// That reinterpretation shifts the instant by the device offset (e.g.
+  /// +5:30 for IST turns a 5 Oct 20:35 fill-up into 20:35 UTC, displayed
+  /// as 6 Oct), so the calendar day must never cross the transport
+  /// without its zone. Emitting UTC preserves the exact instant, and every
+  /// display site renders `toLocal()` calendar components from it.
   Object? _jsonSafe(Object? value) {
-    if (value is DateTime) return value.toIso8601String();
+    if (value is DateTime) return value.toUtc().toIso8601String();
     if (value is Map) {
       return {
         for (final e in value.entries) e.key.toString(): _jsonSafe(e.value),

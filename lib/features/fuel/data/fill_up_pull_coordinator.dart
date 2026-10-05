@@ -28,6 +28,7 @@ import 'package:drift/drift.dart';
 import '../../../core/database/app_database.dart';
 import '../domain/models/fill_up.dart';
 import 'fill_up_pull_source.dart';
+import 'legacy_timestamp_repair.dart';
 
 /// Bounded page size: dozens of rows a year per bike, so one page almost
 /// always covers a bike; the bound exists so a pathological collection
@@ -55,6 +56,7 @@ class FillUpPullCoordinator {
     required String? Function() currentUid,
     this.pageSize = fillUpPullPageSize,
     this.queryTimeout = const Duration(seconds: 15),
+    this.zoneOffsetOverride,
   }) : _db = db,
        _pullPage = pullPage,
        _listBikeIds = listBikeIds,
@@ -66,6 +68,12 @@ class FillUpPullCoordinator {
   final String? Function() _currentUid;
   final int pageSize;
   final Duration queryTimeout;
+
+  /// Test seam for the legacy offset-shift repair below, so tests can use
+  /// e.g. IST deterministically regardless of the runner's timezone.
+  /// Production passes nothing and uses the device zone at each row's own
+  /// commit time.
+  final Duration Function(DateTime)? zoneOffsetOverride;
 
   /// One in-flight pull per uid (same keyed-Future pattern as the push
   /// processor's D5 single-flight). Overlapping triggers join rather
@@ -276,14 +284,40 @@ class FillUpPullCoordinator {
           final local = await (_db.select(
             _db.fillUps,
           )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
+          // Legacy offset-shift repair (see legacy_timestamp_repair.dart):
+          // a remote event still carrying the retired offset-less
+          // serialization is normalized BEFORE insert/merge decisions, but
+          // only when the local row supplies its own commit time as
+          // evidence. Fresh inserts (no local row) and legacy null-stamp
+          // docs are preserved untouched: without a reference the shift
+          // cannot be distinguished from a real timestamp.
+          var effective = remote;
+          if (local != null) {
+            final offset = (zoneOffsetOverride ?? deviceZoneOffsetAt)(
+              local.updatedAt,
+            );
+            if (isLegacyOffsetShiftedEvent(
+              event: remote.timestamp,
+              reference: local.updatedAt,
+              offset: offset,
+            )) {
+              effective = remote.copyWith(
+                timestamp: repairLegacyShiftedEvent(
+                  event: remote.timestamp,
+                  offset: offset,
+                ),
+              );
+            }
+          }
           if (local == null) {
             await _insertCanonical(
-              remote.copyWith(bikeId: bikeId),
+              effective.copyWith(bikeId: bikeId),
               authoritativeUpdatedAt: remoteTs,
               now: now,
             );
           } else {
-            await _merge(local, remote.copyWith(bikeId: bikeId), remoteTs, now);
+            await _merge(
+                local, effective.copyWith(bikeId: bikeId), remoteTs, now);
           }
           lastTs = remoteTs;
           lastId = doc.id;

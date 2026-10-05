@@ -109,8 +109,8 @@ void main() {
   group('fromMap — absent optional fields', () {
     test('isFullTank defaults to false', () {
       final data = fullData()..remove('isFullTank');
-      // Fail-safe direction: an unknown tank state is excluded from km/l
-      // maths rather than silently treated as a full tank.
+      // Recorded for display only; it does not gate km/l maths (partial
+      // fills are valid inputs under MainStnd consecutive-fill-up semantics).
       expect(parse(data).isFullTank, isFalse);
     });
 

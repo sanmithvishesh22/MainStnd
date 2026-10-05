@@ -94,4 +94,64 @@ void main() {
     expect(find.text('No fill-ups yet for this bike.'), findsOneWidget);
     expect(find.textContaining('10000 km'), findsNothing);
   });
+
+  group('calendar-date preservation (5 Oct -> 6 Oct regression)', () {
+    Future<void> seedDay(
+      AppDatabase db,
+      String id,
+      String bike,
+      DateTime at,
+      int odo,
+    ) =>
+        FillUpRepository(db).create(
+          fillUp: _fillUp(id, at, 5.0, odo),
+          bikeId: bike,
+          ownerUid: 'uid-1',
+        );
+
+    testWidgets('4/5/6 Oct entries display their own calendar date',
+        (tester) async {
+      final fresh = AppDatabase(NativeDatabase.memory());
+      addTearDown(fresh.close);
+      // Evening local times: the exact shape that shifted a day when the
+      // instant crossed the transport without its zone.
+      await seedDay(fresh, 'd4', 'D', DateTime(2026, 10, 4, 20, 35, 12), 600);
+      await seedDay(fresh, 'd5', 'D', DateTime(2026, 10, 5, 20, 35, 12), 900);
+      await seedDay(fresh, 'd6', 'D', DateTime(2026, 10, 6, 20, 35, 12), 1200);
+      await _pumpHistory(tester, fresh, 'D');
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('4/10/2026'), findsOneWidget);
+      expect(find.textContaining('5/10/2026'), findsOneWidget);
+      expect(find.textContaining('6/10/2026'), findsOneWidget);
+    });
+
+    testWidgets('a 5 Oct entry never renders as 6 Oct', (tester) async {
+      final fresh = AppDatabase(NativeDatabase.memory());
+      addTearDown(fresh.close);
+      await seedDay(
+        fresh,
+        'only',
+        'E',
+        DateTime(2026, 10, 5, 20, 35, 12),
+        900,
+      );
+      await _pumpHistory(tester, fresh, 'E');
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('5/10/2026'), findsOneWidget);
+      expect(find.textContaining('6/10/2026'), findsNothing);
+    });
+
+    testWidgets('midnight-boundary entry keeps its calendar day',
+        (tester) async {
+      final fresh = AppDatabase(NativeDatabase.memory());
+      addTearDown(fresh.close);
+      await seedDay(fresh, 'mid', 'F', DateTime(2026, 10, 5, 0, 30), 900);
+      await _pumpHistory(tester, fresh, 'F');
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('5/10/2026'), findsOneWidget);
+    });
+  });
 }

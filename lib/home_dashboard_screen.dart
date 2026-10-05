@@ -8,7 +8,8 @@
 //   * active bike via effectiveActiveBikeId (bike_repository.dart)
 //   * vehicle name via vehicleDisplayNameProvider
 //   * fill-ups via FillUpRepository.readByBike (no new provider)
-//   * mileage via MileageCalculator (pure, unchanged)
+//   * mileage via MileageCalculator.averageKmPerLitre (cumulative average
+//     across valid intervals; pure, no new provider)
 //   * next service via nextServiceReminderProvider
 // Navigation reuses the existing Navigator.push/MaterialPageRoute pattern
 // (BikeDetail, AddBike, FillUpEntry, history screens).
@@ -838,7 +839,7 @@ class _FuelDrivenState extends ConsumerState<_FuelDriven> {
         }
         final fillUps = snapshot.data ?? const <FillUp>[];
         const calc = MileageCalculator();
-        final mileage = calc.latestKmPerLitre(fillUps);
+        final mileage = calc.averageKmPerLitre(fillUps);
         final totalLitres = fillUps.fold<double>(0, (sum, f) => sum + f.litres);
         return Column(
           mainAxisSize: MainAxisSize.min,

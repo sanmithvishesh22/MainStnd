@@ -767,4 +767,134 @@ void main() {
       expect(dirty.isDirty, isTrue);
     });
   });
+
+  group('legacy offset-shift repair (5 Oct -> 6 Oct regression)', () {
+    const ist = Duration(hours: 5, minutes: 30);
+    // Correct device event: 5 Oct 15:05:12 UTC (= 20:35:12 IST); the old
+    // offset-less serialization stored its wall clock as 20:35:12 UTC.
+    final event = DateTime.utc(2026, 10, 5, 15, 5, 12);
+    final shifted = DateTime.utc(2026, 10, 5, 20, 35, 12);
+
+    FillUpPullCoordinator istCoordinator() => FillUpPullCoordinator(
+          db: db,
+          pullPage: source.call,
+          listBikeIds: (_) async => ['bike-1'],
+          currentUid: () => currentUid,
+          zoneOffsetOverride: (_) => ist,
+        );
+
+    Future<void> seedRow({
+      required String id,
+      required DateTime timestamp,
+      required DateTime updatedAt,
+      DateTime? authoritativeUpdatedAt,
+      double litres = 5.0,
+    }) =>
+        db.into(db.fillUps).insert(
+              FillUpsCompanion.insert(
+                id: id,
+                bikeId: const Value('bike-1'),
+                timestamp: timestamp,
+                litres: litres,
+                odometerKm: 900,
+                updatedAt: updatedAt,
+                pendingSync: const Value(false),
+                authoritativeUpdatedAt: Value(authoritativeUpdatedAt),
+              ),
+            );
+
+    Future<FillUpRow> fillRow(String id) => (db.select(db.fillUps)
+          ..where((t) => t.id.equals(id)))
+        .getSingle();
+
+    Map<String, dynamic> shiftedDoc({
+      required double litres,
+      required DateTime event,
+      required DateTime serverStamp,
+    }) =>
+        {
+          'timestamp': event,
+          'litres': litres,
+          'odometerKm': 900,
+          'isFullTank': true,
+          'updatedAt': Timestamp.fromDate(serverStamp),
+        };
+
+    test('a shifted remote event is normalized before merge, not stored',
+        () async {
+      // Local row is correct; the remote copy still carries the legacy
+      // shift with a NEWER server stamp, so without normalization the
+      // merge would overwrite the good local instant (the pull-back
+      // answer that corrupted the 900 km record).
+      await seedRow(
+        id: 'x',
+        timestamp: event,
+        updatedAt: event,
+        authoritativeUpdatedAt: event.subtract(const Duration(hours: 1)),
+      );
+      source.docsByBike['bike-1'] = [
+        RemoteFillUpDoc(
+          id: 'x',
+          data: shiftedDoc(
+            litres: 5.0,
+            event: shifted,
+            serverStamp: event.add(const Duration(seconds: 10)),
+          ),
+        ),
+      ];
+
+      await istCoordinator().pullForUid('uid-1');
+
+      // Still the true instant — would be `shifted` without the guard.
+      expect((await fillRow('x')).timestamp.millisecondsSinceEpoch,
+          event.millisecondsSinceEpoch);
+    });
+
+    test('a valid newer remote still merges (no over-normalization)',
+        () async {
+      await seedRow(
+        id: 'y',
+        timestamp: event,
+        updatedAt: event,
+        authoritativeUpdatedAt: event.subtract(const Duration(hours: 1)),
+      );
+      source.docsByBike['bike-1'] = [
+        RemoteFillUpDoc(
+          id: 'y',
+          data: shiftedDoc(
+            litres: 7.0,
+            event: event,
+            serverStamp: event.add(const Duration(seconds: 10)),
+          ),
+        ),
+      ];
+
+      await istCoordinator().pullForUid('uid-1');
+
+      final row = await fillRow('y');
+      expect(row.timestamp.millisecondsSinceEpoch,
+          event.millisecondsSinceEpoch);
+      expect(row.litres, 7.0);
+    });
+
+    test('fresh inserts without a local row are preserved untouched',
+        () async {
+      source.docsByBike['bike-1'] = [
+        RemoteFillUpDoc(
+          id: 'z',
+          data: shiftedDoc(
+            litres: 5.0,
+            event: shifted,
+            serverStamp: event.add(const Duration(seconds: 10)),
+          ),
+        ),
+      ];
+
+      await istCoordinator().pullForUid('uid-1');
+
+      // No local commit-time evidence exists, so the doc is stored as-is.
+      expect((await fillRow('z')).timestamp.millisecondsSinceEpoch,
+          shifted.millisecondsSinceEpoch);
+    });
+  });
 }

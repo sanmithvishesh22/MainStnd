@@ -5,7 +5,8 @@
 // data / sync / OCR contract:
 //   * T-201  FillUpRepository.create() — persists locally, enqueues the sync
 //            row, and fires the debounced outbound drain (D4 seam) on commit.
-//   * T-202  MileageCalculator — full-tank-to-full-tank km/L, over the local
+//   * T-202  MileageCalculator — average km/L across consecutive fill-ups,
+//            over the local
 //            read path (readAllByTimestamp).
 //   * T-206  on-device OCR — pick a receipt photo, run fuelOcrServiceProvider,
 //            and PRE-FILL the editable fields. An unreadable receipt degrades
@@ -271,7 +272,7 @@ class _FillUpEntryScreenState extends ConsumerState<FillUpEntryScreen> {
         const SizedBox(height: 12),
         SwitchListTile(
           title: const Text('Full tank'),
-          subtitle: const Text('Mileage is computed between full tanks only'),
+          subtitle: const Text('Mileage is averaged across consecutive fill-ups'),
           value: _isFullTank,
           onChanged: (v) => setState(() => _isFullTank = v),
         ),

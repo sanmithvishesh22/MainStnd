@@ -100,6 +100,17 @@ Future<void> main() async {
     ],
   );
   await container.read(authRepositoryProvider).initialize();
+  // Legacy fill-up timestamp repair (offset-less backend serialization era):
+  // idempotent source-data fix, safe to run on every startup. Best-effort
+  // and awaited before first frame so history never flashes the shifted
+  // date; a repair failure must never block launch.
+  try {
+    await container
+        .read(fillUpRepositoryProvider)
+        .repairLegacyOffsetShiftedTimestamps();
+  } catch (e) {
+    debugPrint('legacy timestamp repair skipped: $e');
+  }
   // T-315: persist the headless boot entrypoint's callback handle for
   // the native BootReceiver (platform plumbing only — not reminder
   // settings, which live in Drift). Fire-and-forget: boot registration

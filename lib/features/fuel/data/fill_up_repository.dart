@@ -24,6 +24,7 @@ import 'package:drift/drift.dart';
 
 import '../../../core/database/app_database.dart';
 import '../domain/models/fill_up.dart';
+import 'legacy_timestamp_repair.dart';
 
 const String _entityTypeFillUp = 'fill_up';
 const String _entityTypeRiderMetrics = 'rider_metrics';
@@ -262,6 +263,20 @@ class FillUpRepository {
         .get();
     return rows.map(_toDomain).toList();
   }
+
+  /// One-shot-tolerant repair for timestamps corrupted by the retired
+  /// offset-less backend serialization (local walls stored as UTC): see
+  /// [repairLegacyFillUpTimestamps]. Idempotent — re-running repairs
+  /// nothing — so it is safe to run on every startup; returns the number
+  /// of rows repaired. Never throws for missing owners/metrics (those rows
+  /// are fixed locally but not re-queued).
+  Future<int> repairLegacyOffsetShiftedTimestamps({
+    Duration Function(DateTime)? zoneOffsetOverride,
+  }) =>
+      repairLegacyFillUpTimestamps(
+        _db,
+        zoneOffsetOverride: zoneOffsetOverride,
+      );
 
   FillUp _toDomain(FillUpRow row) => FillUp(
         id: row.id,
