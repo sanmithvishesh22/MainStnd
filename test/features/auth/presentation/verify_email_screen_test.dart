@@ -73,7 +73,15 @@ Future<void> _pumpVerify(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  await _settle(tester);
+}
+
+/// Fixed-frame settle instead of pumpAndSettle: the verification wheels
+/// rotate infinitely, so settle would time out by design.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 /// Waits for the sign-out flow's real Drift I/O to land.
@@ -85,10 +93,7 @@ Future<void> _pumpVerify(
 /// fill_up_entry_screen_test). Each round yields wall-clock via a
 /// delay-only runAsync, then pumps to rebuild; bounded (20 x 200ms) and
 /// exits early once [done] holds. All DB reads stay outside runAsync.
-Future<void> _waitForSignOut(
-  WidgetTester tester,
-  bool Function() done,
-) async {
+Future<void> _waitForSignOut(WidgetTester tester, bool Function() done) async {
   for (var i = 0; i < 20 && !done(); i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 200)),
@@ -108,7 +113,7 @@ void main() {
 
     expect(find.text('Verify your email'), findsOneWidget);
     expect(find.textContaining('rider@example.com'), findsWidgets);
-    expect(find.text("I've verified my email"), findsOneWidget);
+    expect(find.text("Check verification"), findsOneWidget);
     expect(find.text('Resend verification email'), findsOneWidget);
     expect(find.text('Sign out'), findsOneWidget);
   });
@@ -119,8 +124,8 @@ void main() {
     final repo = _FakeAuthRepo()..verified = true;
     await _pumpVerify(tester, repo, db);
 
-    await tester.tap(find.text("I've verified my email"));
-    await tester.pumpAndSettle();
+    await tester.tap(find.text("Check verification"));
+    await _settle(tester);
 
     // No error: routing onward belongs to _AuthGate.
     expect(find.textContaining('Not verified yet'), findsNothing);
@@ -133,8 +138,8 @@ void main() {
     final repo = _FakeAuthRepo()..verified = false;
     await _pumpVerify(tester, repo, db);
 
-    await tester.tap(find.text("I've verified my email"));
-    await tester.pumpAndSettle();
+    await tester.tap(find.text("Check verification"));
+    await _settle(tester);
 
     expect(find.textContaining('Not verified yet'), findsOneWidget);
   });
@@ -147,8 +152,8 @@ void main() {
       );
     await _pumpVerify(tester, repo, db);
 
-    await tester.tap(find.text("I've verified my email"));
-    await tester.pumpAndSettle();
+    await tester.tap(find.text("Check verification"));
+    await _settle(tester);
 
     expect(
       find.text('Network error. Check your connection and try again.'),
@@ -163,7 +168,7 @@ void main() {
     await _pumpVerify(tester, repo, db);
 
     await tester.tap(find.text('Resend verification email'));
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(repo.verificationSends, 1);
     expect(
@@ -173,7 +178,7 @@ void main() {
     // Cooldown active: countdown shown, second send blocked.
     expect(find.textContaining('Resend in'), findsOneWidget);
     await tester.tap(find.textContaining('Resend in'));
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(repo.verificationSends, 1);
   });
 
@@ -186,7 +191,7 @@ void main() {
     await _pumpVerify(tester, repo, db);
 
     await tester.tap(find.text('Resend verification email'));
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(
       find.text('Too many attempts. Please try again later.'),
@@ -200,7 +205,7 @@ void main() {
     await _pumpVerify(tester, repo, db);
 
     await tester.tap(find.text('Resend verification email'));
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(find.textContaining('SECRET-TOKEN-123'), findsNothing);
     expect(find.textContaining('boom'), findsNothing);
@@ -229,17 +234,19 @@ void main() {
     await _pumpVerify(tester, repo, db);
     final now = DateTime.now();
     await tester.runAsync(
-      () => db.into(db.syncQueueEntries).insert(
-        SyncQueueEntriesCompanion.insert(
-          ownerUid: 'uid-1',
-          entityType: 'fill_up',
-          entityId: 'aaaaaaaa-bbbb-4ccc-dddd-eeeeeeeeeeee',
-          parentPath: 'users/uid-1/bikes/bike-1',
-          operation: 'create',
-          syncStatus: 'pending',
-          createdAt: now,
-        ),
-      ),
+      () => db
+          .into(db.syncQueueEntries)
+          .insert(
+            SyncQueueEntriesCompanion.insert(
+              ownerUid: 'uid-1',
+              entityType: 'fill_up',
+              entityId: 'aaaaaaaa-bbbb-4ccc-dddd-eeeeeeeeeeee',
+              parentPath: 'users/uid-1/bikes/bike-1',
+              operation: 'create',
+              syncStatus: 'pending',
+              createdAt: now,
+            ),
+          ),
     );
 
     await tester.tap(find.text('Sign out'));

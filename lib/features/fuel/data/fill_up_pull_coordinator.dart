@@ -300,7 +300,7 @@ class FillUpPullCoordinator {
             legacyDone: true,
           );
         }
-        await _recomputeMetrics();
+        await _recomputeMetrics(uid);
       }),
     );
   }
@@ -480,16 +480,18 @@ class FillUpPullCoordinator {
   /// never backward) and enqueue a push through the existing coalescing
   /// path so the server converges. No-op when already correct, so clean
   /// pulls enqueue nothing.
-  Future<void> _recomputeMetrics() async {
-    final existing = await _db.select(_db.riderMetrics).getSingleOrNull();
-    final ownerUid = existing?.ownerUid;
-    if (ownerUid == null) return;
+  Future<void> _recomputeMetrics(String ownerUid) async {
+    final existing =
+        await (_db.select(
+          _db.riderMetrics,
+        )..where((t) => t.ownerUid.equals(ownerUid))).getSingleOrNull();
+    if (existing == null) return;
     final total =
         await (_db.selectOnly(_db.fillUps)
               ..addColumns([_db.fillUps.id.count()]))
             .map((r) => r.read(_db.fillUps.id.count()) ?? 0)
             .getSingle();
-    if (existing!.fillUpsLogged >= total) return;
+    if (existing.fillUpsLogged >= total) return;
     final now = DateTime.now();
     await _db
         .into(_db.riderMetrics)

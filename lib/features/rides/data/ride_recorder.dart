@@ -288,15 +288,63 @@ class RideRecorder {
   }
 
   /// Manual stop: service first (best-effort), then the repository
-  /// stop which owns the real state change. Repository errors
+  /// stop which owns the real state change — including the T-403
+  /// finalization computation and queueing. [ownerUid] scopes the
+  /// queue entries and metrics row. Repository errors
   /// (unknown/finalized ride) propagate — they are the truth.
-  Future<Ride> stopRecording(String rideId) async {
+  Future<Ride> stopRecording(String rideId, {required String ownerUid}) async {
     try {
       await _tasks.stop();
     } catch (error) {
       debugPrint('T-401: service stop failed for $rideId: $error');
     }
-    return _rides.stopRide(rideId);
+    return _rides.stopRide(rideId, ownerUid: ownerUid);
+  }
+
+  /// Manual resume (T-402): prerequisites, then the repository resume
+  /// which owns the real state change, then the service. Mirrors
+  /// [startRecording] deliberately, including its failure shape: when
+  /// the service refuses, [RecordingServiceException] is thrown and
+  /// the ride stays recording — exactly one recoverable state the
+  /// rider can stop, never a silent drain.
+  Future<Ride> resumeRecording(String rideId) async {
+    await ensureRecordingPrerequisites(_probe);
+    final ride = await _rides.resumeRide(rideId);
+    try {
+      await _tasks.ensureInitialized();
+      await _tasks.start();
+    } catch (error) {
+      throw RecordingServiceException('service start failed: $error');
+    }
+    return ride;
+  }
+
+  /// Manual finalise of an interrupted ride (T-402): service teardown
+  /// first (best-effort — the session is already dead), then the
+  /// repository finalise which owns the real state change including
+  /// the T-403 computation and queueing. [ownerUid] scopes the queue
+  /// entries and metrics row.
+  Future<Ride> finalizeRecording(
+    String rideId, {
+    required String ownerUid,
+  }) async {
+    try {
+      await _tasks.stop();
+    } catch (error) {
+      debugPrint('T-402: service stop failed for $rideId: $error');
+    }
+    return _rides.finalizeInterruptedRide(rideId, ownerUid: ownerUid);
+  }
+
+  /// Manual discard of an interrupted ride (T-402): service teardown
+  /// first (best-effort), then the explicit repository deletion.
+  Future<void> discardRecording(String rideId) async {
+    try {
+      await _tasks.stop();
+    } catch (error) {
+      debugPrint('T-402: service stop failed for $rideId: $error');
+    }
+    return _rides.discardRide(rideId);
   }
 
   /// Channel-safe entry point for the foreground-service data

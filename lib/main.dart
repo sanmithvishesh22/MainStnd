@@ -10,6 +10,7 @@ import 'firebase_options.dart';
 import 'core/database/app_database.dart';
 import 'core/firebase/firestore_config.dart';
 import 'core/sync/reference_data_hydrator.dart';
+import 'core/sync/firestore_rate_limiter.dart';
 import 'core/sync/sync_drain_coordinator.dart';
 import 'core/sync/sync_queue_processor.dart';
 import 'features/auth/domain/sign_out_guard.dart';
@@ -25,6 +26,7 @@ import 'features/reminders/presentation/screens/reminder_settings_screen.dart';
 import 'core/bikes/bike_repository.dart';
 import 'features/fuel/data/fill_up_pull_coordinator.dart';
 import 'features/fuel/data/fill_up_pull_source.dart';
+import 'features/fuel/data/fill_up_repository.dart';
 import 'features/maintenance/data/service_pull_coordinator.dart';
 import 'features/maintenance/data/service_pull_source.dart';
 import 'features/maintenance/data/document_pull_coordinator.dart';
@@ -34,14 +36,15 @@ import 'features/maintenance/domain/reminder_calculator.dart';
 import 'features/fuel/data/restore_coordinator.dart';
 import 'features/fuel/domain/models/restore_state.dart';
 import 'features/maintenance/presentation/providers/maintenance_providers.dart';
+import 'features/auth/presentation/widgets/auth_chrome.dart';
 import 'features/maintenance/presentation/screens/add_bike_screen.dart';
-import 'features/maintenance/presentation/screens/bike_list_screen.dart';
 import 'core/database/database_provider.dart';
-import 'features/fuel/presentation/screens/fill_up_entry_screen.dart';
+import 'core/theme/app_theme.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
 import 'features/rides/data/ride_task_handler.dart';
 import 'features/rides/presentation/providers/ride_providers.dart';
 import 'features/rides/presentation/screens/ride_recording_panel.dart';
+import 'home_dashboard_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -63,6 +66,35 @@ Future<void> main() async {
           ref.watch(appDatabaseProvider),
           ref.watch(syncWriterProvider),
           backendWriter: ref.watch(backendSyncWriterProvider),
+        ),
+      ),
+      // Fill-up odometer synchronization: after a fill-up commits locally,
+      // reconcile the fill-up's bike odometer (Firestore) when the reading
+      // is newer. Cross-feature wiring lives here at the composition root
+      // (Rules.md §8): fuel never imports maintenance. Best-effort — an
+      // offline Firestore update throws, and that must never turn an
+      // already-saved (offline-capable) fill-up into an error: the next
+      // successful save re-evaluates the same monotonic rule, so the sync
+      // is self-healing.
+      fillUpRepositoryProvider.overrideWith(
+        (ref) => FillUpRepository(
+          ref.watch(appDatabaseProvider),
+          onSyncEnqueued: ref.read(syncTriggerProvider).requestDrain,
+          onFillUpCommitted: ({
+            required ownerUid,
+            required bikeId,
+            required odometerKm,
+          }) async {
+            try {
+              await ref.read(bikeRepositoryProvider).updateCurrentOdometer(
+                uid: ownerUid,
+                bikeId: bikeId,
+                odometerKm: odometerKm,
+              );
+            } catch (e) {
+              debugPrint('odometer sync skipped for $bikeId: $e');
+            }
+          },
         ),
       ),
     ],
@@ -115,7 +147,7 @@ class MainStndApp extends StatelessWidget {
     return MaterialApp(
       title: 'MainStnd',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.deepOrange, useMaterial3: true),
+      theme: buildMainStndTheme(),
       home: const _AuthGate(),
     );
   }
@@ -145,9 +177,11 @@ class _AuthGate extends ConsumerWidget {
           ref.watch(referenceDataRefreshProvider);
         }
         if (user == null) {
-          return Scaffold(
-            appBar: AppBar(title: const Text('MainStnd')),
-            body: const Center(child: LoginScreen()),
+          // No AppBar: the LoginScreen paints one continuous background
+          // from the status-bar area down, with its own branding.
+          return const Scaffold(
+            backgroundColor: AppColors.loginBackground,
+            body: LoginScreen(),
           );
         }
         // Email/password users must verify their email before anything
@@ -163,8 +197,12 @@ class _AuthGate extends ConsumerWidget {
           return verifiedAsync.when(
             data: (verified) {
               if (!verified) {
+                // No AppBar: VerifyEmailScreen paints one continuous
+                // background with its own branding, like LoginScreen.
+                // T-315: the guarded sign-out hook stays wired so
+                // scheduled notifications cancel before the wipe.
                 return Scaffold(
-                  appBar: AppBar(title: const Text('MainStnd')),
+                  backgroundColor: AppColors.loginBackground,
                   body: Center(
                     child: VerifyEmailScreen(
                       uid: user.uid,
@@ -221,9 +259,11 @@ class _AuthGate extends ConsumerWidget {
     return usernameAsync.when(
       data: (username) {
         if (username == null || username.isEmpty) {
+          // No AppBar: UsernameScreen paints one continuous background
+          // with its own branding, like LoginScreen.
           return Scaffold(
-            appBar: AppBar(title: const Text('MainStnd')),
-            body: Center(child: UsernameScreen(uid: uid)),
+            backgroundColor: AppColors.loginBackground,
+            body: UsernameScreen(uid: uid),
           );
         }
         // Keyed by uid so a sign-in change remounts (fresh coordinators,
@@ -430,6 +470,12 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
   /// coordinator itself joins repeated starts into one run.
   late final RestoreCoordinator _restoreCoordinator;
 
+  /// Defense-in-depth guard for automatic Firestore one-shots (reconcile,
+  /// pulls). Session-scoped: a fresh instance per sign-in means scopes
+  /// never leak across users. Skipped runs are safe no-ops (watermarks
+  /// persist; schedulers re-read live state on the next trigger).
+  final FirestoreRateLimiter _rateLimiter = FirestoreRateLimiter();
+
   @override
   void initState() {
     super.initState();
@@ -489,11 +535,31 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
     // Signed-out states never reach this widget (see _AuthGate), so a
     // restore always starts for exactly one authenticated uid.
     _restoreCoordinator.start(widget.uid);
+    // T-402: killed-session recovery. A clean stop always finalizes,
+    // so any ride still marked recording is an orphan from a dead
+    // session — mark it interrupted. Only when no recording service
+    // is running (a live service means the session survived). What
+    // happens next is the rider's explicit choice in the Rides tab,
+    // never automatic here.
+    unawaited(_recoverInterruptedRides());
     _coordinator = SyncDrainCoordinator(
       drain: () =>
           ref.read(syncQueueProcessorProvider).processPending(widget.uid),
       localWriteTrigger: ref.read(syncTriggerProvider),
-      onPull: () => _pullCoordinator.pullForUid(widget.uid),
+      // Inbound pulls are idempotent re-reads: a skipped pull loses
+      // nothing (watermarks persist) and the next trigger re-evaluates.
+      // The outbound drain above is NEVER gated — queued writes must not
+      // be delayed by this guard.
+      onPull: () {
+        if (!_rateLimiter.tryAcquire(
+          scope: widget.uid,
+          operation: FirestoreRateOps.pull,
+        )) {
+          debugPrint('pull skipped by rate limiter');
+          return Future.value();
+        }
+        return _pullCoordinator.pullForUid(widget.uid);
+      },
     );
     _coordinator.start();
     // T-315: post-write trigger doubling as the reminder trigger — every
@@ -521,6 +587,20 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
     unawaited(_reconcileReminders());
   }
 
+  /// T-402 killed-session recovery for this session (see initState).
+  /// Never throws: a failed check leaves last session's rows exactly
+  /// as they were for the next launch.
+  Future<void> _recoverInterruptedRides() async {
+    try {
+      if (await FlutterForegroundTask.isRunningService) return;
+      await ref.read(rideRepositoryProvider).recoverInterruptedRides();
+      if (!mounted) return;
+      ref.invalidate(interruptedRidesProvider);
+    } catch (e) {
+      debugPrint('T-402 recovery skipped: $e');
+    }
+  }
+
   /// Gathers desired reminders for this session from current providers
   /// and reconciles them through the reminder scheduler (T-315).
   ///
@@ -531,8 +611,17 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
   /// bikes, cancel everything".
   /// Delegates to the top-level [reconcileRemindersFor] so the bike-list
   /// home (settings entry, purchase saves) can trigger the same run.
+  /// Automatic triggers pass through the rate limiter; explicit user
+  /// saves call [reconcileRemindersFor] directly and are never throttled.
   Future<void> _reconcileReminders() {
     if (!mounted) return Future.value();
+    if (!_rateLimiter.tryAcquire(
+      scope: widget.uid,
+      operation: FirestoreRateOps.reconcile,
+    )) {
+      debugPrint('reconcile skipped by rate limiter');
+      return Future.value();
+    }
     return reconcileRemindersFor(ref, widget.uid);
   }
 
@@ -684,44 +773,202 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
 /// and the no-bikes home (genuinely empty account): this screen means
 /// history may still be arriving. Stage text names the current work;
 /// counts are completed bikes, never fabricated percentages.
-class _RestoreProgressScreen extends StatelessWidget {
+/// Shown while the fresh-device restore runs (T-302 Slice 2).
+///
+/// Distinct on purpose from both the loading spinner (auth/stream arrival)
+/// and the no-bikes home (genuinely empty account): this screen means
+/// history may still be arriving.
+///
+/// Visual-only redesign: the restore state still drives *when* this screen
+/// shows and hides, but nothing technical (bike/document IDs, counts,
+/// stages) is displayed anymore.
+class _RestoreProgressScreen extends StatefulWidget {
   const _RestoreProgressScreen({required this.state});
 
+  /// Retained so the existing restore wiring is untouched; the UI no
+  /// longer renders any of its technical detail.
   final RestoreState state;
 
-  String get _message {
-    switch (state.stage) {
-      case RestoreStage.reference:
-        return 'Loading reference data…';
-      case RestoreStage.bikes:
-        return 'Finding your bikes…';
-      case RestoreStage.fillUps:
-        final total = state.totalBikes;
-        final done = state.completedBikes.length;
-        final bike = state.currentBikeId;
-        if (bike != null && total != null) {
-          return 'Restoring $bike… ($done of $total bikes)';
-        }
-        return 'Restoring your history…';
-      case null:
-        return 'Preparing restore…';
-    }
+  @override
+  State<_RestoreProgressScreen> createState() => _RestoreProgressScreenState();
+}
+
+class _RestoreProgressScreenState extends State<_RestoreProgressScreen>
+    with SingleTickerProviderStateMixin {
+  /// One slow loop drives the staggered tool particles; only that small
+  /// subtree rebuilds on tick, and the controller ends with this screen.
+  /// The bike itself never moves.
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 5000),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('MainStnd')),
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(_message, textAlign: TextAlign.center),
-          ],
+      backgroundColor: AppColors.loginBackground,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 16),
+                  // Top branding, consistent with the rest of the app.
+                  const Column(
+                    children: [
+                      _RestoreLogo(),
+                      SizedBox(height: 10),
+                      Text(
+                        'MainStnd',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Spacer(flex: 2),
+                  // Center: stationary bike with small maintenance tools
+                  // emerging from behind it and floating away. No card,
+                  // no spinner, no motion on the bike itself.
+                  _RestoreTools(animation: _controller),
+                  const Spacer(flex: 3),
+                  // Friendly status toward the lower portion.
+                  const Text(
+                    'Restoring your bikes...',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Getting everything ready for your ride',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: Color(0xFF9AA3AB)),
+                  ),
+                  const Spacer(),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// Stationary amber bike with small maintenance tools emerging from
+/// behind it and floating away on staggered loops.
+///
+/// One shared controller tick; the static bike icon is passed as the
+/// animation child so it is built once and never moves. No new packages.
+class _RestoreTools extends StatelessWidget {
+  const _RestoreTools({required this.animation});
+
+  final Animation<double> animation;
+
+  /// Tool, drift direction, and size. Material icons only, kept small.
+  static const _specs = [
+    _ToolSpec(Icons.build, Offset(0.8, -0.8), 17.0),
+    _ToolSpec(Icons.handyman, Offset(-0.8, -0.8), 17.0),
+    _ToolSpec(Icons.plumbing, Offset(1.0, -0.1), 16.0),
+    _ToolSpec(Icons.settings, Offset(0.7, 0.7), 18.0),
+    _ToolSpec(Icons.circle, Offset(-0.9, 0.2), 10.0),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, bike) {
+        final t = animation.value;
+        return SizedBox(
+          width: 200,
+          height: 200,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              bike!,
+              for (var i = 0; i < _specs.length; i++) _particle(t, i),
+            ],
+          ),
+        );
+      },
+      child: const Icon(Icons.two_wheeler, color: Color(0xFFFFCD00), size: 64),
+    );
+  }
+
+  /// One tool on its staggered loop: pops out small from behind the bike,
+  /// grows slightly while drifting outward, then fades away.
+  Widget _particle(double t, int index) {
+    final spec = _specs[index];
+    final p = (t + index / _specs.length) % 1.0;
+    final fadeIn = (p / 0.15).clamp(0.0, 1.0);
+    final fadeOut = 1.0 - ((p - 0.6) / 0.4).clamp(0.0, 1.0);
+    final opacity = fadeIn * fadeOut * 0.9;
+    if (opacity <= 0.01) return const SizedBox.shrink();
+    final grow = 0.55 + 0.45 * (p / 0.3).clamp(0.0, 1.0);
+    final eased = p * p * (3 - 2 * p);
+    final distance = 14.0 + 54.0 * eased;
+    return Transform.translate(
+      offset: spec.direction * distance,
+      child: Opacity(
+        opacity: opacity,
+        child: Transform.scale(
+          scale: grow,
+          child: Icon(
+            spec.icon,
+            color: const Color(0xFFD9E1EA),
+            size: spec.size,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolSpec {
+  const _ToolSpec(this.icon, this.direction, this.size);
+
+  final IconData icon;
+  final Offset direction;
+  final double size;
+}
+
+class _RestoreLogo extends StatelessWidget {
+  const _RestoreLogo();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFCD00),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: const Icon(Icons.two_wheeler, color: Color(0xFF192230), size: 28),
     );
   }
 }
@@ -777,7 +1024,7 @@ class _RestoreFailedScreen extends StatelessWidget {
 
 /// Shown when the user has no bikes. Presents Add Bike directly with a
 /// sign-out button and developer debug access.
-class _NoBikesHome extends StatelessWidget {
+class _NoBikesHome extends StatefulWidget {
   const _NoBikesHome({
     required this.uid,
     required this.updateDefaultBikeId,
@@ -793,67 +1040,201 @@ class _NoBikesHome extends StatelessWidget {
   final VoidCallback onSignOut;
 
   @override
+  State<_NoBikesHome> createState() => _NoBikesHomeState();
+}
+
+class _NoBikesHomeState extends State<_NoBikesHome>
+    with SingleTickerProviderStateMixin {
+  /// Same slow wheel rotation as the auth screens (shared widget, own
+  /// controller; only the wheel subtrees rebuild on tick).
+  late final AnimationController _wheelController;
+
+  /// Guards the Add Bike push against rapid double-taps (plain field, no
+  /// setState: nothing visual changes).
+  bool _navigating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _wheelController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 10),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _wheelController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final wheelSize = (MediaQuery.sizeOf(context).shortestSide * 0.72).clamp(
+      200.0,
+      320.0,
+    );
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('MainStnd'),
-        actions: [
-          // Developer debug access -- preserves maintenance_debug_screen.
-          IconButton(
-            icon: const Icon(Icons.bug_report),
-            tooltip: 'Debug tools',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => MaintenanceDebugScreen(uid: uid),
+      backgroundColor: AuthColors.background,
+      body: Stack(
+        children: [
+          // Same decorative wheels as the auth screens, behind the UI.
+          // Pushed toward the edges so only part of each wheel shows and
+          // neither competes with the card.
+          Positioned(
+            top: -wheelSize * 0.58,
+            right: -wheelSize * 0.58,
+            child: SpinningWheel(animation: _wheelController, size: wheelSize),
+          ),
+          Positioned(
+            bottom: -wheelSize * 0.6,
+            left: -wheelSize * 0.6,
+            child: SpinningWheel(
+              animation: _wheelController,
+              size: wheelSize * 1.15,
+            ),
+          ),
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: authCardDecoration(),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              color: AuthColors.accent,
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: const Icon(
+                              Icons.two_wheeler,
+                              color: AuthColors.onAccent,
+                              size: 32,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Welcome to MainStnd!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: AuthColors.primaryText,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Add your first bike to get started.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: AuthColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        SizedBox(
+                          height: 50,
+                          child: ElevatedButton(
+                            onPressed: () async {
+                              if (_navigating) return;
+                              _navigating = true;
+                              try {
+                                await Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => AddBikeScreen(
+                                      uid: widget.uid,
+                                      updateDefaultBikeId:
+                                          widget.updateDefaultBikeId,
+                                      // Navigation home is owned by
+                                      // AddBikeScreen itself (its own live
+                                      // context): this context may be
+                                      // unmounted by the stream emission
+                                      // the save causes.
+                                    ),
+                                  ),
+                                );
+                              } finally {
+                                _navigating = false;
+                              }
+                            },
+                            style: authPrimaryButtonStyle(),
+                            child: const Text('Add Bike'),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: widget.signingOut
+                              ? null
+                              : widget.onSignOut,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AuthColors.muted,
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.2),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: const Text('Sign out'),
+                        ),
+                        if (widget.signOutRefusal != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Text(
+                              widget.signOutRefusal!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: AuthColors.errorText,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Developer debug access without a header: subtle overlay kept
+          // clear of the card. Preserves maintenance_debug_screen.
+          Positioned(
+            top: 4,
+            right: 4,
+            child: SafeArea(
+              child: IconButton(
+                icon: const Icon(Icons.bug_report),
+                color: Colors.white.withValues(alpha: 0.6),
+                tooltip: 'Debug tools',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => MaintenanceDebugScreen(uid: widget.uid),
+                  ),
+                ),
               ),
             ),
           ),
         ],
       ),
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Welcome to MainStnd!\n\nAdd your first bike to get started.',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => AddBikeScreen(
-                    uid: uid,
-                    updateDefaultBikeId: updateDefaultBikeId,
-                    onBikeAdded: (_) => Navigator.of(context).pop(),
-                  ),
-                ),
-              ),
-              child: const Text('Add Bike'),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: signingOut ? null : onSignOut,
-              child: const Text('Sign out'),
-            ),
-            if (signOutRefusal != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12, left: 24, right: 24),
-                child: Text(
-                  signOutRefusal!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.red),
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 }
 
-/// Shown when the user already has bikes. Delegates to BikeListScreen and
-/// adds the sign-out button and developer debug access in the app bar.
+/// Shown when the user already has bikes. Renders the HomeDashboardScreen and
+/// adds the fill-up, reminder-settings, sign-out and developer debug access
+/// in the app bar. Phase-4 seams (Rides tab builder, purchase-date
+/// reconcile) stay wired here at the composition root.
 class _BikeListHome extends ConsumerStatefulWidget {
   const _BikeListHome({
     required this.uid,
@@ -942,35 +1323,8 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Bikes'),
+        title: const Text('MainStnd'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.local_gas_station),
-            tooltip: 'Log fill-up',
-            // Composition root resolves the target bike (Rules.md Section 8):
-            // _SignedInHome routes the empty-bike case elsewhere, so bikes is
-            // non-empty here; prefer the rider's default, else the first
-            // active bike. Never a sold bike (T-304 D7). When no active
-            // bike exists the D7/D8 prompt is already blocking, so offer
-            // Add Bike instead of a fill-up with no target.
-            onPressed: () {
-              final bikeId = effectiveActiveBikeId(
-                bikes: bikes,
-                defaultBikeId: defaultBikeId,
-              );
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => bikeId == null
-                      ? AddBikeScreen(
-                          uid: uid,
-                          updateDefaultBikeId: widget.updateDefaultBikeId,
-                          onBikeAdded: (_) => Navigator.of(context).pop(),
-                        )
-                      : FillUpEntryScreen(uid: uid, bikeId: bikeId),
-                ),
-              );
-            },
-          ),
           // Developer debug access.
           IconButton(
             icon: const Icon(Icons.bug_report),
@@ -1001,43 +1355,20 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          if (widget.signOutRefusal != null)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                widget.signOutRefusal!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.red),
-              ),
-            ),
-          Expanded(
-            child: BikeListScreen(
-              uid: uid,
-              defaultBikeId: defaultBikeId,
-              bikes: bikes,
-              updateDefaultBikeId: widget.updateDefaultBikeId,
-              onPurchaseDateSaved: () => reconcileRemindersFor(ref, uid),
-              // T-401: the Rides tab content. Built here because only
-              // the composition root may construct across features.
-              ridesTabBuilder: (bikeId) =>
-                  RideRecordingPanel(bikeId: bikeId),
-            ),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AddBikeScreen(
-              uid: uid,
-              updateDefaultBikeId: widget.updateDefaultBikeId,
-              onBikeAdded: (_) => Navigator.of(context).pop(),
-            ),
-          ),
-        ),
-        child: const Icon(Icons.add),
+      body: HomeDashboardScreen(
+        uid: uid,
+        bikes: bikes,
+        defaultBikeId: defaultBikeId,
+        updateDefaultBikeId: widget.updateDefaultBikeId,
+        signingOut: widget.signingOut,
+        signOutRefusal: widget.signOutRefusal,
+        onSignOut: widget.onSignOut,
+        // T-401: the Rides tab content. Built here because only
+        // the composition root may construct across features.
+        ridesTabBuilder: (bikeId) =>
+            RideRecordingPanel(bikeId: bikeId, uid: uid),
+        // T-315: purchase-date saves re-evaluate reminder schedules.
+        onPurchaseDateSaved: () => reconcileRemindersFor(ref, uid),
       ),
     );
   }
@@ -1048,6 +1379,8 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
   /// closes once the stream no longer needs resolution.
   Future<void> _showResolutionDialog(BuildContext context) async {
     final uid = widget.uid;
+    // Guards the Add Bike push against rapid double-taps.
+    var navigating = false;
 
     await showDialog<void>(
       context: context,
@@ -1104,21 +1437,24 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
           ),
           actions: [
             TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).push(
-                  MaterialPageRoute(
-                    builder: (_) => AddBikeScreen(
-                      uid: uid,
-                      updateDefaultBikeId: widget.updateDefaultBikeId,
-                      // AddBike sets the new bike as default; then close
-                      // the resolution prompt behind it.
-                      onBikeAdded: (_) {
-                        Navigator.of(dialogContext).pop();
-                        Navigator.of(dialogContext).pop();
-                      },
+              onPressed: () async {
+                if (navigating) return;
+                navigating = true;
+                try {
+                  await Navigator.of(dialogContext).push(
+                    MaterialPageRoute(
+                      builder: (_) => AddBikeScreen(
+                        uid: uid,
+                        updateDefaultBikeId: widget.updateDefaultBikeId,
+                        // AddBike sets the new bike as default, then pops
+                        // itself home (its own live context), which also
+                        // closes this prompt behind it.
+                      ),
                     ),
-                  ),
-                );
+                  );
+                } finally {
+                  navigating = false;
+                }
               },
               child: const Text('Add new bike'),
             ),

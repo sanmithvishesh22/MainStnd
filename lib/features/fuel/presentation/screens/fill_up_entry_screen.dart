@@ -22,10 +22,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../domain/mileage_calculator.dart';
 import '../../domain/models/fill_up.dart';
 import '../../domain/ocr/ocr_suggestions.dart';
 import '../providers/fuel_providers.dart';
+import '../../../../core/bikes/bike_repository.dart';
 
 /// Test seam for receipt capture. Production picks one image from the gallery
 /// via image_picker: the Android photo picker needs no runtime permission
@@ -42,7 +42,13 @@ final receiptImagePickerProvider = Provider<Future<String?> Function()>((ref) {
 });
 
 class FillUpEntryScreen extends ConsumerStatefulWidget {
-  const FillUpEntryScreen({super.key, required this.uid, required this.bikeId});
+  const FillUpEntryScreen({
+    super.key,
+    required this.uid,
+    required this.bikeId,
+    this.bikes,
+    this.defaultBikeId,
+  });
 
   final String uid;
 
@@ -51,6 +57,16 @@ class FillUpEntryScreen extends ConsumerStatefulWidget {
   /// Maintenance providers (Rules.md Section 8): cross-feature composition
   /// lives in main.dart, which already guarantees a non-empty bike list here.
   final String bikeId;
+
+  /// The rider's bikes for the in-screen selector. Optional: null (or empty)
+  /// keeps the historical behavior — the form always targets [bikeId] and no
+  /// selector is shown. Supplied by callers that already hold the list.
+  final List<Bike>? bikes;
+
+  /// The persisted default, used only to label the default row and to fall
+  /// back when [bikeId] is no longer in [bikes]. Never written by this
+  /// screen: selection here is local to this fill-up.
+  final String? defaultBikeId;
 
   @override
   ConsumerState<FillUpEntryScreen> createState() => _FillUpEntryScreenState();
@@ -64,6 +80,66 @@ class _FillUpEntryScreenState extends ConsumerState<FillUpEntryScreen> {
   bool _odometerWasReset = false;
   DateTime? _ocrDate; // set only if OCR read a date; else save uses now().
   bool _busy = false;
+
+  /// True after a scan populated one or more fields, until the next scan
+  /// or save attempt. Drives the lightweight "filled from receipt" banner;
+  /// never locks the fields, which stay fully editable.
+  bool _ocrPopulated = false;
+
+  /// Locally selected bike for THIS fill-up. Null means "no selector":
+  /// every path falls back to [FillUpEntryScreen.bikeId]. Initialized once
+  /// in [initState] and never silently changed afterwards.
+  String? _selectedBikeId;
+
+  @override
+  void initState() {
+    super.initState();
+    final bikes = widget.bikes;
+    if (bikes == null || bikes.isEmpty) return;
+    // A sold initial bike is treated as unavailable: fall back to the
+    // existing active/default-bike resolution (which never returns sold,
+    // and null when nothing is eligible) rather than targeting sold.
+    final initialOk = bikes.any(
+      (b) => b.bikeId == widget.bikeId && b.status != BikeStatus.sold,
+    );
+    if (initialOk) {
+      _selectedBikeId = widget.bikeId;
+    } else {
+      _selectedBikeId =
+          effectiveActiveBikeId(bikes: bikes, defaultBikeId: widget.defaultBikeId);
+    }
+  }
+
+  /// Eligible (non-sold) bikes for the selector. Empty when the selector
+  /// is hidden or when nothing is eligible.
+  List<Bike> get _eligibleBikes {
+    final bikes = widget.bikes;
+    if (bikes == null) return const [];
+    return availableBikes(bikes);
+  }
+
+  /// The bike this fill-up will be saved against. Always explicit: the
+  /// local selection when the selector is shown, else the composition
+  /// root's resolved bike.
+  String get _effectiveBikeId => _selectedBikeId ?? widget.bikeId;
+
+  bool get _showSelector =>
+      widget.bikes != null && widget.bikes!.isNotEmpty;
+
+  /// Display name without any provider: registration first, else the
+  /// catalog vehicle id. Matches the dashboard tile fallback language.
+  String _bikeLabel(String bikeId) {
+    final bikes = widget.bikes;
+    if (bikes == null) return bikeId;
+    for (final bike in bikes) {
+      if (bike.bikeId == bikeId) {
+        final reg = bike.registrationNumber;
+        if (reg != null && reg.isNotEmpty) return reg;
+        return bike.vehicleId;
+      }
+    }
+    return bikeId;
+  }
 
   @override
   void dispose() {
@@ -80,22 +156,19 @@ class _FillUpEntryScreenState extends ConsumerState<FillUpEntryScreen> {
     return t.isEmpty ? null : double.tryParse(t);
   }
 
-  bool get _canSave => (_litres ?? 0) > 0 && (_odometer ?? -1) >= 0;
+  bool get _canSave =>
+      (_litres ?? 0) > 0 &&
+      (_odometer ?? -1) >= 0 &&
+      // No eligible bike (all sold): nothing valid to save against.
+      (!_showSelector || _selectedBikeId != null);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('New fill-up'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.calculate),
-            tooltip: 'Mileage history',
-            onPressed: () => _showMileage(context),
-          ),
-        ],
       ),
-      body: _buildForm(context, widget.bikeId),
+      body: _buildForm(context, _effectiveBikeId),
     );
   }
 
@@ -103,6 +176,54 @@ class _FillUpEntryScreenState extends ConsumerState<FillUpEntryScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (_showSelector) ...[
+          const Text(
+            'Bike',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          const SizedBox(height: 4),
+          InkWell(
+            borderRadius: BorderRadius.circular(4),
+            onTap: _busy ? null : _showBikeSelector,
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                suffixIcon: Icon(Icons.arrow_drop_down),
+              ),
+              child: Text(
+                _bikeLabel(_effectiveBikeId),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (_showSelector && _selectedBikeId == null)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 16),
+            child: Text(
+              'No active bike available. Sold bikes cannot take fill-ups.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey),
+            ),
+          ),
+        if (_ocrPopulated)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Row(
+              children: [
+                Icon(Icons.auto_awesome, size: 16, color: Colors.grey),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Filled from receipt — please review.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ),
+              ],
+            ),
+          ),
         OutlinedButton.icon(
           onPressed: _busy ? null : _scan,
           icon: const Icon(Icons.document_scanner_outlined),
@@ -174,25 +295,52 @@ class _FillUpEntryScreenState extends ConsumerState<FillUpEntryScreen> {
   /// Pick a receipt photo and run the existing on-device OCR service, then
   /// pre-fill the editable fields. Unreadable receipts leave the form as plain
   /// manual entry — no error state (D206-27/31).
+  ///
+  /// Scan never saves: recognized fields only pre-fill the editable form,
+  /// the rider reviews/corrects, and persistence happens solely through
+  /// the explicit Save confirmation. Cancellation is silent; picker and
+  /// engine failures surface a generic message while the form stays intact.
   Future<void> _scan() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _ocrPopulated = false;
+    });
     try {
       final pick = ref.read(receiptImagePickerProvider);
       String? path;
       try {
         path = await pick();
       } catch (_) {
-        path = null; // picker/platform failure -> fall back to manual entry
+        // Picker/platform failure: form untouched, rider enters manually.
+        if (mounted) {
+          _snack('Could not open the image picker. Enter the fill-up manually.');
+        }
+        return;
       }
+      // Cancellation is intentional: no message, no state change.
       if (path == null) return;
 
-      final suggestions = await ref
-          .read(fuelOcrServiceProvider)
-          .processPhoto(imagePath: path, type: FuelPhotoType.receipt);
+      final service = ref.read(fuelOcrServiceProvider);
+      service.onEngineError = (_) {
+        if (mounted) {
+          _snack('Could not run text recognition. Enter the fill-up manually.');
+        }
+      };
+      FuelOcrSuggestions suggestions;
+      try {
+        suggestions = await service.processPhoto(
+          imagePath: path,
+          type: FuelPhotoType.receipt,
+        );
+      } finally {
+        service.onEngineError = null;
+      }
       if (!mounted) return;
 
       if (suggestions.isEmpty) {
-        _snack('No details detected — enter the fill-up manually.');
+        _snack(
+          'No receipt details recognized. Enter the fill-up manually.',
+        );
         return;
       }
 
@@ -205,12 +353,76 @@ class _FillUpEntryScreenState extends ConsumerState<FillUpEntryScreen> {
         if (c != null) _costCtrl.text = _trimNum(c);
         // Date pre-fills the saved timestamp; tank-full is NEVER auto-set from
         // the gauge hint (D206-15) — the rider confirms it.
-        if (suggestions.date?.value != null) _ocrDate = suggestions.date!.value;
+        if (suggestions.date?.value != null) {
+          _ocrDate = suggestions.date!.value;
+        }
+        _ocrPopulated = true;
       });
       _snack('Filled from receipt — review and save.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Local bike selector. Lists ONLY eligible (non-sold) bikes through the
+  /// shared [availableBikes] filter — the same enforcement point as the
+  /// dashboard selector. Picking one only changes [_selectedBikeId] for
+  /// THIS fill-up — the persisted default is never written here.
+  Future<void> _showBikeSelector() async {
+    final eligible = _eligibleBikes;
+    if (widget.bikes == null || widget.bikes!.isEmpty) return;
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text(
+                'Select bike',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+            Flexible(
+              child: eligible.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'No active bikes available.',
+                        textAlign: TextAlign.center,
+                      ),
+                    )
+                  : ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final bike in eligible)
+                          ListTile(
+                            title: Text(
+                              _bikeLabel(bike.bikeId),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: bike.bikeId == widget.defaultBikeId
+                                ? const Text('Default')
+                                : null,
+                            trailing: bike.bikeId == _effectiveBikeId
+                                ? const Icon(Icons.check)
+                                : const Icon(Icons.chevron_right),
+                            onTap: () =>
+                                Navigator.of(sheetContext).pop(bike.bikeId),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    setState(() => _selectedBikeId = selected);
   }
 
   /// Explicit confirmation, then exactly one FillUpRepository.create(). The
@@ -222,6 +434,7 @@ class _FillUpEntryScreenState extends ConsumerState<FillUpEntryScreen> {
           builder: (_) => AlertDialog(
             title: const Text('Confirm fill-up'),
             content: Text(
+              'Bike: ${_bikeLabel(bikeId)}\n'
               'Odometer: ${_odometer!} km\n'
               'Litres: ${_litres!.toStringAsFixed(2)}\n'
               'Cost: ${_cost == null ? '—' : '₹${_trimNum(_cost!)}'}\n'
@@ -242,7 +455,10 @@ class _FillUpEntryScreenState extends ConsumerState<FillUpEntryScreen> {
         false;
     if (!confirmed || !mounted) return;
 
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _ocrPopulated = false;
+    });
     try {
       await ref
           .read(fillUpRepositoryProvider)
@@ -262,57 +478,15 @@ class _FillUpEntryScreenState extends ConsumerState<FillUpEntryScreen> {
       if (!context.mounted) return;
       _snack('Fill-up saved — it will sync when back online.');
       if (!context.mounted) return;
-      Navigator.maybePop(context);
+      // True signals callers to refresh fuel sections; cancel/back paths
+      // below return no result. Never true on failed saves (we returned).
+      Navigator.maybePop(context, true);
     } catch (e) {
       // Real validation failures (e.g. odometer decreased, T-202) must surface.
       if (!mounted) return;
       setState(() => _busy = false);
       _snack('Could not save: $e');
     }
-  }
-
-  Future<void> _showMileage(BuildContext context) async {
-    final repo = ref.read(fillUpRepositoryProvider);
-    const calc = MileageCalculator();
-    final fillUps = await repo.readByBike(widget.bikeId);
-    if (!mounted) return;
-    final latest = calc.latestKmPerLitre(fillUps);
-    final intervals = calc.intervals(fillUps);
-    if (!context.mounted) return;
-    showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Mileage (full-to-full)'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                latest != null
-                    ? '${latest.toStringAsFixed(2)} km/L (latest)'
-                    : 'Log two full tanks to compute mileage.',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              for (final i in intervals)
-                Text(
-                  '${i.startOdometerKm}–${i.endOdometerKm} km: '
-                  '${i.kmPerLitre.toStringAsFixed(2)} km/L',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
   }
 
   void _snack(String message) => ScaffoldMessenger.of(

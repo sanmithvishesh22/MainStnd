@@ -8101,6 +8101,17 @@ class $RidesTable extends Rides with TableInfo<$RidesTable, RideRow> {
     type: DriftSqlType.double,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _trackBlobMeta = const VerificationMeta(
+    'trackBlob',
+  );
+  @override
+  late final GeneratedColumn<String> trackBlob = GeneratedColumn<String>(
+    'track_blob',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _pointCountMeta = const VerificationMeta(
     'pointCount',
   );
@@ -8170,6 +8181,7 @@ class $RidesTable extends Rides with TableInfo<$RidesTable, RideRow> {
     startedAt,
     endedAt,
     distanceKm,
+    trackBlob,
     pointCount,
     pendingSync,
     updatedAt,
@@ -8227,6 +8239,12 @@ class $RidesTable extends Rides with TableInfo<$RidesTable, RideRow> {
       context.handle(
         _distanceKmMeta,
         distanceKm.isAcceptableOrUnknown(data['distance_km']!, _distanceKmMeta),
+      );
+    }
+    if (data.containsKey('track_blob')) {
+      context.handle(
+        _trackBlobMeta,
+        trackBlob.isAcceptableOrUnknown(data['track_blob']!, _trackBlobMeta),
       );
     }
     if (data.containsKey('point_count')) {
@@ -8300,6 +8318,10 @@ class $RidesTable extends Rides with TableInfo<$RidesTable, RideRow> {
         DriftSqlType.double,
         data['${effectivePrefix}distance_km'],
       ),
+      trackBlob: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}track_blob'],
+      ),
       pointCount: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}point_count'],
@@ -8354,6 +8376,13 @@ class RideRow extends DataClass implements Insertable<RideRow> {
   /// until finalization.
   final double? distanceKm;
 
+  /// Compressed track blob (T-403): base64 of the gzipped JSON point
+  /// track, written once at finalization alongside [distanceKm].
+  /// Null until finalization. The points table stays the replay
+  /// source (T-403 D1); this column is only the pushed transport, so
+  /// it is never read back for display or recomputation.
+  final String? trackBlob;
+
   /// Denormalized point count, maintained in the same transaction as
   /// point inserts. Powers orphan detection and the T-401 point-count
   /// check without counting rows; the points table stays authoritative
@@ -8383,6 +8412,7 @@ class RideRow extends DataClass implements Insertable<RideRow> {
     required this.startedAt,
     this.endedAt,
     this.distanceKm,
+    this.trackBlob,
     required this.pointCount,
     required this.pendingSync,
     required this.updatedAt,
@@ -8401,6 +8431,9 @@ class RideRow extends DataClass implements Insertable<RideRow> {
     }
     if (!nullToAbsent || distanceKm != null) {
       map['distance_km'] = Variable<double>(distanceKm);
+    }
+    if (!nullToAbsent || trackBlob != null) {
+      map['track_blob'] = Variable<String>(trackBlob);
     }
     map['point_count'] = Variable<int>(pointCount);
     map['pending_sync'] = Variable<bool>(pendingSync);
@@ -8426,6 +8459,9 @@ class RideRow extends DataClass implements Insertable<RideRow> {
       distanceKm: distanceKm == null && nullToAbsent
           ? const Value.absent()
           : Value(distanceKm),
+      trackBlob: trackBlob == null && nullToAbsent
+          ? const Value.absent()
+          : Value(trackBlob),
       pointCount: Value(pointCount),
       pendingSync: Value(pendingSync),
       updatedAt: Value(updatedAt),
@@ -8448,6 +8484,7 @@ class RideRow extends DataClass implements Insertable<RideRow> {
       startedAt: serializer.fromJson<DateTime>(json['startedAt']),
       endedAt: serializer.fromJson<DateTime?>(json['endedAt']),
       distanceKm: serializer.fromJson<double?>(json['distanceKm']),
+      trackBlob: serializer.fromJson<String?>(json['trackBlob']),
       pointCount: serializer.fromJson<int>(json['pointCount']),
       pendingSync: serializer.fromJson<bool>(json['pendingSync']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
@@ -8467,6 +8504,7 @@ class RideRow extends DataClass implements Insertable<RideRow> {
       'startedAt': serializer.toJson<DateTime>(startedAt),
       'endedAt': serializer.toJson<DateTime?>(endedAt),
       'distanceKm': serializer.toJson<double?>(distanceKm),
+      'trackBlob': serializer.toJson<String?>(trackBlob),
       'pointCount': serializer.toJson<int>(pointCount),
       'pendingSync': serializer.toJson<bool>(pendingSync),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
@@ -8484,6 +8522,7 @@ class RideRow extends DataClass implements Insertable<RideRow> {
     DateTime? startedAt,
     Value<DateTime?> endedAt = const Value.absent(),
     Value<double?> distanceKm = const Value.absent(),
+    Value<String?> trackBlob = const Value.absent(),
     int? pointCount,
     bool? pendingSync,
     DateTime? updatedAt,
@@ -8496,6 +8535,7 @@ class RideRow extends DataClass implements Insertable<RideRow> {
     startedAt: startedAt ?? this.startedAt,
     endedAt: endedAt.present ? endedAt.value : this.endedAt,
     distanceKm: distanceKm.present ? distanceKm.value : this.distanceKm,
+    trackBlob: trackBlob.present ? trackBlob.value : this.trackBlob,
     pointCount: pointCount ?? this.pointCount,
     pendingSync: pendingSync ?? this.pendingSync,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -8514,6 +8554,7 @@ class RideRow extends DataClass implements Insertable<RideRow> {
       distanceKm: data.distanceKm.present
           ? data.distanceKm.value
           : this.distanceKm,
+      trackBlob: data.trackBlob.present ? data.trackBlob.value : this.trackBlob,
       pointCount: data.pointCount.present
           ? data.pointCount.value
           : this.pointCount,
@@ -8539,6 +8580,7 @@ class RideRow extends DataClass implements Insertable<RideRow> {
           ..write('startedAt: $startedAt, ')
           ..write('endedAt: $endedAt, ')
           ..write('distanceKm: $distanceKm, ')
+          ..write('trackBlob: $trackBlob, ')
           ..write('pointCount: $pointCount, ')
           ..write('pendingSync: $pendingSync, ')
           ..write('updatedAt: $updatedAt, ')
@@ -8556,6 +8598,7 @@ class RideRow extends DataClass implements Insertable<RideRow> {
     startedAt,
     endedAt,
     distanceKm,
+    trackBlob,
     pointCount,
     pendingSync,
     updatedAt,
@@ -8572,6 +8615,7 @@ class RideRow extends DataClass implements Insertable<RideRow> {
           other.startedAt == this.startedAt &&
           other.endedAt == this.endedAt &&
           other.distanceKm == this.distanceKm &&
+          other.trackBlob == this.trackBlob &&
           other.pointCount == this.pointCount &&
           other.pendingSync == this.pendingSync &&
           other.updatedAt == this.updatedAt &&
@@ -8586,6 +8630,7 @@ class RidesCompanion extends UpdateCompanion<RideRow> {
   final Value<DateTime> startedAt;
   final Value<DateTime?> endedAt;
   final Value<double?> distanceKm;
+  final Value<String?> trackBlob;
   final Value<int> pointCount;
   final Value<bool> pendingSync;
   final Value<DateTime> updatedAt;
@@ -8599,6 +8644,7 @@ class RidesCompanion extends UpdateCompanion<RideRow> {
     this.startedAt = const Value.absent(),
     this.endedAt = const Value.absent(),
     this.distanceKm = const Value.absent(),
+    this.trackBlob = const Value.absent(),
     this.pointCount = const Value.absent(),
     this.pendingSync = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -8613,6 +8659,7 @@ class RidesCompanion extends UpdateCompanion<RideRow> {
     required DateTime startedAt,
     this.endedAt = const Value.absent(),
     this.distanceKm = const Value.absent(),
+    this.trackBlob = const Value.absent(),
     this.pointCount = const Value.absent(),
     this.pendingSync = const Value.absent(),
     required DateTime updatedAt,
@@ -8631,6 +8678,7 @@ class RidesCompanion extends UpdateCompanion<RideRow> {
     Expression<DateTime>? startedAt,
     Expression<DateTime>? endedAt,
     Expression<double>? distanceKm,
+    Expression<String>? trackBlob,
     Expression<int>? pointCount,
     Expression<bool>? pendingSync,
     Expression<DateTime>? updatedAt,
@@ -8645,6 +8693,7 @@ class RidesCompanion extends UpdateCompanion<RideRow> {
       if (startedAt != null) 'started_at': startedAt,
       if (endedAt != null) 'ended_at': endedAt,
       if (distanceKm != null) 'distance_km': distanceKm,
+      if (trackBlob != null) 'track_blob': trackBlob,
       if (pointCount != null) 'point_count': pointCount,
       if (pendingSync != null) 'pending_sync': pendingSync,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -8662,6 +8711,7 @@ class RidesCompanion extends UpdateCompanion<RideRow> {
     Value<DateTime>? startedAt,
     Value<DateTime?>? endedAt,
     Value<double?>? distanceKm,
+    Value<String?>? trackBlob,
     Value<int>? pointCount,
     Value<bool>? pendingSync,
     Value<DateTime>? updatedAt,
@@ -8676,6 +8726,7 @@ class RidesCompanion extends UpdateCompanion<RideRow> {
       startedAt: startedAt ?? this.startedAt,
       endedAt: endedAt ?? this.endedAt,
       distanceKm: distanceKm ?? this.distanceKm,
+      trackBlob: trackBlob ?? this.trackBlob,
       pointCount: pointCount ?? this.pointCount,
       pendingSync: pendingSync ?? this.pendingSync,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -8706,6 +8757,9 @@ class RidesCompanion extends UpdateCompanion<RideRow> {
     }
     if (distanceKm.present) {
       map['distance_km'] = Variable<double>(distanceKm.value);
+    }
+    if (trackBlob.present) {
+      map['track_blob'] = Variable<String>(trackBlob.value);
     }
     if (pointCount.present) {
       map['point_count'] = Variable<int>(pointCount.value);
@@ -8739,6 +8793,7 @@ class RidesCompanion extends UpdateCompanion<RideRow> {
           ..write('startedAt: $startedAt, ')
           ..write('endedAt: $endedAt, ')
           ..write('distanceKm: $distanceKm, ')
+          ..write('trackBlob: $trackBlob, ')
           ..write('pointCount: $pointCount, ')
           ..write('pendingSync: $pendingSync, ')
           ..write('updatedAt: $updatedAt, ')
@@ -14302,6 +14357,7 @@ typedef $$RidesTableCreateCompanionBuilder =
       required DateTime startedAt,
       Value<DateTime?> endedAt,
       Value<double?> distanceKm,
+      Value<String?> trackBlob,
       Value<int> pointCount,
       Value<bool> pendingSync,
       required DateTime updatedAt,
@@ -14317,6 +14373,7 @@ typedef $$RidesTableUpdateCompanionBuilder =
       Value<DateTime> startedAt,
       Value<DateTime?> endedAt,
       Value<double?> distanceKm,
+      Value<String?> trackBlob,
       Value<int> pointCount,
       Value<bool> pendingSync,
       Value<DateTime> updatedAt,
@@ -14360,6 +14417,11 @@ class $$RidesTableFilterComposer extends Composer<_$AppDatabase, $RidesTable> {
 
   ColumnFilters<double> get distanceKm => $composableBuilder(
     column: $table.distanceKm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get trackBlob => $composableBuilder(
+    column: $table.trackBlob,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14428,6 +14490,11 @@ class $$RidesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get trackBlob => $composableBuilder(
+    column: $table.trackBlob,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get pointCount => $composableBuilder(
     column: $table.pointCount,
     builder: (column) => ColumnOrderings(column),
@@ -14482,6 +14549,9 @@ class $$RidesTableAnnotationComposer
     column: $table.distanceKm,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get trackBlob =>
+      $composableBuilder(column: $table.trackBlob, builder: (column) => column);
 
   GeneratedColumn<int> get pointCount => $composableBuilder(
     column: $table.pointCount,
@@ -14541,6 +14611,7 @@ class $$RidesTableTableManager
                 Value<DateTime> startedAt = const Value.absent(),
                 Value<DateTime?> endedAt = const Value.absent(),
                 Value<double?> distanceKm = const Value.absent(),
+                Value<String?> trackBlob = const Value.absent(),
                 Value<int> pointCount = const Value.absent(),
                 Value<bool> pendingSync = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -14554,6 +14625,7 @@ class $$RidesTableTableManager
                 startedAt: startedAt,
                 endedAt: endedAt,
                 distanceKm: distanceKm,
+                trackBlob: trackBlob,
                 pointCount: pointCount,
                 pendingSync: pendingSync,
                 updatedAt: updatedAt,
@@ -14569,6 +14641,7 @@ class $$RidesTableTableManager
                 required DateTime startedAt,
                 Value<DateTime?> endedAt = const Value.absent(),
                 Value<double?> distanceKm = const Value.absent(),
+                Value<String?> trackBlob = const Value.absent(),
                 Value<int> pointCount = const Value.absent(),
                 Value<bool> pendingSync = const Value.absent(),
                 required DateTime updatedAt,
@@ -14582,6 +14655,7 @@ class $$RidesTableTableManager
                 startedAt: startedAt,
                 endedAt: endedAt,
                 distanceKm: distanceKm,
+                trackBlob: trackBlob,
                 pointCount: pointCount,
                 pendingSync: pendingSync,
                 updatedAt: updatedAt,

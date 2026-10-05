@@ -137,6 +137,20 @@ String? effectiveActiveBikeId({
   return active.first.bikeId;
 }
 
+/// Whether a fill-up odometer reading should replace a bike's persisted
+/// odometer.
+///
+/// True only when the reading is strictly greater: equal readings leave the
+/// stored value untouched (no useless write) and lower readings never roll
+/// the odometer backwards (a reset/replacement starts a new fill-up series
+/// via [FillUp.odometerWasReset], it does not rewind the bike).
+bool shouldSyncOdometer({
+  required int currentOdometer,
+  required int fillUpOdometerKm,
+}) {
+  return fillUpOdometerKm > currentOdometer;
+}
+
 /// Reads and writes `users/{userId}/bikes/`.
 class BikeRepository {
   BikeRepository({FirebaseFirestore? firestore})
@@ -184,6 +198,41 @@ class BikeRepository {
     return _collection(
       uid,
     ).doc(bikeId).update({'status': BikeStatus.sold.name});
+  }
+
+  /// Synchronizes the bike's odometer from a newly saved fill-up reading.
+  ///
+  /// Reads the bike document, compares its persisted `currentOdometer`
+  /// against [odometerKm] with [shouldSyncOdometer], and issues a
+  /// field-only `currentOdometer` update only when the reading is newer.
+  /// Equal or lower readings are a no-op: the odometer never rolls
+  /// backwards (resets start a new fill-up series, they do not rewind the
+  /// bike). A missing bike document or a missing stored reading is also a
+  /// no-op — the fill-up itself is already saved by the time this runs.
+  ///
+  /// Only this bike's document is touched. Ownership and monotonicity are
+  /// additionally enforced by `firestore.rules` (owner-only update,
+  /// `currentOdometer` never decreases). Direct Firestore write,
+  /// online-only, like [markSold]/[updatePurchaseDate]: no queue entry is
+  /// produced — the next stream emission carries the new reading to every
+  /// watcher.
+  Future<void> updateCurrentOdometer({
+    required String uid,
+    required String bikeId,
+    required int odometerKm,
+  }) async {
+    final ref = _collection(uid).doc(bikeId);
+    final data = (await ref.get()).data();
+    if (data == null) return;
+    final current = (data['currentOdometer'] as num?)?.toInt();
+    if (current == null) return;
+    if (!shouldSyncOdometer(
+      currentOdometer: current,
+      fillUpOdometerKm: odometerKm,
+    )) {
+      return;
+    }
+    await ref.update({'currentOdometer': odometerKm});
   }
 
   /// Sets or clears the bike's purchase date (T-314).

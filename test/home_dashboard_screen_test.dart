@@ -1,0 +1,544 @@
+// Dashboard carousel/selector/history navigation tests.
+//
+// The dashboard keeps every functional contract through its visual reskin:
+// bike selection via the "View all bikes" sheet (sold excluded), detail
+// with both Phase-4 seams via carousel page tap, per-bike fill-up history
+// via the fuel stat, purchase-date reconciliation surface intact.
+//
+// Fixed-frame settling: the background wheels rotate infinitely, so
+// pumpAndSettle would time out by design (same pattern as the auth tests).
+
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mainstnd/core/bikes/bike_repository.dart';
+import 'package:mainstnd/core/database/app_database.dart';
+import 'package:mainstnd/core/database/database_provider.dart';
+import 'package:mainstnd/features/fuel/data/fill_up_repository.dart';
+import 'package:mainstnd/features/fuel/domain/models/fill_up.dart';
+import 'package:mainstnd/features/maintenance/domain/models/vehicle_document.dart';
+import 'package:mainstnd/features/maintenance/domain/models/service_record.dart';
+import 'package:mainstnd/features/maintenance/domain/reminder_calculator.dart';
+import 'package:mainstnd/features/maintenance/domain/warranty_status.dart';
+import 'package:mainstnd/features/maintenance/presentation/providers/maintenance_providers.dart';
+import 'package:mainstnd/features/maintenance/presentation/screens/bike_detail_screen.dart';
+import 'package:mainstnd/home_dashboard_screen.dart';
+
+Bike _bike(String id, [BikeStatus status = BikeStatus.active]) => Bike(
+      bikeId: id,
+      vehicleId: 'vehicle-$id',
+      currentOdometer: 1000,
+      registrationNumber: 'REG-$id',
+      status: status,
+    );
+
+/// Fixed-frame settle instead of pumpAndSettle (infinite wheel animation).
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Pumps the dashboard with a captured default-bike writer. Providers that
+/// reach Drift/the network are stubbed: deterministic display names, an
+/// in-memory database for fuel reads, and an empty next-service state.
+Future<void> _pumpDashboard(
+  WidgetTester tester, {
+  required List<Bike> bikes,
+  required String? defaultBikeId,
+  required Future<void> Function(String bikeId) onSelect,
+  required AppDatabase db,
+  Widget Function(String bikeId)? ridesTabBuilder,
+  Future<void> Function()? onPurchaseDateSaved,
+}) {
+  return tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        vehicleDisplayNameProvider.overrideWith((ref, arg) => 'Name-$arg'),
+        appDatabaseProvider.overrideWithValue(db),
+        nextServiceReminderProvider.overrideWith(
+          (ref, arg) => const ServiceKnown(null),
+        ),
+        // Detail pushes from the dashboard inherit these: the active bike
+        // with empty history, so navigation lands on real content.
+        bikeStreamProvider.overrideWith(
+          (ref, key) => Stream.value(
+            bikes.firstWhere((b) => b.bikeId == key.bikeId),
+          ),
+        ),
+        serviceRecordsStreamProvider.overrideWith(
+          (ref, key) => Stream.value(const <ServiceRecord>[]),
+        ),
+        documentsStreamProvider.overrideWith(
+          (ref, key) => Stream.value(const <VehicleDocument>[]),
+        ),
+        warrantyStatusProvider.overrideWith(
+          (ref, key) => const WarrantyInfo(
+            status: WarrantyStatus(
+              coverage: WarrantyCoverage.unknown,
+              missedServiceRisk: false,
+            ),
+          ),
+        ),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: HomeDashboardScreen(
+            uid: 'uid-1',
+            bikes: bikes,
+            defaultBikeId: defaultBikeId,
+            updateDefaultBikeId: onSelect,
+            signingOut: false,
+            signOutRefusal: null,
+            onSignOut: () {},
+            ridesTabBuilder: ridesTabBuilder,
+            onPurchaseDateSaved: onPurchaseDateSaved,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Seeds two bikes with distinct fill-up records: A × 2, B × 1.
+Future<void> _seedFillUps(AppDatabase db) async {
+  final repo = FillUpRepository(db);
+  Future<void> add(String id, String bike, DateTime at, int odo) =>
+      repo.create(
+        fillUp: FillUp(
+          id: id,
+          timestamp: at,
+          litres: 10.0,
+          odometerKm: odo,
+          isFullTank: true,
+        ),
+        bikeId: bike,
+        ownerUid: 'uid-1',
+      );
+  await add('fa-1', 'A', DateTime(2026, 9, 1), 10000);
+  await add('fa-2', 'A', DateTime(2026, 9, 2), 10500);
+  await add('fb-1', 'B', DateTime(2026, 9, 3), 40000);
+}
+
+void main() {
+  late AppDatabase db;
+
+  setUp(() {
+    db = AppDatabase(NativeDatabase.memory());
+  });
+
+  tearDown(() => db.close());
+
+  testWidgets('view-all opens the My Bikes selector', (tester) async {
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'B',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+
+    // Carousel shows the default bike with its ACTIVE badge...
+    expect(find.text('ACTIVE BIKE'), findsOneWidget);
+
+    // ...and "View all bikes" opens the selector listing the bikes.
+    await tester.tap(find.text('View all bikes'));
+    await _settle(tester);
+    expect(find.text('My Bikes'), findsWidgets);
+    expect(find.text('Name-vehicle-A - REG-A'), findsOneWidget);
+    expect(find.text('Name-vehicle-B - REG-B'), findsWidgets);
+  });
+
+  testWidgets('dashboard has no standalone My Bikes section', (tester) async {
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'B',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+
+    // No section title anywhere: selection lives only in the sheet.
+    expect(find.textContaining('My Bikes ('), findsNothing);
+  });
+
+  testWidgets('Current Bike selector excludes sold bikes', (tester) async {
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('S', BikeStatus.sold)],
+      defaultBikeId: 'A',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+
+    await tester.tap(find.text('View all bikes'));
+    await _settle(tester);
+
+    // Eligible bike listed; sold bike absent from selection.
+    expect(find.text('Name-vehicle-A - REG-A'), findsWidgets);
+    expect(find.textContaining('REG-S'), findsNothing);
+  });
+
+  testWidgets('selecting a row persists it as default (A)', (tester) async {
+    final selected = <String>[];
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'B',
+      onSelect: (id) async => selected.add(id),
+      db: db,
+    );
+    await _settle(tester);
+
+    await tester.tap(find.text('View all bikes'));
+    await _settle(tester);
+    await tester.tap(find.text('Name-vehicle-A - REG-A'));
+    await _settle(tester);
+
+    expect(selected, ['A']);
+    // Returned to the dashboard: the selector sheet is gone.
+    expect(find.text('Name-vehicle-A - REG-A'), findsNothing);
+  });
+
+  testWidgets('selection changes default A -> B with no duplication', (
+    tester,
+  ) async {
+    final selected = <String>[];
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'A',
+      onSelect: (id) async => selected.add(id),
+      db: db,
+    );
+    await _settle(tester);
+
+    await tester.tap(find.text('View all bikes'));
+    await _settle(tester);
+    await tester.tap(find.text('Name-vehicle-B - REG-B'));
+    await _settle(tester);
+
+    // Exactly one persistence call, for B only: no bike created,
+    // duplicated, or deleted by selection.
+    expect(selected, ['B']);
+  });
+
+  testWidgets('dashboard resolves the newly selected bike', (tester) async {
+    // Rebuilt with defaultBikeId B (as the parent does after the stream
+    // emits the persisted default): the carousel shows B as ACTIVE.
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'B',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+
+    expect(find.text('ACTIVE BIKE'), findsOneWidget);
+    expect(find.text('Name-vehicle-B'), findsWidgets);
+  });
+
+  testWidgets('carousel page opens Bike Details with both seams', (
+    tester,
+  ) async {
+    final bikeB = _bike('B');
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), bikeB],
+      defaultBikeId: 'B',
+      onSelect: (_) async {},
+      db: db,
+      ridesTabBuilder: (_) => const Text('RIDE-CONTENT'),
+      onPurchaseDateSaved: () async {},
+    );
+    await _settle(tester);
+
+    // Tapping the carousel page opens details for the displayed bike.
+    await tester.tap(find.text('Name-vehicle-B'));
+    await _settle(tester);
+
+    // Purchase-date management (T-315 seam surface) is intact.
+    expect(find.textContaining('Purchased:'), findsOneWidget);
+
+    // The Rides tab renders the composition-root content: select the tab,
+    // then the T-401 seam output appears.
+    await tester.tap(find.text('Rides').first);
+    await _settle(tester);
+    expect(find.text('RIDE-CONTENT'), findsOneWidget);
+  });
+
+  testWidgets('fuel stat opens history for the displayed bike only', (
+    tester,
+  ) async {
+    await tester.runAsync(() => _seedFillUps(db));
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'A',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+
+    // Cluster shows A's total litres (10 + 10).
+    expect(find.text('20 L'), findsOneWidget);
+
+    await tester.tap(find.text('20 L'));
+    await _settle(tester);
+
+    expect(find.text('Fill-up History'), findsOneWidget);
+    expect(find.textContaining('10000 km'), findsOneWidget);
+    expect(find.textContaining('10500 km'), findsOneWidget);
+    expect(find.textContaining('40000 km'), findsNothing);
+  });
+
+  testWidgets('switching default changes the history target', (tester) async {
+    await tester.runAsync(() => _seedFillUps(db));
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'B',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+
+    // Cluster now shows B's total: no stale A litres.
+    expect(find.text('10 L'), findsOneWidget);
+
+    await tester.tap(find.text('10 L'));
+    await _settle(tester);
+
+    expect(find.textContaining('40000 km'), findsOneWidget);
+    expect(find.textContaining('10000 km'), findsNothing);
+  });
+
+  testWidgets('back from history returns to the same dashboard', (
+    tester,
+  ) async {
+    await tester.runAsync(() => _seedFillUps(db));
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'A',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+
+    await tester.tap(find.text('20 L'));
+    await _settle(tester);
+    expect(find.text('Fill-up History'), findsOneWidget);
+
+    await tester.pageBack();
+    await _settle(tester);
+    expect(find.text('ACTIVE BIKE'), findsOneWidget);
+  });
+
+  testWidgets('recent card renders data without an Add action', (tester) async {
+    await tester.runAsync(() => _seedFillUps(db));
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'A',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+
+    // Latest fill-up data still renders...
+    expect(find.text('Recent Fill-up'), findsOneWidget);
+    expect(find.textContaining('10,500 km'), findsOneWidget);
+    // ...but the top-right Add action is gone (no bare 'Add' anywhere;
+    // the action menu uses 'Add Bike' / 'Log Fill-up' labels).
+    expect(find.text('Add'), findsNothing);
+  });
+
+  testWidgets('saved fill-up refreshes the mounted dashboard', (tester) async {
+    final fab = find.byWidgetPredicate(
+      (w) => w is Icon && w.icon == Icons.add && w.size == 30,
+    );
+    await tester.runAsync(() => _seedFillUps(db));
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'A',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+    expect(find.textContaining('10,500 km'), findsOneWidget);
+
+    // Menu → Fill-up → entry screen (same pumpWidget, no remount).
+    await tester.tap(fab);
+    await _settle(tester);
+    await tester.tap(find.text('Fill-up'));
+    await _settle(tester);
+    expect(find.text('New fill-up'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('odometerField')), '11000');
+    await tester.enterText(find.byKey(const Key('litresField')), '9.5');
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Save fill-up'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Save fill-up'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    // Wall-clock wait: the Drift write round-trips a background isolate
+    // outside fake-async test time (same pattern as the entry-screen
+    // save tests).
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+      if (find.text('New fill-up').evaluate().isEmpty) break;
+    }
+    await _settle(tester);
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+      if (find.textContaining('11,000 km').evaluate().isNotEmpty) break;
+    }
+
+    // Returned to the dashboard and the new row renders without restart.
+    expect(find.text('New fill-up'), findsNothing);
+    expect(find.textContaining('11,000 km'), findsOneWidget);
+  });
+
+  testWidgets('BikeDetailScreen keeps both seams when pumped directly', (
+    tester,
+  ) async {
+    var purchaseSaved = false;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          vehicleDisplayNameProvider.overrideWith((ref, arg) => 'Name-$arg'),
+          appDatabaseProvider.overrideWithValue(db),
+          bikeStreamProvider.overrideWith((ref, arg) => Stream.value(_bike('B'))),
+          serviceRecordsStreamProvider.overrideWith(
+            (ref, arg) => Stream.value(const <ServiceRecord>[]),
+          ),
+          documentsStreamProvider.overrideWith(
+            (ref, arg) => Stream.value(const <VehicleDocument>[]),
+          ),
+          nextServiceReminderProvider.overrideWith(
+            (ref, arg) => const ServiceKnown(null),
+          ),
+          warrantyStatusProvider.overrideWith(
+            (ref, key) => const WarrantyInfo(
+              status: WarrantyStatus(
+                coverage: WarrantyCoverage.unknown,
+                missedServiceRisk: false,
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: BikeDetailScreen(
+              uid: 'uid-1',
+              bikeId: 'B',
+              bikeName: 'Name-vehicle-B',
+              onPurchaseDateSaved: () async => purchaseSaved = true,
+              ridesTabBuilder: (_) => const Text('RIDE-CONTENT'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _settle(tester);
+
+    // Purchase-date management (T-315 seam surface) is intact.
+    expect(find.textContaining('Purchased:'), findsOneWidget);
+
+    await tester.tap(find.text('Rides').first);
+    await _settle(tester);
+    expect(find.text('RIDE-CONTENT'), findsOneWidget);
+    expect(purchaseSaved, isFalse);
+  });
+
+  group('action overlay', () {
+    Future<void> pumpMenu(WidgetTester tester) async {
+      await _pumpDashboard(
+        tester,
+        bikes: [_bike('A'), _bike('B')],
+        defaultBikeId: 'A',
+        onSelect: (_) async {},
+        db: db,
+      );
+      await _settle(tester);
+    }
+
+    final fabAdd = find.byWidgetPredicate(
+      (w) => w is Icon && w.icon == Icons.add && w.size == 30,
+    );
+
+    testWidgets('closed state shows a single +', (tester) async {
+      await pumpMenu(tester);
+
+      expect(fabAdd, findsOneWidget);
+      expect(find.text('Fill-up'), findsNothing);
+      expect(find.byIcon(Icons.close), findsNothing);
+    });
+
+    testWidgets('tap + opens overlay with both actions', (tester) async {
+      await pumpMenu(tester);
+
+      await tester.tap(fabAdd);
+      await _settle(tester);
+
+      expect(find.byIcon(Icons.close), findsOneWidget);
+      expect(find.text('Fill-up'), findsOneWidget);
+      expect(find.text('Add Bike'), findsOneWidget);
+    });
+
+    testWidgets('tap x closes the overlay', (tester) async {
+      await pumpMenu(tester);
+
+      await tester.tap(fabAdd);
+      await _settle(tester);
+      await tester.tap(find.byIcon(Icons.close));
+      await _settle(tester);
+
+      expect(fabAdd, findsOneWidget);
+      expect(find.text('Fill-up'), findsNothing);
+    });
+
+    testWidgets('Fill-up action uses the existing entry flow', (
+      tester,
+    ) async {
+      await pumpMenu(tester);
+
+      await tester.tap(fabAdd);
+      await _settle(tester);
+      await tester.tap(find.text('Fill-up'));
+      await _settle(tester);
+
+      expect(find.text('New fill-up'), findsOneWidget);
+    });
+
+    testWidgets('Add Bike action uses the existing add flow', (tester) async {
+      await pumpMenu(tester);
+
+      await tester.tap(fabAdd);
+      await _settle(tester);
+      await tester.tap(find.text('Add Bike'));
+      await _settle(tester);
+
+      // AddBikeScreen builds with its title; navigation completed.
+      expect(find.text('Add Bike'), findsWidgets);
+    });
+  });
+}

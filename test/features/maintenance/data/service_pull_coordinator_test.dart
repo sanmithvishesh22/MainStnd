@@ -6,6 +6,7 @@
 // deterministic tie-break, single-flight, uid re-checks.
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/core/database/app_database.dart';
@@ -223,5 +224,29 @@ void main() {
 
     final metrics = await db.select(db.riderMetrics).getSingle();
     expect(metrics.servicesLogged, 2);
+  });
+
+  test('another owner metrics row does not break the recompute', () async {
+    await seedLocal();
+    await db.into(db.riderMetrics).insert(
+          RiderMetricsCompanion.insert(
+            ownerUid: 'uid-2',
+            servicesLogged: const Value(50),
+            updatedAt: DateTime(2026, 9, 1),
+          ),
+        );
+    pages['bike-1'] = [
+      RemoteServiceDoc(id: 'r9', data: _doc(updatedAt: DateTime.utc(2026, 9, 21))),
+    ];
+
+    // Must not throw "Too many elements"; uid-1 row recomputes, uid-2
+    // row is untouched.
+    await coordinator.pullForUid('uid-1');
+
+    final rows = await db.select(db.riderMetrics).get();
+    final mine = rows.singleWhere((r) => r.ownerUid == 'uid-1');
+    final theirs = rows.singleWhere((r) => r.ownerUid == 'uid-2');
+    expect(mine.servicesLogged, 2);
+    expect(theirs.servicesLogged, 50);
   });
 }

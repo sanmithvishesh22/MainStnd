@@ -66,7 +66,7 @@ void main() {
 
   test('starting again works after the first ride stops', () async {
     final first = await repo.startRide(bikeId: 'bike-1');
-    await repo.stopRide(first.id);
+    await repo.stopRide(first.id, ownerUid: 'uid-1');
 
     final second = await repo.startRide(bikeId: 'bike-1');
     expect(second.id, isNot(first.id));
@@ -133,7 +133,7 @@ void main() {
 
   test('append to a finalized ride is rejected', () async {
     final ride = await repo.startRide(bikeId: 'bike-1');
-    await repo.stopRide(ride.id);
+    await repo.stopRide(ride.id, ownerUid: 'uid-1');
 
     await expectLater(
       append(ride.id),
@@ -154,26 +154,31 @@ void main() {
     await append(ride.id);
     await append(ride.id);
 
-    final stopped = await repo.stopRide(ride.id,
-        endedAt: ts(2026, 9, 20, 11));
+    final stopped = await repo.stopRide(
+      ride.id,
+      ownerUid: 'uid-1',
+      endedAt: ts(2026, 9, 20, 11),
+    );
     expect(stopped.status, RideStatus.finalized);
     expect(stopped.endedAt, ts(2026, 9, 20, 11));
     expect(await repo.getActiveRide(), isNull);
-    // Raw points remain: no compression, deletion, or counting here.
+    // Raw points remain; T-403 finalization additionally computed
+    // figures, bumped the counter, and queued the pushes (covered in
+    // the finalization tests — this test pins the stop lifecycle).
     expect((await repo.getRidePoints(ride.id)).map((p) => p.sequence),
         [1, 2]);
   });
 
   test('stopping twice or stopping unknown is rejected', () async {
     final ride = await repo.startRide(bikeId: 'bike-1');
-    await repo.stopRide(ride.id);
+    await repo.stopRide(ride.id, ownerUid: 'uid-1');
 
     await expectLater(
-      repo.stopRide(ride.id),
+      repo.stopRide(ride.id, ownerUid: 'uid-1'),
       throwsA(isA<RideNotRecordableException>()),
     );
     await expectLater(
-      repo.stopRide('no-such-ride'),
+      repo.stopRide('no-such-ride', ownerUid: 'uid-1'),
       throwsA(isA<RideNotFoundException>()),
     );
   });
@@ -193,7 +198,7 @@ void main() {
       throwsArgumentError,
     );
     await expectLater(
-      repo.stopRide('   '),
+      repo.stopRide('   ', ownerUid: 'uid-1'),
       throwsArgumentError,
     );
     // Reads stay total: unknown ids yield null/empty, never throw.
@@ -204,7 +209,7 @@ void main() {
   test('points never leak across rides', () async {
     final first = await repo.startRide(bikeId: 'bike-1');
     await append(first.id);
-    await repo.stopRide(first.id);
+    await repo.stopRide(first.id, ownerUid: 'uid-1');
     final second = await repo.startRide(bikeId: 'bike-2');
     await append(second.id);
     await append(second.id);

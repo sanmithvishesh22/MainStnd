@@ -45,7 +45,7 @@ void main() {
     // than on construction. This is what triggers it.
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 15);
+    expect(db.schemaVersion, 16);
 
     final List<QueryRow> rows = await db
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -305,7 +305,7 @@ void main() {
     final QueryRow version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.read<int>('user_version'), 15);
+    expect(version.read<int>('user_version'), 16);
   });
 
   test('the migrated capture table enforces the CHECK constraint', () async {
@@ -371,11 +371,11 @@ void main() {
   // ---------------------------------------------------------------------------
 
   group('T-201 Slice 1 — FillUps and SyncQueueEntries schema', () {
-    test('schema version is 15 after a fresh open', () async {
+    test('schema version is 16 after a fresh open', () async {
       final AppDatabase db = openDatabase();
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 15);
+      expect(db.schemaVersion, 16);
     });
 
     test(
@@ -624,7 +624,7 @@ void main() {
         final versionRow = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(versionRow.read<int>('user_version'), 15);
+        expect(versionRow.read<int>('user_version'), 16);
       },
     );
 
@@ -731,7 +731,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 15);
+        expect(version.read<int>('user_version'), 16);
       },
     );
 
@@ -797,7 +797,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 15);
+        expect(version.read<int>('user_version'), 16);
       },
     );
   });
@@ -911,7 +911,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 15);
+        expect(version.read<int>('user_version'), 16);
       },
     );
   });
@@ -974,7 +974,7 @@ void main() {
         final version = await upgraded
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 15);
+        expect(version.read<int>('user_version'), 16);
       },
     );
   });
@@ -1038,7 +1038,7 @@ void main() {
 
       final version =
           await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 15);
+      expect(version.read<int>('user_version'), 16);
     });
   });
 
@@ -1078,7 +1078,7 @@ void main() {
       await v10.customStatement('PRAGMA user_version = 10');
       await v10.close();
 
-      // Reopening runs onUpgrade: the file says 10, the code says 15.
+      // Reopening runs onUpgrade: the file says 10, the code says 16.
       final AppDatabase upgraded = openDatabase();
       addTearDown(upgraded.close);
       await upgraded.customSelect('SELECT 1').get();
@@ -1096,7 +1096,7 @@ void main() {
 
       final version =
           await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 15);
+      expect(version.read<int>('user_version'), 16);
     });
   });
 
@@ -1116,7 +1116,7 @@ void main() {
           .map((r) => r.read<String>('name'))
           .toList();
       expect(tables, contains('service_records'));
-      expect(db.schemaVersion, 15);
+      expect(db.schemaVersion, 16);
     });
 
     test('v11 → v12 creates the table, adds the counter, keeps rows',
@@ -1148,7 +1148,7 @@ void main() {
       await v11.customStatement('PRAGMA user_version = 11');
       await v11.close();
 
-      // Reopening runs onUpgrade: the file says 11, the code says 15.
+      // Reopening runs onUpgrade: the file says 11, the code says 16.
       final AppDatabase upgraded = openDatabase();
       addTearDown(upgraded.close);
       await upgraded.customSelect('SELECT 1').get();
@@ -1175,7 +1175,7 @@ void main() {
 
       final version =
           await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 15);
+      expect(version.read<int>('user_version'), 16);
     });
   });
 
@@ -1183,7 +1183,7 @@ void main() {
   // ---------------------------------------------------------------------------
 
   group('v13 rider documents', () {
-    test('fresh open creates the table with version 15', () async {
+    test('fresh open creates the table with version 16', () async {
       final AppDatabase db = openDatabase();
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
@@ -1195,7 +1195,7 @@ void main() {
           .map((r) => r.read<String>('name'))
           .toList();
       expect(tables, contains('rider_documents'));
-      expect(db.schemaVersion, 15);
+      expect(db.schemaVersion, 16);
     });
 
     test('v12 → v13 creates the table and keeps rows', () async {
@@ -1217,7 +1217,7 @@ void main() {
       await v12.customStatement('PRAGMA user_version = 12');
       await v12.close();
 
-      // Reopening runs onUpgrade: the file says 12, the code says 15.
+      // Reopening runs onUpgrade: the file says 12, the code says 16.
       final AppDatabase upgraded = openDatabase();
       addTearDown(upgraded.close);
       await upgraded.customSelect('SELECT 1').get();
@@ -1239,7 +1239,7 @@ void main() {
 
       final version =
           await upgraded.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 15);
+      expect(version.read<int>('user_version'), 16);
     });
   });
 }

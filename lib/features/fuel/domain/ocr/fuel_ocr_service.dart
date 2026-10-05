@@ -17,6 +17,12 @@ class FuelOcrService {
   final FuelTextRecognizer _recognizer;
   final FuelOcrParser _parser;
 
+  /// Observability hook for engine failures. Unset by default (historical
+  /// behavior). The fill-up form sets it around one scan so an engine
+  /// exception can be surfaced distinctly from "text recognized but no
+  /// fields parsed". Never affects the return contract.
+  void Function(Object error)? onEngineError;
+
   /// Recognize [imagePath] and parse it as [type]. Runs immediately after a
   /// photo is captured/selected and again on retry or replacement (D206-29/33/
   /// 34) — each call is independent, so concurrent per-photo jobs don't
@@ -25,12 +31,14 @@ class FuelOcrService {
     required String imagePath,
     required FuelPhotoType type,
   }) async {
+    RecognizedText recognized;
     try {
-      final recognized = await _recognizer.recognize(imagePath);
-      return _parser.parse(recognized, type);
-    } catch (_) {
+      recognized = await _recognizer.recognize(imagePath);
+    } catch (e) {
+      onEngineError?.call(e);
       return FuelOcrSuggestions.empty;
     }
+    return _parser.parse(recognized, type);
   }
 
   /// Release the underlying recognizer's native resources.

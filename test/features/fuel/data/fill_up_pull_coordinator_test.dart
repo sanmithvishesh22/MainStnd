@@ -710,6 +710,43 @@ void main() {
       );
     });
 
+    test('another owner metrics row does not break the recompute', () async {
+      await db.into(db.riderMetrics).insert(
+            RiderMetricsCompanion.insert(
+              ownerUid: 'uid-1',
+              fillUpsLogged: const Value(0),
+              updatedAt: DateTime(2026, 9, 1),
+            ),
+          );
+      // A second signed-in-on-this-device owner (stale local rows): the
+      // recompute must scope to the pulling owner, never throw
+      // "Too many elements", and never touch the other row.
+      await db.into(db.riderMetrics).insert(
+            RiderMetricsCompanion.insert(
+              ownerUid: 'uid-2',
+              fillUpsLogged: const Value(99),
+              updatedAt: DateTime(2026, 9, 1),
+            ),
+          );
+      source.docsByBike['bike-1'] = [
+        RemoteFillUpDoc(
+          id: 'a',
+          data: _doc(litres: 1, updatedAt: t1),
+        ),
+        RemoteFillUpDoc(
+          id: 'b',
+          data: _doc(litres: 2, updatedAt: t2),
+        ),
+      ];
+      await coordinator.pullForUid('uid-1');
+
+      final rows = await db.select(db.riderMetrics).get();
+      final mine = rows.singleWhere((r) => r.ownerUid == 'uid-1');
+      final theirs = rows.singleWhere((r) => r.ownerUid == 'uid-2');
+      expect(mine.fillUpsLogged, 2);
+      expect(theirs.fillUpsLogged, 99);
+    });
+
     test('unresolved conflicts block sign-out like other dirty data', () async {
       await seedLocal(
         id: 'x',

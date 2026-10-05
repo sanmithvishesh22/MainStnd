@@ -8,13 +8,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/database_provider.dart';
+import '../../../../core/sync/sync_drain_coordinator.dart';
+import '../../data/battery_exemption.dart';
 import '../../data/ride_recorder.dart';
 import '../../data/ride_repository.dart';
 import '../../data/ride_task_handler.dart';
 import '../../domain/models/ride.dart';
 
 final rideRepositoryProvider = Provider<RideRepository>((ref) {
-  return RideRepository(ref.watch(appDatabaseProvider));
+  return RideRepository(
+    ref.watch(appDatabaseProvider),
+    onSyncEnqueued: ref.read(syncTriggerProvider).requestDrain,
+  );
 });
 
 final rideRecorderProvider = Provider<RideRecorder>((ref) {
@@ -30,4 +35,29 @@ final rideRecorderProvider = Provider<RideRecorder>((ref) {
 /// the UI re-derives from the database — never from a cached boolean.
 final activeRideProvider = FutureProvider.autoDispose<Ride?>((ref) {
   return ref.watch(rideRepositoryProvider).getActiveRide();
+});
+
+/// Rides awaiting the explicit T-402 resume/finalise/discard choice,
+/// oldest first. autoDispose like [activeRideProvider]: every recovery
+/// action invalidates after mutating so the choice UI re-derives from
+/// the database.
+final interruptedRidesProvider =
+    FutureProvider.autoDispose<List<Ride>>((ref) {
+      return ref.watch(rideRepositoryProvider).getInterruptedRides();
+    });
+
+/// Battery-exemption platform probe (T-407). Overridable in tests;
+/// production reads the OS state through the vendored plugin.
+final batteryExemptionProbeProvider = Provider<BatteryExemptionProbe>((ref) {
+  return PluginBatteryExemption();
+});
+
+/// Whether the OS currently exempts the app from battery
+/// optimizations. autoDispose: re-read fresh on each listen. False on
+/// any failure — unreadable reads as unprotected, never as exempt —
+/// and the advisory UI (not recording) consumes it.
+final batteryExemptionGrantedProvider = FutureProvider.autoDispose<bool>((
+  ref,
+) {
+  return ref.watch(batteryExemptionProbeProvider).isExemptionGranted();
 });

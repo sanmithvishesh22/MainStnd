@@ -14,6 +14,8 @@
 // [isExpired], [isExpiringWithin]) so T-315 can consume deterministic
 // values without scheduling anything here.
 
+import '../../../../core/firestore/timestamps.dart';
+
 /// Document types, stored as these exact slugs.
 enum DocumentType {
   insurance('insurance', 'Insurance'),
@@ -127,11 +129,12 @@ class VehicleDocument {
   }
 }
 
-/// Accepts DateTime and ISO-8601 strings (pulled documents); null
-/// otherwise. Timestamps are handled by callers holding a Firestore
-/// instance (see the pull coordinator, which normalizes first).
+/// Accepts Firestore Timestamps (the real pulled-document shape),
+/// DateTime, and ISO-8601 strings; null otherwise. Timestamp
+/// unwrapping rides the shared [asDateTime] helper — the same reader
+/// fill-ups and service records use — so pulled documents parse
+/// without a coordinator-side normalization step.
 DateTime? asDocumentDate(Object? value) {
-  if (value is DateTime) return value;
   if (value is String) return DateTime.tryParse(value);
-  return null;
+  return asDateTime(value);
 }

@@ -40,21 +40,29 @@ Future<void> _pumpUsername(WidgetTester tester, _FakeProfiles profiles) async {
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  await _settle(tester);
+}
+
+/// Fixed-frame settle instead of pumpAndSettle: the profile wheels rotate
+/// infinitely, so settle would time out by design.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 Future<void> _submit(WidgetTester tester, String text) async {
   await tester.enterText(find.byType(TextField), text);
   await tester.tap(find.text('Continue'));
-  await tester.pumpAndSettle();
+  await _settle(tester);
 }
 
 void main() {
   testWidgets('renders the username prompt', (tester) async {
     await _pumpUsername(tester, _FakeProfiles());
 
-    expect(find.text('Welcome to MainStnd'), findsOneWidget);
-    expect(find.text('Choose your username'), findsOneWidget);
+    expect(find.text('MainStnd'), findsOneWidget);
+    expect(find.text('Set up your profile'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
   });
 

@@ -44,7 +44,15 @@ Future<void> _pumpApp(
       child: const MainStndApp(),
     ),
   );
-  await tester.pumpAndSettle();
+  await _settle(tester);
+}
+
+/// Fixed-frame settle instead of pumpAndSettle: the signed-out LoginScreen
+/// wheels rotate infinitely, so settle would time out by design.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 void main() {
@@ -54,7 +62,7 @@ void main() {
     await _pumpApp(tester, user: null);
 
     expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.text('Choose your username'), findsNothing);
+    expect(find.text('Set up your profile'), findsNothing);
   });
 
   testWidgets('signed-out login offers email sign-in and account creation', (
@@ -72,7 +80,7 @@ void main() {
   ) async {
     await _pumpApp(tester, user: _user, username: null);
 
-    expect(find.text('Choose your username'), findsOneWidget);
+    expect(find.text('Set up your profile'), findsOneWidget);
     expect(find.text('Continue with Google'), findsNothing);
   });
 
@@ -81,7 +89,7 @@ void main() {
   ) async {
     await _pumpApp(tester, user: _user, username: '');
 
-    expect(find.text('Choose your username'), findsOneWidget);
+    expect(find.text('Set up your profile'), findsOneWidget);
   });
 
   testWidgets('unverified email/password user sees email verification', (
@@ -101,7 +109,7 @@ void main() {
     );
 
     expect(find.text('Verify your email'), findsOneWidget);
-    expect(find.text('Choose your username'), findsNothing);
+    expect(find.text('Set up your profile'), findsNothing);
     expect(find.text('Continue with Google'), findsNothing);
   });
 
@@ -120,7 +128,7 @@ void main() {
       emailVerified: true,
     );
 
-    expect(find.text('Choose your username'), findsOneWidget);
+    expect(find.text('Set up your profile'), findsOneWidget);
     expect(find.text('Verify your email'), findsNothing);
   });
 
@@ -132,7 +140,7 @@ void main() {
     );
     await _pumpApp(tester, user: googleUser, username: null);
 
-    expect(find.text('Choose your username'), findsOneWidget);
+    expect(find.text('Set up your profile'), findsOneWidget);
     expect(find.text('Verify your email'), findsNothing);
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/auth_providers.dart';
 import '../../domain/auth_failure.dart';
 import '../../domain/auth_validation.dart';
+import '../widgets/auth_chrome.dart';
 
 /// Email/password account creation. Collects username + credentials,
 /// creates the Firebase account with the existing repository, then stores
@@ -14,6 +15,9 @@ import '../../domain/auth_validation.dart';
 /// reports signed-in, the pushed route is popped, and the gate shows
 /// UsernameScreen (if the username save failed) or the dashboard.
 /// This screen never navigates anywhere except back to login.
+///
+/// Visuals come from the shared auth chrome (Login is the source of
+/// truth). All account-creation logic below is unchanged.
 class SignupScreen extends ConsumerStatefulWidget {
   const SignupScreen({super.key});
 
@@ -21,16 +25,53 @@ class SignupScreen extends ConsumerStatefulWidget {
   ConsumerState<SignupScreen> createState() => _SignupScreenState();
 }
 
-class _SignupScreenState extends ConsumerState<SignupScreen> {
+class _SignupScreenState extends ConsumerState<SignupScreen>
+    with SingleTickerProviderStateMixin {
   final _usernameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
+  final _usernameFocus = FocusNode();
+  final _emailFocus = FocusNode();
+  final _passwordFocus = FocusNode();
+  final _confirmFocus = FocusNode();
+
+  /// Slow infinite wheel rotation (one shared controller: both wheels turn
+  /// at the same speed; only the wheel subtrees rebuild on tick).
+  late final AnimationController _wheelController;
   String? _error;
   bool _busy = false;
+  bool _obscured = true;
+  bool _confirmObscured = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _wheelController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 10),
+    )..repeat();
+    _usernameFocus.addListener(_onFocus);
+    _emailFocus.addListener(_onFocus);
+    _passwordFocus.addListener(_onFocus);
+    _confirmFocus.addListener(_onFocus);
+  }
+
+  void _onFocus() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
+    _wheelController.dispose();
+    _usernameFocus.removeListener(_onFocus);
+    _emailFocus.removeListener(_onFocus);
+    _passwordFocus.removeListener(_onFocus);
+    _confirmFocus.removeListener(_onFocus);
+    _usernameFocus.dispose();
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
+    _confirmFocus.dispose();
     _usernameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
@@ -170,87 +211,214 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Create account')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: _usernameController,
-              decoration: const InputDecoration(
-                labelText: 'Username',
-                hintText: 'e.g. sanmith',
-              ),
-              textInputAction: TextInputAction.next,
-              enabled: !_busy,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _emailController,
-              decoration: const InputDecoration(labelText: 'Email'),
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              enabled: !_busy,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _passwordController,
-              decoration: const InputDecoration(labelText: 'Password'),
-              obscureText: true,
-              textInputAction: TextInputAction.next,
-              enabled: !_busy,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _confirmController,
-              decoration: const InputDecoration(labelText: 'Confirm password'),
-              obscureText: true,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _busy ? null : _createAccount(),
-              enabled: !_busy,
-            ),
-            const SizedBox(height: 16),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.red),
-                ),
-              ),
-            ElevatedButton(
-              onPressed: _busy ? null : _createAccount,
-              child: _busy
-                  ? const SizedBox(
-                      height: 16,
-                      width: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Create account'),
-            ),
-            const SizedBox(height: 16),
-            const Row(
-              children: [
-                Expanded(child: Divider()),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('OR', style: TextStyle(color: Colors.grey)),
-                ),
-                Expanded(child: Divider()),
-              ],
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: _busy ? null : _continueWithGoogle,
-              child: const Text('Continue with Google'),
-            ),
-          ],
+    return AuthScreenShell(
+      wheelAnimation: _wheelController,
+      children: [
+        const SizedBox(height: 0),
+        // Back stays functional (this route was pushed from Login) while
+        // blending into the continuous background — no separate app bar.
+        Align(
+          alignment: Alignment.centerLeft,
+          child: IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.arrow_back, color: AuthColors.primaryText),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+          ),
         ),
-      ),
+        const MainstndBrand(compact: true),
+        // Top share of the slack: balances tall screens without
+        // shifting the whole screen downward.
+        const Spacer(),
+        const SizedBox(height: 4),
+        const Text(
+          'Create your account',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: AuthColors.primaryText,
+            letterSpacing: -0.5,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: authCardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const AuthFieldLabel('Username'),
+              const SizedBox(height: 4),
+              TextField(
+                controller: _usernameController,
+                focusNode: _usernameFocus,
+                decoration: authFieldDecoration(
+                  hint: 'Enter your username',
+                  fillColor: AuthColors.loginFieldFill,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  focused: _usernameFocus.hasFocus,
+                  icon: Icons.person_outlined,
+                ),
+                style: const TextStyle(color: AuthColors.primaryText),
+                textInputAction: TextInputAction.next,
+                enabled: !_busy,
+              ),
+              const SizedBox(height: 7),
+              const AuthFieldLabel('Email'),
+              const SizedBox(height: 4),
+              TextField(
+                controller: _emailController,
+                focusNode: _emailFocus,
+                decoration: authFieldDecoration(
+                  hint: 'Enter your email',
+                  fillColor: AuthColors.loginFieldFill,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  focused: _emailFocus.hasFocus,
+                  icon: Icons.email_outlined,
+                ),
+                style: const TextStyle(color: AuthColors.primaryText),
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                enabled: !_busy,
+              ),
+              const SizedBox(height: 7),
+              const AuthFieldLabel('Password'),
+              const SizedBox(height: 4),
+              TextField(
+                controller: _passwordController,
+                focusNode: _passwordFocus,
+                decoration: authFieldDecoration(
+                  hint: 'Enter your password',
+                  fillColor: AuthColors.loginFieldFill,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  focused: _passwordFocus.hasFocus,
+                  icon: Icons.lock_outlined,
+                  suffix: IconButton(
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _obscured = !_obscured),
+                    icon: Icon(
+                      _obscured
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      color: AuthColors.muted,
+                    ),
+                  ),
+                ),
+                style: const TextStyle(color: AuthColors.primaryText),
+                obscureText: _obscured,
+                textInputAction: TextInputAction.next,
+                enabled: !_busy,
+              ),
+              const SizedBox(height: 7),
+              const AuthFieldLabel('Confirm password'),
+              const SizedBox(height: 4),
+              TextField(
+                controller: _confirmController,
+                focusNode: _confirmFocus,
+                decoration: authFieldDecoration(
+                  hint: 'Confirm your password',
+                  fillColor: AuthColors.loginFieldFill,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  focused: _confirmFocus.hasFocus,
+                  icon: Icons.lock_outlined,
+                  suffix: IconButton(
+                    onPressed: _busy
+                        ? null
+                        : () => setState(
+                            () => _confirmObscured = !_confirmObscured,
+                          ),
+                    icon: Icon(
+                      _confirmObscured
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      color: AuthColors.muted,
+                    ),
+                  ),
+                ),
+                style: const TextStyle(color: AuthColors.primaryText),
+                obscureText: _confirmObscured,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _busy ? null : _createAccount(),
+                enabled: !_busy,
+              ),
+              const SizedBox(height: 10),
+              if (_error != null) AuthErrorBanner(message: _error!),
+              SizedBox(
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: _busy ? null : _createAccount,
+                  style: authPrimaryButtonStyle(),
+                  child: _busy
+                      ? const SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AuthColors.onAccent,
+                          ),
+                        )
+                      : const Text('Create account'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        const AuthDivider(),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 58,
+          child: ElevatedButton(
+            onPressed: _busy ? null : _continueWithGoogle,
+            style: authGoogleButtonStyle(),
+            child: _busy
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AuthColors.googleText,
+                    ),
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Image.asset(
+                        'assets/images/google_g.png',
+                        width: 24,
+                        height: 24,
+                      ),
+                      const SizedBox(width: 12),
+                      const Text('Continue with Google'),
+                    ],
+                  ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        AuthBottomLink(
+          leading: 'Already have an account? ',
+          actionLabel: 'Sign in',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        // Bottom share stays smaller than the top share, so no dead zone
+        // sits above the navigation bar.
+        const Spacer(),
+        const SizedBox(height: 2),
+      ],
     );
   }
 }

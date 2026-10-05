@@ -34,7 +34,7 @@ class StopThrowingRecorder extends RideRecorder {
   });
 
   @override
-  Future<Ride> stopRecording(String rideId) =>
+  Future<Ride> stopRecording(String rideId, {required String ownerUid}) =>
       throw StateError('stop failed');
 }
 
@@ -77,7 +77,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
-          home: Scaffold(body: RideRecordingPanel(bikeId: bikeId)),
+          home: Scaffold(body: RideRecordingPanel(bikeId: bikeId, uid: 'uid-1')),
         ),
       ),
     );
@@ -138,8 +138,18 @@ void main() {
     expect(find.text('Start ride'), findsOneWidget);
     final rows = await db.select(db.rides).get();
     expect(rows.single.status, rideStatusFinalized);
-    // Raw state preserved locally; nothing else happened.
-    expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+    // T-403 finalization enqueued exactly two pushes: the finalized
+    // ride plus the coalesced rider-metrics entry. Raw state preserved
+    // locally; nothing else happened.
+    final queue = await db.select(db.syncQueueEntries).get();
+    expect(queue.map((e) => e.entityType).toList()..sort(), [
+      'ride',
+      'rider_metrics',
+    ]);
+    final rideEntry = queue.firstWhere((e) => e.entityType == 'ride');
+    expect(rideEntry.entityId, rows.single.id);
+    expect(rideEntry.parentPath, 'users/uid-1/bikes/bike-1');
+    expect(rideEntry.operation, 'create');
   });
 
   testWidgets('stop failure is surfaced, recording claimed nowhere',
@@ -190,7 +200,7 @@ void main() {
     // External change behind the panel's back (no button involved).
     final active =
         (await tester.runAsync(() => rides.getActiveRide()))!;
-    await tester.runAsync(() => rides.stopRide(active.id));
+    await tester.runAsync(() => rides.stopRide(active.id, ownerUid: 'uid-1'));
     container.invalidate(activeRideProvider);
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -214,7 +224,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: const MaterialApp(
-          home: Scaffold(body: RideRecordingPanel(bikeId: 'bike-1')),
+          home: Scaffold(body: RideRecordingPanel(bikeId: 'bike-1', uid: 'uid-1')),
         ),
       ),
     );

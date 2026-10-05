@@ -119,6 +119,35 @@ void main() {
     expect(await watermark(), isNotNull);
   });
 
+  test('pull commits Timestamp issue/expiry dates (worker wire shape)',
+      () async {
+    // The exact shape a worker-written document carries: both dates
+    // as Firestore Timestamps. Previously threw "missing date" and
+    // aborted the restore (T315 fixture).
+    pages['bike-1'] = [
+      RemoteDocumentDoc(id: '2774dff0', data: {
+        'docType': 'puc',
+        'docNumber': 'T315PUC20261002A1',
+        'issueDate':
+            Timestamp.fromDate(DateTime.utc(2026, 10, 1, 18, 30)),
+        'expiryDate':
+            Timestamp.fromDate(DateTime.utc(2026, 10, 4, 18, 30)),
+        'updatedAt': Timestamp.fromDate(DateTime.utc(2026, 10, 2, 14, 30)),
+      }),
+    ];
+
+    await coordinator.pullForUid('uid-1');
+
+    final rows = await db.select(db.riderDocuments).get();
+    expect(rows, hasLength(1));
+    expect(rows.single.docType, 'puc');
+    expect(rows.single.docNumber, 'T315PUC20261002A1');
+    expect(rows.single.issueDate.toUtc(), DateTime.utc(2026, 10, 1, 18, 30));
+    expect(
+        rows.single.expiryDate.toUtc(), DateTime.utc(2026, 10, 4, 18, 30));
+    expect(rows.single.pendingSync, isFalse);
+  });
+
   test('remote-newer replaces local and preserves the loser on conflict',
       () async {
     await seedLocal();

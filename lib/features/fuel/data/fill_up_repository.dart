@@ -58,7 +58,7 @@ class OdometerDecreasedException implements Exception {
 }
 
 class FillUpRepository {
-  FillUpRepository(this._db, {this.onSyncEnqueued});
+  FillUpRepository(this._db, {this.onSyncEnqueued, this.onFillUpCommitted});
 
   final AppDatabase _db;
 
@@ -68,6 +68,23 @@ class FillUpRepository {
   /// and lets tests construct it without one. The composition layer supplies
   /// `ref.read(syncTriggerProvider).requestDrain`.
   final void Function()? onSyncEnqueued;
+
+  /// Called once after a create() successfully commits, with the saved
+  /// fill-up's owner, bike, and odometer reading. A plain nullable Dart
+  /// callback like [onSyncEnqueued]: this repository stays Firestore-free
+  /// (its tests use an in-memory Drift database with no network), and the
+  /// composition root supplies the cross-feature wiring (bike odometer
+  /// synchronization, which lives in the Firestore-backed BikeRepository).
+  ///
+  /// Invoked outside the rider-write mutex and the transaction, only on
+  /// success: a rejected odometer reading or any transaction failure
+  /// rethrows before this line, exactly like [onSyncEnqueued]. Must handle
+  /// its own errors — an exception here propagates to the create() caller.
+  final Future<void> Function({
+    required String ownerUid,
+    required String bikeId,
+    required int odometerKm,
+  })? onFillUpCommitted;
 
   /// Persists [fillUp] locally and enqueues both a fill_up push and a
   /// rider_metrics push. All writes are atomic inside one runRiderWrite /
@@ -208,6 +225,15 @@ class FillUpRepository {
     // never reaches this line. One drain request per create(), no matter how
     // many queue entries the write produced (T-201 D4, trigger 1).
     onSyncEnqueued?.call();
+
+    // Odometer synchronization seam: one invocation per committed create(),
+    // carrying the saved reading for the composition root to reconcile
+    // against the bike's persisted odometer. Null keeps historical behavior.
+    await onFillUpCommitted?.call(
+      ownerUid: ownerUid,
+      bikeId: bikeId,
+      odometerKm: fillUp.odometerKm,
+    );
   }
 
   /// T-202: all local fill-ups as domain [FillUp]s, oldest first.

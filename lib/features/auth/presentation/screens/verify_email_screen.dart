@@ -4,16 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/database_provider.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../domain/auth_failure.dart';
 import '../../domain/sign_out_guard.dart';
 import '../providers/auth_providers.dart';
+import '../widgets/auth_chrome.dart';
 
 /// Email verification gate for email/password users, using Firebase's
 /// built-in verification link flow (no custom OTP anywhere).
 ///
 /// Shown by _AuthGate when a signed-in email/password user is not yet
 /// verified. The rider opens the link from their inbox, returns here,
-/// and taps "I've verified my email", which reloads the Firebase user
+/// and taps "Check verification", which reloads the Firebase user
 /// before checking `emailVerified` — Firebase Auth remains the single
 /// authority, no local verified flag exists.
 ///
@@ -22,6 +24,9 @@ import '../providers/auth_providers.dart';
 /// standard T-110 guarded sequence (dirty check → refuse or wipe, never
 /// a silent destroy), exactly like the dashboard sign-out minus the sync
 /// triggers, which are not running on this screen.
+///
+/// Visuals come from the shared auth chrome (Login is the source of
+/// truth). All verification logic below is unchanged.
 class VerifyEmailScreen extends ConsumerStatefulWidget {
   const VerifyEmailScreen({
     super.key,
@@ -39,13 +44,16 @@ class VerifyEmailScreen extends ConsumerStatefulWidget {
   final Future<void> Function()? onBeforeSignOut;
 
   @override
-  ConsumerState<VerifyEmailScreen> createState() =>
-      _VerifyEmailScreenState();
+  ConsumerState<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
 }
 
-class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
+class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen>
+    with SingleTickerProviderStateMixin {
   static const _resendCooldown = Duration(seconds: 60);
 
+  /// Slow infinite wheel rotation (one shared controller: both wheels turn
+  /// at the same speed; only the wheel subtrees rebuild on tick).
+  late final AnimationController _wheelController;
   String? _error;
   String? _status;
   bool _checking = false;
@@ -56,7 +64,17 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
   int _nowMs = DateTime.now().millisecondsSinceEpoch;
 
   @override
+  void initState() {
+    super.initState();
+    _wheelController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 10),
+    )..repeat();
+  }
+
+  @override
   void dispose() {
+    _wheelController.dispose();
     _timer?.cancel();
     super.dispose();
   }
@@ -89,8 +107,9 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
       _error = null;
     });
     try {
-      final verified =
-          await ref.read(authRepositoryProvider).refreshEmailVerified();
+      final verified = await ref
+          .read(authRepositoryProvider)
+          .refreshEmailVerified();
       if (!mounted) return;
       if (verified) {
         // Firebase confirms verification: refresh the gate's source of
@@ -109,7 +128,8 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
       // Never expose raw Firebase exception text to the rider.
       if (mounted) {
         setState(
-          () => _error = 'Verification service is unavailable. '
+          () => _error =
+              'Verification service is unavailable. '
               'Please try again.',
         );
       }
@@ -138,7 +158,8 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => _error = 'Verification service is unavailable. '
+          () => _error =
+              'Verification service is unavailable. '
               'Please try again.',
         );
       }
@@ -186,57 +207,96 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
   @override
   Widget build(BuildContext context) {
     final busy = _checking || _sending || _signingOut;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 48),
-          const Text(
-            'Verify your email',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Open the verification link sent to\n${widget.email},\n'
-            'then tap below. No link yet? Use Resend.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.grey),
-          ),
-          const SizedBox(height: 32),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _error!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.red),
+    return AuthScreenShell(
+      wheelAnimation: _wheelController,
+      children: [
+        const SizedBox(height: 8),
+        const MainstndBrand(),
+        // Top share of the slack: balances tall screens without
+        // shifting the whole screen downward.
+        const Spacer(flex: 2),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: authCardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  decoration: const BoxDecoration(
+                    color: AppColors.graphite,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.mark_email_unread_outlined,
+                    color: AuthColors.accent,
+                    size: 32,
+                  ),
+                ),
               ),
-            ),
-          if (_status != null && _error == null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _status!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.grey),
+              const SizedBox(height: 12),
+              const AuthHeading(
+                title: 'Verify your email',
+                subtitle: "We've sent a verification link to your email.",
               ),
-            ),
-          ElevatedButton(
-            onPressed: busy ? null : _checkVerified,
-            child: _checking
-                ? const SizedBox(
-                    height: 16,
-                    width: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text("I've verified my email"),
+              const SizedBox(height: 8),
+              Text(
+                widget.email,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AuthColors.primaryText,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (_error != null) AuthErrorBanner(message: _error!),
+              if (_status != null && _error == null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    _status!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AuthColors.muted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              SizedBox(
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: busy ? null : _checkVerified,
+                  style: authPrimaryButtonStyle(),
+                  child: _checking
+                      ? const SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AuthColors.onAccent,
+                          ),
+                        )
+                      : const Text('Check verification'),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          TextButton(
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: TextButton(
             onPressed: (busy || _cooldownActive) ? null : _resend,
+            style: TextButton.styleFrom(
+              foregroundColor: AuthColors.accent,
+              textStyle: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+            ),
             child: _sending
                 ? const SizedBox(
                     height: 16,
@@ -249,9 +309,14 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
                         : 'Resend verification email',
                   ),
           ),
-          const SizedBox(height: 8),
-          TextButton(
+        ),
+        Center(
+          child: TextButton(
             onPressed: busy ? null : _signOut,
+            style: TextButton.styleFrom(
+              foregroundColor: AuthColors.muted,
+              textStyle: const TextStyle(fontSize: 14),
+            ),
             child: _signingOut
                 ? const SizedBox(
                     height: 16,
@@ -260,8 +325,12 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
                   )
                 : const Text('Sign out'),
           ),
-        ],
-      ),
+        ),
+        // Bottom share stays smaller than the top share, so no dead zone
+        // sits above the navigation bar.
+        const Spacer(),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }

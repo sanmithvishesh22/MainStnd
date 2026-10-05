@@ -52,6 +52,8 @@ String _collectionName(String entityType) {
       return 'serviceRecords';
     case 'document':
       return 'documents';
+    case 'ride':
+      return 'rides';
     case 'rider_metrics':
       return 'riderMetrics';
     default:
@@ -240,6 +242,24 @@ class SyncQueueProcessor {
           if (row.photoUrls.isNotEmpty) 'photoUrls': row.photoUrls,
         };
 
+      case 'ride':
+        final row = await (_db.select(_db.rides)
+              ..where((t) => t.id.equals(entry.entityId)))
+            .getSingleOrNull();
+        if (row == null) return null;
+        // Only finalized rides push (T-403): a queue entry whose row
+        // lost its figures (or was never finalized) is skipped like a
+        // deleted entity — never pushed half-formed.
+        if (row.endedAt == null || row.distanceKm == null) return null;
+        return {
+          'status': row.status,
+          'startTime': row.startedAt,
+          'endTime': row.endedAt,
+          'distanceKm': row.distanceKm,
+          'pointCount': row.pointCount,
+          if (row.trackBlob != null) 'trackBlob': row.trackBlob,
+        };
+
       case 'rider_metrics':
         final row = await (_db.select(_db.riderMetrics)
               ..where((t) => t.ownerUid.equals(entry.entityId)))
@@ -257,7 +277,8 @@ class SyncQueueProcessor {
   }
 
   Future<void> _onSuccess(SyncQueueEntryRow entry) async {
-    // Mark fill_up / service_record / document rows as no longer pending.
+    // Mark fill_up / service_record / document / ride rows as no
+    // longer pending.
     if (entry.entityType == 'fill_up') {
       await (_db.update(_db.fillUps)
             ..where((t) => t.id.equals(entry.entityId)))
@@ -272,6 +293,11 @@ class SyncQueueProcessor {
       await (_db.update(_db.riderDocuments)
             ..where((t) => t.id.equals(entry.entityId)))
           .write(const RiderDocumentsCompanion(pendingSync: Value(false)));
+    }
+    if (entry.entityType == 'ride') {
+      await (_db.update(_db.rides)
+            ..where((t) => t.id.equals(entry.entityId)))
+          .write(const RidesCompanion(pendingSync: Value(false)));
     }
     // Remove the queue entry.
     await (_db.delete(_db.syncQueueEntries)

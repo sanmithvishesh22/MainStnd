@@ -51,7 +51,10 @@ class SyncDrainCoordinator {
   SyncDrainCoordinator({
     required this._drain,
     this._localWriteTrigger,
-    this._debounce = const Duration(seconds: 2),
+    // 500ms coalesces rapid same-action bursts (multi-row writes from one
+    // save) while starting the drain essentially immediately after an
+    // isolated write. The 30s poll remains the backstop.
+    this._debounce = const Duration(milliseconds: 500),
     this._pollInterval = const Duration(seconds: 30),
     this.onPull,
   });

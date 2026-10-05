@@ -788,4 +788,112 @@ void main() {
       expect(calc.latestKmPerLitre(bFills), 10.0);
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // Odometer synchronization seam — onFillUpCommitted fires once per
+  // successful create with the saved reading, so the composition root can
+  // reconcile the fill-up's bike odometer (Firestore). Same callback
+  // mechanics as onSyncEnqueued: plain Dart seam, no Riverpod, no network.
+  // The max-greater/equal/lower decision itself lives in
+  // shouldSyncOdometer (tested in test/core/bikes/bike_repository_test.dart);
+  // here we prove the seam delivers the right facts, exactly once, only on
+  // commit, and attributed to the fill-up's own bike.
+  // ---------------------------------------------------------------------------
+  group('odometer sync seam (onFillUpCommitted)', () {
+    test('a successful create fires once with owner, bike, and odometer',
+        () async {
+      final calls = <({String ownerUid, String bikeId, int odometerKm})>[];
+      final r = FillUpRepository(
+        db,
+        onFillUpCommitted: ({
+          required ownerUid,
+          required bikeId,
+          required odometerKm,
+        }) async {
+          calls.add(
+            (ownerUid: ownerUid, bikeId: bikeId, odometerKm: odometerKm),
+          );
+        },
+      );
+      await r.create(
+        fillUp: makeAt(odometerKm: 56000, timestamp: DateTime(2026, 9, 27)),
+        bikeId: 'bike-A',
+        ownerUid: 'uid-1',
+      );
+      expect(calls, hasLength(1));
+      expect(calls.single.ownerUid, 'uid-1');
+      expect(calls.single.bikeId, 'bike-A');
+      expect(calls.single.odometerKm, 56000);
+    });
+
+    test('a rejected decreasing-odometer create never fires the seam',
+        () async {
+      var calls = 0;
+      final r = FillUpRepository(
+        db,
+        onFillUpCommitted: ({
+          required ownerUid,
+          required bikeId,
+          required int odometerKm,
+        }) async {
+          calls++;
+        },
+      );
+      await r.create(
+        fillUp: makeAt(odometerKm: 15230, timestamp: DateTime(2026, 9, 1)),
+        bikeId: 'bike-A',
+        ownerUid: 'uid-1',
+      );
+      calls = 0; // isolate the rejected call from the seeding one
+
+      await expectLater(
+        r.create(
+          fillUp: makeAt(odometerKm: 9000, timestamp: DateTime(2026, 9, 2)),
+          bikeId: 'bike-A',
+          ownerUid: 'uid-1',
+        ),
+        throwsA(isA<OdometerDecreasedException>()),
+      );
+      expect(calls, 0); // rolled back before commit -> no sync requested
+    });
+
+    test('two bikes stay attributed: each create carries its own bike',
+        () async {
+      final seen = <String, int>{};
+      final r = FillUpRepository(
+        db,
+        onFillUpCommitted: ({
+          required ownerUid,
+          required bikeId,
+          required int odometerKm,
+        }) async {
+          seen[bikeId] = odometerKm;
+        },
+      );
+      await r.create(
+        fillUp: makeAt(odometerKm: 56000, timestamp: DateTime(2026, 9, 27)),
+        bikeId: 'bike-A',
+        ownerUid: 'uid-1',
+      );
+      await r.create(
+        fillUp: makeAt(odometerKm: 40000, timestamp: DateTime(2026, 9, 27)),
+        bikeId: 'bike-B',
+        ownerUid: 'uid-1',
+      );
+      // Each invocation carries its own fill-up's bike: syncing A must
+      // never touch B.
+      expect(seen, {'bike-A': 56000, 'bike-B': 40000});
+    });
+
+    test('null seam keeps historical behavior (existing tests cover the rest)',
+        () async {
+      // FillUpRepository(db) with no callbacks: commits fine, fires nothing.
+      await repo.create(
+        fillUp: makeAt(odometerKm: 56000, timestamp: DateTime(2026, 9, 27)),
+        bikeId: 'bike-A',
+        ownerUid: 'uid-1',
+      );
+      expect(await db.select(db.fillUps).get(), hasLength(1));
+    });
+  });
 }

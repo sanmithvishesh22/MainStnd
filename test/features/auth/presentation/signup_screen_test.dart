@@ -105,7 +105,15 @@ Future<void> _pumpSignup(
       child: const MaterialApp(home: SignupScreen()),
     ),
   );
-  await tester.pumpAndSettle();
+  await _settle(tester);
+}
+
+/// Fixed-frame settle instead of pumpAndSettle: the signup wheels rotate
+/// infinitely, so settle would time out by design.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 Future<void> _fill(
@@ -120,8 +128,13 @@ Future<void> _fill(
   await tester.enterText(fields.at(1), email);
   await tester.enterText(fields.at(2), password);
   await tester.enterText(fields.at(3), confirm);
+  await tester.scrollUntilVisible(
+    find.widgetWithText(ElevatedButton, 'Create account'),
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
   await tester.tap(find.widgetWithText(ElevatedButton, 'Create account'));
-  await tester.pumpAndSettle();
+  await _settle(tester);
 }
 
 void main() {
@@ -271,8 +284,13 @@ void main() {
     final repo = _FakeAuthRepo();
     await _pumpSignup(tester, repo, _FakeProfiles());
 
+    await tester.scrollUntilVisible(
+      find.text('Continue with Google'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Continue with Google'));
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(repo.googleCalls, 1);
   });

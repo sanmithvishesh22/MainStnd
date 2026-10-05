@@ -163,7 +163,7 @@ void main() {
     test('stop halts the service and finalizes locally', () async {
       final ride = await recorder.startRecording(bikeId: 'bike-1');
 
-      final stopped = await recorder.stopRecording(ride.id);
+      final stopped = await recorder.stopRecording(ride.id, ownerUid: 'uid-1');
       expect(stopped.status, RideStatus.finalized);
       expect(tasks.calls, contains('stop'));
       expect(await rides.getActiveRide(), isNull);
@@ -210,7 +210,7 @@ void main() {
 
     test('fix after stop is dropped: stop always wins', () async {
       final ride = await recorder.startRecording(bikeId: 'bike-1');
-      await recorder.stopRecording(ride.id);
+      await recorder.stopRecording(ride.id, ownerUid: 'uid-1');
 
       expect(
         await recorder.handleFix(

@@ -291,7 +291,7 @@ class ServicePullCoordinator {
             legacyDone: true,
           );
         }
-        await _recomputeMetrics();
+        await _recomputeMetrics(uid);
       }),
     );
   }
@@ -461,16 +461,18 @@ class ServicePullCoordinator {
   /// (monotonic, never backward) and enqueue a push through the existing
   /// coalescing path so the server converges. No-op when already
   /// correct, so clean pulls enqueue nothing.
-  Future<void> _recomputeMetrics() async {
-    final existing = await _db.select(_db.riderMetrics).getSingleOrNull();
-    final ownerUid = existing?.ownerUid;
-    if (ownerUid == null) return;
+  Future<void> _recomputeMetrics(String ownerUid) async {
+    final existing =
+        await (_db.select(
+          _db.riderMetrics,
+        )..where((t) => t.ownerUid.equals(ownerUid))).getSingleOrNull();
+    if (existing == null) return;
     final total =
         await (_db.selectOnly(_db.serviceRecords)
               ..addColumns([_db.serviceRecords.id.count()]))
             .map((r) => r.read(_db.serviceRecords.id.count()) ?? 0)
             .getSingle();
-    if (existing!.servicesLogged >= total) return;
+    if (existing.servicesLogged >= total) return;
     final now = DateTime.now();
     await _db
         .into(_db.riderMetrics)

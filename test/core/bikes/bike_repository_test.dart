@@ -579,12 +579,141 @@ void main() {
       expect(bikeDoc.updates.single, {'purchaseDate': null});
     });
   });
+
+  // =========================================================================
+  // shouldSyncOdometer — fill-up → bike odometer sync decision.
+  //
+  // Case 1: bike 15,230 + fill-up 56,000 → sync (true).
+  // Case 2: bike 56,000 + fill-up 56,000 → unchanged (false, no write).
+  // Case 3: bike 56,000 + fill-up 15,230 → unchanged (false, never rewind).
+  // =========================================================================
+  group('shouldSyncOdometer', () {
+    test('higher fill-up reading syncs (15230 -> 56000)', () {
+      expect(
+        shouldSyncOdometer(currentOdometer: 15230, fillUpOdometerKm: 56000),
+        isTrue,
+      );
+    });
+
+    test('equal reading leaves the bike unchanged', () {
+      expect(
+        shouldSyncOdometer(currentOdometer: 56000, fillUpOdometerKm: 56000),
+        isFalse,
+      );
+    });
+
+    test('lower reading never rolls the odometer backwards', () {
+      expect(
+        shouldSyncOdometer(currentOdometer: 56000, fillUpOdometerKm: 15230),
+        isFalse,
+      );
+    });
+  });
+
+  // =========================================================================
+  // updateCurrentOdometer — conditional field-only sync.
+  //
+  // Exercised against the file's existing Firestore fake chain (extended
+  // with a read stub): the real read-compare-conditional-update runs, with
+  // update() calls recorded. Proves the end state for cases 1–3 plus the
+  // per-bike targeting of case 4 (the request reaches only the fill-up's
+  // own bike document).
+  // =========================================================================
+  group('updateCurrentOdometer', () {
+    BikeRepository repoFor(_FakeBikeDoc bikeDoc) => BikeRepository(
+      firestore: _FakeFirestore(
+        _FakeUsersCollection(_FakeUserDoc(_FakeBikesCollection(bikeDoc))),
+      ),
+    );
+
+    test('higher reading updates the bike (15230 -> 56000)', () async {
+      final bikeDoc = _FakeBikeDoc({'currentOdometer': 15230});
+      await repoFor(bikeDoc).updateCurrentOdometer(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        odometerKm: 56000,
+      );
+      expect(bikeDoc.updates.single, {'currentOdometer': 56000});
+    });
+
+    test('equal reading issues no write', () async {
+      final bikeDoc = _FakeBikeDoc({'currentOdometer': 56000});
+      await repoFor(bikeDoc).updateCurrentOdometer(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        odometerKm: 56000,
+      );
+      expect(bikeDoc.updates, isEmpty);
+    });
+
+    test('lower reading never rolls the odometer backwards', () async {
+      final bikeDoc = _FakeBikeDoc({'currentOdometer': 56000});
+      await repoFor(bikeDoc).updateCurrentOdometer(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        odometerKm: 15230,
+      );
+      expect(bikeDoc.updates, isEmpty);
+    });
+
+    test('missing bike document is a no-op', () async {
+      final bikeDoc = _FakeBikeDoc(null);
+      await repoFor(bikeDoc).updateCurrentOdometer(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        odometerKm: 56000,
+      );
+      expect(bikeDoc.updates, isEmpty);
+    });
+
+    test('update targets only the fill-up bike document', () async {
+      final fakeBikes = _FakeBikesCollection(_FakeBikeDoc());
+      final repo = BikeRepository(
+        firestore: _FakeFirestore(
+          _FakeUsersCollection(_FakeUserDoc(fakeBikes)),
+        ),
+      );
+      await repo.updateCurrentOdometer(
+        uid: 'uid-1',
+        bikeId: 'bike-A',
+        odometerKm: 56000,
+      );
+      // The write chain resolved exactly one document reference and it
+      // was the fill-up's own bike — bike B is never addressed.
+      expect(fakeBikes.requestedDocPaths, ['bike-A']);
+    });
+
+    test('updateCurrentOdometer writes exactly one field (contract)', () async {
+      // Like create()/markSold() above: direct Firestore write (D3),
+      // covered by payload contract plus the firestore.rules monotonicity
+      // tests — the behavioral tests above pin the conditional logic.
+      final bikeDoc = _FakeBikeDoc({'currentOdometer': 1});
+      await repoFor(bikeDoc).updateCurrentOdometer(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        odometerKm: 2,
+      );
+      expect(bikeDoc.updates.single.keys, ['currentOdometer']);
+    });
+  });
 }
 
 /// Records update() calls. Terminates the users → bikes fake chain.
+/// [storedData] stubs the document read: null reads as a missing document.
 class _FakeBikeDoc extends Fake
     implements DocumentReference<Map<String, dynamic>> {
+  _FakeBikeDoc([this.storedData]);
+
+  /// Stubs the document read: null reads as a missing document.
+  final Map<String, dynamic>? storedData;
+
   final List<Map<String, dynamic>> updates = [];
+
+  @override
+  Future<DocumentSnapshot<Map<String, dynamic>>> get([
+    GetOptions? options,
+  ]) async =>
+      _FakeDocumentSnapshot('bike-1', storedData);
 
   @override
   Future<void> update(Map<Object, Object?> data) async {
@@ -598,8 +727,14 @@ class _FakeBikesCollection extends Fake
 
   final _FakeBikeDoc bikeDoc;
 
+  /// Every document id requested through this collection, in order.
+  final List<String?> requestedDocPaths = [];
+
   @override
-  DocumentReference<Map<String, dynamic>> doc([String? path]) => bikeDoc;
+  DocumentReference<Map<String, dynamic>> doc([String? path]) {
+    requestedDocPaths.add(path);
+    return bikeDoc;
+  }
 }
 
 class _FakeUserDoc extends Fake

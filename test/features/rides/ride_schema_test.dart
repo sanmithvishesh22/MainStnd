@@ -1,9 +1,10 @@
 // T-401 Slice 1 — ride schema foundation tests.
 //
 // In-memory Drift database, no recorder, no GPS, no sync. Proves the
-// v15 data model: ride identity/ownership/lifecycle, deterministic
+// v16 data model: ride identity/ownership/lifecycle, deterministic
 // point ordering and identity, the T-207 rides counter foundation,
-// wipe/dirty lifecycle membership, and the v14 → v15 migration.
+// the T-403 track blob column, wipe/dirty lifecycle membership, and
+// the v14 → v15 plus v15 → v16 migrations.
 
 import 'dart:io';
 
@@ -72,10 +73,10 @@ void main() {
     return [for (final row in rows) row.sequence];
   }
 
-  test('fresh open creates the ride tables at version 15', () async {
+  test('fresh open creates the ride tables at version 16', () async {
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 15);
+    expect(db.schemaVersion, 16);
     final tables = (await db
             .customSelect(
               "SELECT name FROM sqlite_master WHERE type = 'table'",
@@ -271,7 +272,7 @@ void main() {
     await v14.customStatement('PRAGMA user_version = 14');
     await v14.close();
 
-    // Reopening runs onUpgrade: the file says 14, the code says 15.
+    // Reopening runs onUpgrade: the file says 14, the code says 16.
     final upgraded = openDb();
     addTearDown(upgraded.close);
     await upgraded.customSelect('SELECT 1').get();
@@ -279,7 +280,7 @@ void main() {
     final version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.read<int>('user_version'), 15);
+    expect(version.read<int>('user_version'), 16);
 
     // Pre-existing rows survived; the counter backfilled to 0.
     expect(await upgraded.select(upgraded.fillUps).get(), hasLength(1));
@@ -315,5 +316,61 @@ void main() {
         );
     expect(await upgraded.select(upgraded.rides).get(), hasLength(1));
     expect(await upgraded.select(upgraded.ridePoints).get(), hasLength(1));
+  });
+
+  test('v15 → v16 migration adds track_blob and preserves rides', () async {
+    // A genuine v15 file on disk: current schema minus the v16 T-403
+    // track blob column, stamp version 15, close, reopen to migrate.
+    final tempDir = Directory.systemTemp.createTempSync(
+      'mainstnd_ride_blob_migration',
+    );
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+    AppDatabase openDb() =>
+        AppDatabase(NativeDatabase(File('${tempDir.path}/ride.sqlite')));
+
+    final now = ts(2026, 9, 1);
+    final v15 = openDb();
+    await v15
+        .into(v15.rides)
+        .insert(
+          RidesCompanion.insert(
+            id: 'ride-1',
+            bikeId: 'bike-1',
+            status: rideStatusRecording,
+            startedAt: now,
+            updatedAt: now,
+          ),
+        );
+    await v15.customStatement('ALTER TABLE rides DROP COLUMN track_blob');
+    await v15.customStatement('PRAGMA user_version = 15');
+    await v15.close();
+
+    // Reopening runs onUpgrade: the file says 15, the code says 16.
+    final upgraded = openDb();
+    addTearDown(upgraded.close);
+    await upgraded.customSelect('SELECT 1').get();
+
+    final version = await upgraded
+        .customSelect('PRAGMA user_version')
+        .getSingle();
+    expect(version.read<int>('user_version'), 16);
+
+    // Pre-existing ride survived with a null blob.
+    final rows = await upgraded.select(upgraded.rides).get();
+    expect(rows, hasLength(1));
+    expect(rows.single.trackBlob, isNull);
+
+    // The new column is writable with the v16 schema.
+    await (upgraded.update(
+      upgraded.rides,
+    )..where((t) => t.id.equals('ride-1'))).write(
+      const RidesCompanion(trackBlob: Value('blob')),
+    );
+    expect(
+      (await upgraded.select(upgraded.rides).getSingle()).trackBlob,
+      'blob',
+    );
   });
 }

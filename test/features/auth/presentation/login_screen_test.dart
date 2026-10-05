@@ -72,14 +72,24 @@ Future<void> _pumpLogin(WidgetTester tester, _FakeAuthRepo repo) async {
       child: const MaterialApp(home: Scaffold(body: LoginScreen())),
     ),
   );
-  await tester.pumpAndSettle();
+  await _settle(tester);
+}
+
+/// Fixed-frame settle instead of pumpAndSettle: the LoginScreen wheels
+/// rotate infinitely, so settle would time out by design. A few fixed
+/// frames flush async work and finish finite transitions (dialogs,
+/// navigation) while the wheels keep turning.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 void main() {
   testWidgets('renders Continue with Google', (tester) async {
     await _pumpLogin(tester, _FakeAuthRepo());
 
-    expect(find.text('Welcome to MainStnd'), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
     expect(find.text('Continue with Google'), findsOneWidget);
   });
 
@@ -87,8 +97,13 @@ void main() {
     final repo = _FakeAuthRepo();
     await _pumpLogin(tester, repo);
 
+    await tester.scrollUntilVisible(
+      find.text('Continue with Google'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Continue with Google'));
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(repo.calls, 1);
     // The screen never navigates itself; it stays put.
@@ -101,8 +116,13 @@ void main() {
     final repo = _FakeAuthRepo(behavior: _Behavior.cancelled);
     await _pumpLogin(tester, repo);
 
+    await tester.scrollUntilVisible(
+      find.text('Continue with Google'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Continue with Google'));
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(find.text('Google sign-in was cancelled.'), findsOneWidget);
     expect(find.text('Continue with Google'), findsOneWidget);
@@ -112,8 +132,13 @@ void main() {
     final repo = _FakeAuthRepo(behavior: _Behavior.failure);
     await _pumpLogin(tester, repo);
 
+    await tester.scrollUntilVisible(
+      find.text('Continue with Google'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Continue with Google'));
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(
       find.text('Google sign-in failed. Please try again.'),
@@ -130,7 +155,7 @@ void main() {
     await tester.enterText(fields.at(0), email);
     await tester.enterText(fields.at(1), password);
     await tester.tap(find.text('Sign in'));
-    await tester.pumpAndSettle();
+    await _settle(tester);
   }
 
   testWidgets('invalid email blocks submission before Firebase', (
@@ -201,8 +226,15 @@ void main() {
   testWidgets('Create account navigates to the signup screen', (tester) async {
     await _pumpLogin(tester, _FakeAuthRepo());
 
+    // The redesigned screen scrolls on short viewports; bring the link
+    // into view exactly as a user would before tapping it.
+    await tester.scrollUntilVisible(
+      find.text('Create account'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Create account'));
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(find.text('Create account'), findsWidgets);
     // Signup form fields distinguish the pushed route from login.

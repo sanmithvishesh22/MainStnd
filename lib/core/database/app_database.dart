@@ -563,6 +563,13 @@ class Rides extends Table {
   /// until finalization.
   RealColumn get distanceKm => real().nullable()();
 
+  /// Compressed track blob (T-403): base64 of the gzipped JSON point
+  /// track, written once at finalization alongside [distanceKm].
+  /// Null until finalization. The points table stays the replay
+  /// source (T-403 D1); this column is only the pushed transport, so
+  /// it is never read back for display or recomputation.
+  TextColumn get trackBlob => text().nullable()();
+
   /// Denormalized point count, maintained in the same transaction as
   /// point inserts. Powers orphan detection and the T-401 point-count
   /// check without counting rows; the points table stays authoritative
@@ -935,8 +942,11 @@ class AppDatabase extends _$AppDatabase {
   /// riderMetrics itself is created at v4 with the full current schema,
   /// so only a device that stopped at v4..v14 — which has the table but
   /// not the column — needs the add.
+  /// v16 adds the T-403 `rides.track_blob` column. The table is created
+  /// at v15 with the full current schema, so only a device that
+  /// stopped at v15 needs the add (same guarded pattern).
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 16;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1029,6 +1039,14 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from >= 4 && from < 15) {
         await m.addColumn(riderMetrics, riderMetrics.ridesLogged);
+      }
+      // v16 adds the T-403 compressed track blob column on `rides`.
+      // The table itself is created at v15 with the full current
+      // schema, so only a device that stopped at v15 — which has the
+      // table but not the column — needs this step (same guarded
+      // historical pattern as above).
+      if (from >= 15 && from < 16) {
+        await m.addColumn(rides, rides.trackBlob);
       }
     },
   );
