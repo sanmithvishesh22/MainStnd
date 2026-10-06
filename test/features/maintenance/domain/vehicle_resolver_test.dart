@@ -111,11 +111,13 @@ void main() {
     });
 
     test('a non-blank model the catalog does not carry is unresolved', () {
-      // Section 1: internal spacing is meaningful, so this is a different
-      // model, not a near miss to be repaired.
+      // A substituted token is a different model, not a near miss to be
+      // repaired. (Whitespace-joined vs spaced forms of the SAME tokens do
+      // match -- see MODEL WHITESPACE -- so this case uses a different
+      // displacement number.)
       final VehicleResolution r = resolve(
         <VehicleCandidate>[candidate(model: 'Adventure 390')],
-        model: 'Adventure390',
+        model: 'Adventure 250',
       );
       expect(r.status, VehicleResolutionStatus.unresolved);
     });
@@ -200,20 +202,37 @@ void main() {
       );
     });
 
-    test('a merged token is a different model, in either direction', () {
+    test('a whitespace-joined token matches the spaced form, either way', () {
+      // Whitespace inside an alphanumeric model name is ignored: the
+      // concatenated form carries exactly the same characters in the same
+      // order, so it is the same model written without spaces.
       expect(
         resolve(
           <VehicleCandidate>[candidate(model: 'Adventure 390')],
-          model: '390Adventure',
-        ).status,
-        VehicleResolutionStatus.unresolved,
+          model: 'Adventure390',
+        ).vehicleId,
+        'ktm_390_duke_399',
       );
       expect(
         resolve(
           <VehicleCandidate>[candidate(model: 'Adventure390')],
           model: 'Adventure 390',
-        ).status,
-        VehicleResolutionStatus.unresolved,
+        ).vehicleId,
+        'ktm_390_duke_399',
+      );
+    });
+
+    test('a reordered concatenation matches the same token multiset', () {
+      // '390Adventure' is 'Adventure 390' written without spaces in a
+      // different token order: the partition check is order-insensitive, so
+      // the same generic rule that equates '390duke' with 'Duke 390'
+      // equates this pair too. No Duke-specific aliasing is involved.
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: 'Adventure 390')],
+          model: '390Adventure',
+        ).vehicleId,
+        'ktm_390_duke_399',
       );
     });
 
@@ -244,6 +263,153 @@ void main() {
     test('a substituted token is unresolved', () {
       expect(
         resolve(<VehicleCandidate>[candidate()], model: '390 Adventure').status,
+        VehicleResolutionStatus.unresolved,
+      );
+    });
+  });
+
+  // Whitespace inside an alphanumeric model name is ignored: the spaced and
+  // concatenated forms carry the same characters in the same order. Token
+  // order behavior is unchanged -- the concatenated key preserves order, so
+  // no new permutations are introduced -- and only whitespace is removed.
+  group('MODEL WHITESPACE', () {
+    test('"Duke 390" matches "duke390"', () {
+      expect(sameModelName('Duke 390', 'duke390'), isTrue);
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: 'Duke 390')],
+          model: 'duke390',
+        ).vehicleId,
+        'ktm_390_duke_399',
+      );
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: 'duke390')],
+          model: 'Duke 390',
+        ).vehicleId,
+        'ktm_390_duke_399',
+      );
+    });
+
+    test('"R 15" matches "r15"', () {
+      expect(sameModelName('R 15', 'r15'), isTrue);
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: 'R 15')],
+          model: 'r15',
+        ).vehicleId,
+        'ktm_390_duke_399',
+      );
+    });
+
+    test('"Pulsar 150" matches "pulsar150"', () {
+      expect(sameModelName('Pulsar 150', 'pulsar150'), isTrue);
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: 'Pulsar 150')],
+          model: 'pulsar150',
+        ).vehicleId,
+        'ktm_390_duke_399',
+      );
+    });
+
+    test('"Apache RTR 200" matches "apachertr200"', () {
+      expect(sameModelName('Apache RTR 200', 'apachertr200'), isTrue);
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: 'Apache RTR 200')],
+          model: 'apachertr200',
+        ).vehicleId,
+        'ktm_390_duke_399',
+      );
+    });
+
+    test('"Duke 390" matches "390duke" and "390 Duke" matches "390duke"', () {
+      // Concatenated forms are order-insensitive like the tokens: both
+      // spaced orders equate both joined orders.
+      expect(sameModelName('Duke 390', '390duke'), isTrue);
+      expect(sameModelName('390 Duke', '390duke'), isTrue);
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: 'Duke 390')],
+          model: '390duke',
+        ).vehicleId,
+        'ktm_390_duke_399',
+      );
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: '390 Duke')],
+          model: '390duke',
+        ).vehicleId,
+        'ktm_390_duke_399',
+      );
+    });
+
+    test('"Duke 390" still matches "390 Duke" via token order', () {
+      // The pre-existing order-insensitive behavior is unchanged: this pair
+      // matches through the sorted-token key, independent of the new key.
+      expect(sameModelName('Duke 390', '390 Duke'), isTrue);
+      expect(
+        resolve(<VehicleCandidate>[candidate()], model: 'Duke 390').vehicleId,
+        'ktm_390_duke_399',
+      );
+    });
+
+    test('distinct models still do not match', () {
+      // Missing, extra, and substituted tokens stay unresolved, whether
+      // spaced or concatenated: the concatenation only equates identical
+      // character sequences.
+      expect(sameModelName('Duke 390', 'Duke'), isFalse);
+      expect(sameModelName('Duke 390', 'Duke 390 R'), isFalse);
+      expect(sameModelName('Duke 390', 'Duke 391'), isFalse);
+      expect(sameModelName('duke390', 'duke391'), isFalse);
+      expect(
+        resolve(<VehicleCandidate>[candidate()], model: 'Duke').status,
+        VehicleResolutionStatus.unresolved,
+      );
+      expect(
+        resolve(<VehicleCandidate>[candidate()], model: 'duke391').status,
+        VehicleResolutionStatus.unresolved,
+      );
+    });
+
+    test('dashes and underscores are not normalized', () {
+      expect(sameModelName('R-15', 'r15'), isFalse);
+      expect(sameModelName('R_15', 'r15'), isFalse);
+      expect(sameModelName('R-15', 'R 15'), isFalse);
+      expect(sameModelName('R_15', 'R 15'), isFalse);
+      expect(sameModelName('Duke-390', 'duke390'), isFalse);
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: 'R 15')],
+          model: 'R-15',
+        ).status,
+        VehicleResolutionStatus.unresolved,
+      );
+    });
+
+    test('order-insensitivity never merges distinct tokens', () {
+      // The partition must consume exactly the same multiset: transposed
+      // digits, anagrams, and extra characters are different models, not
+      // reorderings. '15 R' follows the same generic rule -- it matches
+      // 'r15' only because both carry exactly {15, r}, just as 'R 15' does.
+      expect(sameModelName('R 15', 'R 51'), isFalse);
+      expect(sameModelName('r15', 'R 51'), isFalse);
+      expect(sameModelName('R 15', '1R5'), isFalse);
+      expect(sameModelName('Duke 390', 'Keud 390'), isFalse);
+      expect(sameModelName('15 R', 'r15'), isTrue);
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: 'R 15')],
+          model: 'R 51',
+        ).status,
+        VehicleResolutionStatus.unresolved,
+      );
+      expect(
+        resolve(
+          <VehicleCandidate>[candidate(model: 'R 15')],
+          model: '1R5',
+        ).status,
         VehicleResolutionStatus.unresolved,
       );
     });

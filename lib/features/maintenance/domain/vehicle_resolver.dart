@@ -38,28 +38,75 @@ const int minSelectableYear = 1000;
 /// the same 1 cc, inclusive at both ends.
 const double displacementToleranceCc = 1.0;
 
-/// The locked model rule: the same tokens, in any order.
+/// The locked model rule: the same tokens, in any order, with or without
+/// whitespace.
 ///
-/// Section 1's normalization is unchanged -- trim, compare case-insensitively,
-/// keep token boundaries -- and only the comparison of the resulting tokens is
-/// order-insensitive, so the catalog's `390 Duke` and `390 duke` both match a
-/// rider's `Duke 390`.
+/// Section 1's normalization is trim + case-insensitive, and the comparison
+/// is order-insensitive at the token level in both directions: the
+/// sorted-token key equates spaced reorderings (`Duke 390` == `390 Duke`),
+/// and the partition check below equates whitespace-joined spellings with
+/// the same token multiset (`duke390` and `390duke` both == `Duke 390` ==
+/// `390 Duke`). Either comparison matching is a match.
 ///
 /// The tokens are compared as a multiset: sorted, never de-duplicated, and
-/// never resized. Nothing may be added, removed, merged or substituted, so
+/// never resized. Nothing may be added, removed or substituted, so
 /// `390 Duke` matches none of `Duke`, `390 Duke R`, `Duke 390 GT`,
-/// `390 Adventure` or `390 390 Duke`. Token boundaries still carry meaning,
-/// which is why `Adventure390` is one token and never matches the two of
-/// `Adventure 390`. No fuzzy distance, no substring match, no aliases.
+/// `390 Adventure` or `390 390 Duke` -- and a joined spelling must consume
+/// exactly the same multiset, so `R 51` never matches `R 15` and `1R5`
+/// never matches `R 15`. Only `\s` is ever skipped -- dashes, underscores
+/// and all other punctuation are characters like any other, so `R-15`
+/// never matches `R15`. No fuzzy distance, no substring match, no aliases.
 ///
 /// Used for the model only. Brand and variant keep whole-string comparison.
-bool sameModelName(String a, String b) => _modelKey(a) == _modelKey(b);
+bool sameModelName(String a, String b) {
+  if (_modelKey(a) == _modelKey(b)) return true;
+  final List<String> aTokens = _tokens(a);
+  final List<String> bTokens = _tokens(b);
+  return _canSegment(_flatKey(a), bTokens) ||
+      _canSegment(_flatKey(b), aTokens);
+}
 
 /// The sorted tokens, rejoined. Safe as a key because a token cannot itself
 /// contain whitespace, so two different token lists cannot collide on one
 /// string.
 String _modelKey(String model) =>
     (model.trim().toLowerCase().split(_whitespaceRun)..sort()).join(' ');
+
+/// The whitespace-stripped form: trim, lowercase, delete every whitespace
+/// run. Only `\s` is removed — dashes, underscores and every other
+/// character are preserved exactly.
+String _flatKey(String model) =>
+    model.trim().toLowerCase().replaceAll(_whitespaceRun, '');
+
+/// The whitespace-split tokens, lowercased. Shared by [_modelKey] and the
+/// partition check so both comparisons segment identically.
+List<String> _tokens(String model) =>
+    model.trim().toLowerCase().split(_whitespaceRun);
+
+/// True when [flat] -- a whitespace-stripped model string -- can be split
+/// into exactly the token multiset [tokens], each token used once, in any
+/// order, with nothing left over. Backtracking over a handful of short
+/// tokens; the boolean result is deterministic regardless of try order.
+bool _canSegment(String flat, List<String> tokens) {
+  final List<String> sorted = [...tokens]..sort();
+  return _segmentInto(flat, 0, sorted);
+}
+
+bool _segmentInto(String flat, int pos, List<String> remaining) {
+  if (remaining.isEmpty) return pos == flat.length;
+  for (int i = 0; i < remaining.length; i++) {
+    final String token = remaining[i];
+    final List<String> rest = [...remaining]..removeAt(i);
+    // An empty token (from a blank input) consumes nothing; blanks are
+    // rejected upstream, so this only keeps the helper total.
+    if (token.isEmpty) {
+      if (_segmentInto(flat, pos, rest)) return true;
+    } else if (pos < flat.length && flat.startsWith(token, pos)) {
+      if (_segmentInto(flat, pos + token.length, rest)) return true;
+    }
+  }
+  return false;
+}
 
 /// Hoisted: a lookup compares one query against a brand's whole slice, and
 /// there is no reason to recompile this per row.
@@ -331,11 +378,11 @@ class VehicleResolver {
       return _Filtered.stop(const VehicleResolution.dataIntegrityFailure());
     }
 
-    // Section 1: case-insensitive on trimmed values, with internal spacing and
-    // punctuation preserved. "Adventure390" is not "Adventure 390". No
-    // aliases, no fuzzy matching. The brand is compared whole; the model is
-    // compared by its tokens in any order -- see [sameModelName], which is the
-    // only part of this rule the token-order decision changed.
+    // Section 1: case-insensitive on trimmed values. The brand is compared
+    // whole; the model matches on the same token multiset in any order,
+    // with or without whitespace -- see [sameModelName], which is the only
+    // part of this rule the token-order and whitespace decisions changed.
+    // Dashes, underscores and other punctuation are never normalized.
     final List<VehicleCandidate> byBrandModel = candidates
         .where(
           (VehicleCandidate c) =>

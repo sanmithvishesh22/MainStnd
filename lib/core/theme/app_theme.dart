@@ -9,7 +9,13 @@ import 'package:flutter/material.dart';
 ///
 /// Minimal Material 3 theme (no new design-system architecture):
 /// existing card/list, OutlineInputBorder, dialog/snackbar patterns stay,
-//  only the seed colours change from deep-orange to this palette.
+/// only the seed colours change from deep-orange to this palette.
+///
+/// Page/shell backgrounds default to [AppColors.loginBackground]: every
+/// Scaffold without an explicit override -- pushed screens, loading, empty
+/// and error states -- paints the primary blue, so the background never
+/// switches back to ink between screens. Cards, fields, dialogs and sheets
+/// keep their own dark surfaces (components, not pages).
 class AppColors {
   const AppColors._();
 
@@ -42,9 +48,9 @@ ThemeData buildMainStndTheme() {
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor: AppColors.ink,
+    scaffoldBackgroundColor: AppColors.loginBackground,
     appBarTheme: const AppBarTheme(
-      backgroundColor: AppColors.ink,
+      backgroundColor: AppColors.loginBackground,
       foregroundColor: Colors.white,
     ),
     cardTheme: const CardThemeData(

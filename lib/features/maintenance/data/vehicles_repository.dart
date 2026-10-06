@@ -25,9 +25,9 @@ class VehiclesRepository {
   /// Every catalog row for [brand] and [model], at every year and every
   /// variant.
   ///
-  /// [model] is matched by [sameModelName] -- the same tokens in any order --
-  /// so the rule holds on the way out of the database as well as inside the
-  /// resolver. Narrowing the model in SQL would have decided it here instead,
+  /// [model] is matched by [sameModelName] -- the same tokens in any order,
+  /// or the same characters ignoring whitespace -- so the rule holds on the
+  /// way out of the database as well as inside the resolver. Narrowing the model in SQL would have decided it here instead,
   /// and decided it wrongly.
   ///
   /// Deliberately unfiltered beyond brand and model: Section 2 decides whether

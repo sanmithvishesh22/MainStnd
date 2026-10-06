@@ -128,11 +128,23 @@ void main() {
       await repository.candidatesFor(brand: 'Yamaha', model: '390 Duke'),
       isEmpty,
     );
-    // Internal spacing is meaningful: this is a different model.
+    // A substituted token is a different model, spaced or not.
     expect(
-      await repository.candidatesFor(brand: 'KTM', model: '390Duke'),
+      await repository.candidatesFor(brand: 'KTM', model: '390 Adventure'),
       isEmpty,
     );
+  });
+
+  test('a whitespace-joined model comes back from the query', () async {
+    // Same rule as the resolver: '390Duke' is '390 Duke' written without
+    // the space, so the row must survive the read.
+    await insertVehicle(vehicleId: 'ktm_390_duke_399');
+
+    final List<VehicleCandidate> candidates = await repository.candidatesFor(
+      brand: 'KTM',
+      model: '390Duke',
+    );
+    expect(candidates.single.vehicleId, 'ktm_390_duke_399');
   });
 
   test('a reordered model still comes back from the query', () async {

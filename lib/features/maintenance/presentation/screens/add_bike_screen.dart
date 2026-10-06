@@ -1,7 +1,11 @@
 // Add Bike -- two-stage flow backed by the existing T-104 resolver.
 //
 // Stage 1: vehicle identification (brand, model, variant, year, displacement).
-// Stage 2: registration + odometer (shown only after T-104 resolves).
+// Stage 2: registration + purchase date + odometer (shown only after T-104
+// resolves). The purchase date reuses the T-314 purchaseDate support: the
+// same picker bounds, the same YYYY-MM-DD display, and persistence through
+// BikeRepository.updatePurchaseDate after creation (D18 keeps create() to
+// its 4-field shape, so the date is a field-only update like in T-314).
 //
 // The maintenance feature never imports auth. The uid and the
 // defaultBikeId-update callback arrive from main.dart (composition root),
@@ -52,7 +56,14 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
 
   // Stage 2 controllers
   final _registration = TextEditingController();
+  final _purchaseDateCtrl = TextEditingController();
   final _odometer = TextEditingController();
+
+  /// Selected purchase date, null when not set. Only ever assigned from the
+  /// shared T-314 date picker below, whose first/last bounds enforce the
+  /// established range (2000-01-01 through tomorrow); null means "not set",
+  /// matching T-314's "I don't know" and the D18 absent-field shape.
+  DateTime? _purchaseDate;
 
   // State
   bool _busy = false;
@@ -94,6 +105,7 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
     _year.dispose();
     _displacement.dispose();
     _registration.dispose();
+    _purchaseDateCtrl.dispose();
     _odometer.dispose();
     super.dispose();
   }
@@ -158,6 +170,30 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
     }
   }
 
+  /// YYYY-MM-DD, the same display the T-314 purchase-date row uses.
+  static String _dateLabel(DateTime date) =>
+      '${date.year}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
+  /// Shared T-314 picker bounds: 2000-01-01 through tomorrow. The bounds
+  /// themselves are the validation -- a date can only be set inside them,
+  /// so no new range rule is invented here.
+  Future<void> _pickPurchaseDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _purchaseDate ?? now,
+      firstDate: DateTime(2000),
+      lastDate: now.add(const Duration(days: 1)),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _purchaseDate = picked;
+      _purchaseDateCtrl.text = _dateLabel(picked);
+    });
+  }
+
   Future<void> _createBike() async {
     final registration = _registration.text.trim();
     final odometer = int.tryParse(_odometer.text.trim());
@@ -210,6 +246,34 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
       Navigator.of(context).popUntil((route) => route.isFirst);
       widget.onBikeAdded?.call(bikeId);
       return;
+    }
+
+    // Persist the purchase date through the existing T-314 support when
+    // one was selected. Null (not set) keeps the D18 absent-field shape.
+    // A date failure must not lose the bike: same partial-state handling
+    // as the default-bike failure above.
+    final purchaseDate = _purchaseDate;
+    if (purchaseDate != null) {
+      try {
+        await ref
+            .read(bikeRepositoryProvider)
+            .updatePurchaseDate(
+              uid: widget.uid,
+              bikeId: bikeId,
+              purchaseDate: purchaseDate,
+            );
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error =
+              'Bike was added, but we couldn\'t save the purchase date.';
+        });
+        if (!mounted) return;
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        widget.onBikeAdded?.call(bikeId);
+        return;
+      }
     }
 
     if (!mounted) return;
@@ -610,6 +674,32 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
           style: const TextStyle(color: _primaryText),
           textCapitalization: TextCapitalization.characters,
         ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _purchaseDateCtrl,
+          readOnly: true,
+          showCursor: false,
+          onTap: _busy ? null : _pickPurchaseDate,
+          decoration: _fieldDecoration(
+            label: 'Purchase date',
+            hint: 'e.g. 2026-08-01',
+          ),
+          style: const TextStyle(color: _primaryText),
+        ),
+        if (_purchaseDate != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              style: TextButton.styleFrom(foregroundColor: _accent),
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                      _purchaseDate = null;
+                      _purchaseDateCtrl.clear();
+                    }),
+              child: const Text('Clear'),
+            ),
+          ),
         const SizedBox(height: 12),
         TextField(
           controller: _odometer,

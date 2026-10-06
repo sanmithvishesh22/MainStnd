@@ -29,6 +29,8 @@ class _FakeBikeRepo extends BikeRepository {
   final List<({String uid, String vehicleId, int odo, String reg})> created =
       [];
 
+  final List<({String bikeId, DateTime? date})> purchaseDates = [];
+
   @override
   Future<String> create({
     required String uid,
@@ -40,6 +42,15 @@ class _FakeBikeRepo extends BikeRepository {
       (uid: uid, vehicleId: vehicleId, odo: currentOdometer, reg: registrationNumber),
     );
     return 'bike-new';
+  }
+
+  @override
+  Future<void> updatePurchaseDate({
+    required String uid,
+    required String bikeId,
+    required DateTime? purchaseDate,
+  }) async {
+    purchaseDates.add((bikeId: bikeId, date: purchaseDate));
   }
 }
 
@@ -145,9 +156,9 @@ void main() {
     // Confirm card.
     await tester.tap(find.text('Confirm Bike'));
     await tester.pumpAndSettle();
-    // Stage 2.
+    // Stage 2: registration, purchase date (left unset), odometer.
     await tester.enterText(find.byType(TextField).at(0), 'KA01AB1234');
-    await tester.enterText(find.byType(TextField).at(1), '150');
+    await tester.enterText(find.byType(TextField).at(2), '150');
     await tester.tap(find.widgetWithText(ElevatedButton, 'Add Bike'));
     await tester.pumpAndSettle();
   }
@@ -179,5 +190,107 @@ void main() {
     // Route already popped; nothing left to tap.
     expect(find.text('home-after'), findsOneWidget);
     expect(repo.created, hasLength(1));
+  });
+
+  Future<void> driveToStage2(WidgetTester tester) async {
+    await tester.tap(find.text('open-add-bike'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'KTM');
+    await tester.enterText(find.byType(TextField).at(1), '390 Duke');
+    await tester.tap(find.text('Identify Bike'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm Bike'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('purchase date sits between registration and odometer', (
+    tester,
+  ) async {
+    await pumpOpener(tester);
+    await driveToStage2(tester);
+
+    expect(find.text('Purchase date'), findsOneWidget);
+    final regY = tester.getTopLeft(find.text('Registration number')).dy;
+    final dateY = tester.getTopLeft(find.text('Purchase date')).dy;
+    final odoY = tester.getTopLeft(find.text('Current odometer (km)')).dy;
+    expect(regY, lessThan(dateY));
+    expect(dateY, lessThan(odoY));
+  });
+
+  testWidgets('saving without a purchase date skips the date update', (
+    tester,
+  ) async {
+    await pumpOpener(tester);
+    await driveToSave(tester);
+
+    expect(repo.created, hasLength(1));
+    expect(repo.purchaseDates, isEmpty);
+    expect(find.text('home-after'), findsOneWidget);
+  });
+
+  testWidgets('a picked purchase date is saved with the bike', (
+    tester,
+  ) async {
+    await pumpOpener(tester);
+    await driveToStage2(tester);
+
+    // Open the shared date picker from the Purchase date field itself
+    // (the label text cannot receive pointer events).
+    await tester.tap(find.byType(TextField).at(1));
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    // Confirm the initial date (today), which always lies inside the
+    // shared T-314 bounds. Tapping a later day would hit disabled
+    // future cells, so no specific day is tapped here.
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    final now = DateTime.now();
+    final expected = DateTime(now.year, now.month, now.day);
+    expect(
+      find.text(
+        '${expected.year}-'
+        '${expected.month.toString().padLeft(2, '0')}-'
+        '${expected.day.toString().padLeft(2, '0')}',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.enterText(find.byType(TextField).at(0), 'KA01AB1234');
+    await tester.enterText(find.byType(TextField).at(2), '150');
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Add Bike'));
+    await tester.pumpAndSettle();
+
+    expect(repo.created, hasLength(1));
+    expect(repo.purchaseDates, hasLength(1));
+    expect(repo.purchaseDates.single.bikeId, 'bike-new');
+    expect(repo.purchaseDates.single.date, expected);
+    expect(find.text('home-after'), findsOneWidget);
+  });
+
+  testWidgets('clearing the purchase date skips the date update', (
+    tester,
+  ) async {
+    await pumpOpener(tester);
+    await driveToStage2(tester);
+
+    await tester.tap(find.byType(TextField).at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clear'), findsOneWidget);
+
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clear'), findsNothing);
+
+    await tester.enterText(find.byType(TextField).at(0), 'KA01AB1234');
+    await tester.enterText(find.byType(TextField).at(2), '150');
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Add Bike'));
+    await tester.pumpAndSettle();
+
+    expect(repo.created, hasLength(1));
+    expect(repo.purchaseDates, isEmpty);
+    expect(find.text('home-after'), findsOneWidget);
   });
 }

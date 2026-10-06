@@ -1333,7 +1333,9 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
     _maybeShowResolution(context);
 
     return Scaffold(
+      backgroundColor: AppColors.loginBackground,
       appBar: AppBar(
+        backgroundColor: AppColors.loginBackground,
         title: const Text('MainStnd'),
         actions: [
           // Developer debug access.
