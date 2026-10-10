@@ -148,7 +148,8 @@ void main() {
   Future<void> driveToSave(WidgetTester tester) async {
     await tester.tap(find.text('open-add-bike'));
     await tester.pumpAndSettle();
-    // Stage 1: brand + model (year is prefilled).
+    // Stage 1: brand + model (year stays blank; the fake service resolves
+    // regardless).
     await tester.enterText(find.byType(TextField).at(0), 'KTM');
     await tester.enterText(find.byType(TextField).at(1), '390 Duke');
     await tester.tap(find.text('Identify Bike'));

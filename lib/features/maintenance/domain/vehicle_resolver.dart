@@ -38,52 +38,72 @@ const int minSelectableYear = 1000;
 /// the same 1 cc, inclusive at both ends.
 const double displacementToleranceCc = 1.0;
 
-/// The locked model rule: the same tokens, in any order, with or without
-/// whitespace.
+/// The locked model rule (T-104 amendment, Oct 2026): the same alphanumeric
+/// content, in any token order, regardless of case, whitespace, or
+/// punctuation.
 ///
-/// Section 1's normalization is trim + case-insensitive, and the comparison
-/// is order-insensitive at the token level in both directions: the
-/// sorted-token key equates spaced reorderings (`Duke 390` == `390 Duke`),
-/// and the partition check below equates whitespace-joined spellings with
-/// the same token multiset (`duke390` and `390duke` both == `Duke 390` ==
-/// `390 Duke`). Either comparison matching is a match.
+/// Section 1's normalization is trim + case-insensitive + punctuation- and
+/// whitespace-insensitive, for matching only. Each side is lowercased and
+/// reduced to its `[a-z0-9]` characters, split into tokens on every run of
+/// removed characters, and the comparison is order-insensitive at the token
+/// level in both directions: the sorted-token key equates reorderings with
+/// repunctuated spacing (`V-Strom SX` == `v strom sx` == `SX STROM V`), and
+/// the partition check below equates joined spellings with the same token
+/// multiset (`vstrom sx`, `VstromSX` and `V_Strom-SX` all == `V-Strom SX` ==
+/// `SX Strom-V`).
 ///
 /// The tokens are compared as a multiset: sorted, never de-duplicated, and
 /// never resized. Nothing may be added, removed or substituted, so
 /// `390 Duke` matches none of `Duke`, `390 Duke R`, `Duke 390 GT`,
 /// `390 Adventure` or `390 390 Duke` -- and a joined spelling must consume
-/// exactly the same multiset, so `R 51` never matches `R 15` and `1R5`
-/// never matches `R 15`. Only `\s` is ever skipped -- dashes, underscores
-/// and all other punctuation are characters like any other, so `R-15`
-/// never matches `R15`. No fuzzy distance, no substring match, no aliases.
+/// exactly the same multiset, so `R 15` never matches `R 51` and `GSX-R1000`
+/// never matches `GSX-R750`. No edit distance, no substring match, no
+/// aliases: `Duke 391` and `Keud 390` stay unresolved.
+///
+/// A model with no alphanumeric content at all matches nothing, not even an
+/// identical string; without that guard two all-punctuation spellings would
+/// share one empty key.
 ///
 /// Used for the model only. Brand and variant keep whole-string comparison.
+///
+/// Why this replaces the whitespace-only rule: riders naturally omit, add,
+/// or move punctuation and spaces (`vstrom sx`, `v strom sx`), while catalog
+/// spellings stay manufacturer-canonical (`V-Strom SX`, `GSX-R1000`) and must
+/// never be rewritten to suit input. Normalization touches only the
+/// comparison -- stored and displayed spellings are unchanged -- and catalog
+/// rows that normalize identically stay distinguishable by the existing
+/// Section 8 rule: genuinely indistinguishable candidates are a
+/// dataIntegrityFailure, never an arbitrary pick.
 bool sameModelName(String a, String b) {
-  if (_modelKey(a) == _modelKey(b)) return true;
   final List<String> aTokens = _tokens(a);
   final List<String> bTokens = _tokens(b);
+  if (aTokens.isEmpty || bTokens.isEmpty) return false;
+  if (_modelKey(a) == _modelKey(b)) return true;
   return _canSegment(_flatKey(a), bTokens) ||
       _canSegment(_flatKey(b), aTokens);
 }
 
-/// The sorted tokens, rejoined. Safe as a key because a token cannot itself
-/// contain whitespace, so two different token lists cannot collide on one
-/// string.
-String _modelKey(String model) =>
-    (model.trim().toLowerCase().split(_whitespaceRun)..sort()).join(' ');
+/// The sorted tokens, rejoined. Safe as a key because a token holds only
+/// `[a-z0-9]` and never the space it is rejoined with, so two different
+/// token lists cannot collide on one string.
+String _modelKey(String model) => (_tokens(model)..sort()).join(' ');
 
-/// The whitespace-stripped form: trim, lowercase, delete every whitespace
-/// run. Only `\s` is removed — dashes, underscores and every other
-/// character are preserved exactly.
-String _flatKey(String model) =>
-    model.trim().toLowerCase().replaceAll(_whitespaceRun, '');
+/// The alphanumeric content only: trim, lowercase, drop every run of
+/// characters outside `[a-z0-9]`. Case, whitespace, and punctuation are
+/// matching noise; the stored spelling is never rewritten.
+String _flatKey(String model) => _tokens(model).join();
 
-/// The whitespace-split tokens, lowercased. Shared by [_modelKey] and the
+/// The alphanumeric tokens, lowercased. Shared by [_modelKey] and the
 /// partition check so both comparisons segment identically.
 List<String> _tokens(String model) =>
-    model.trim().toLowerCase().split(_whitespaceRun);
+    model
+        .trim()
+        .toLowerCase()
+        .split(_nonAlphanumericRun)
+        .where((String t) => t.isNotEmpty)
+        .toList();
 
-/// True when [flat] -- a whitespace-stripped model string -- can be split
+/// True when [flat] -- an alphanumeric-only model string -- can be split
 /// into exactly the token multiset [tokens], each token used once, in any
 /// order, with nothing left over. Backtracking over a handful of short
 /// tokens; the boolean result is deterministic regardless of try order.
@@ -110,7 +130,7 @@ bool _segmentInto(String flat, int pos, List<String> remaining) {
 
 /// Hoisted: a lookup compares one query against a brand's whole slice, and
 /// there is no reason to recompile this per row.
-final RegExp _whitespaceRun = RegExp(r'\s+');
+final RegExp _nonAlphanumericRun = RegExp(r'[^a-z0-9]+');
 
 /// The three outcomes, and there are only three.
 enum VehicleResolutionStatus { resolved, unresolved, dataIntegrityFailure }
@@ -378,11 +398,14 @@ class VehicleResolver {
       return _Filtered.stop(const VehicleResolution.dataIntegrityFailure());
     }
 
-    // Section 1: case-insensitive on trimmed values. The brand is compared
-    // whole; the model matches on the same token multiset in any order,
-    // with or without whitespace -- see [sameModelName], which is the only
-    // part of this rule the token-order and whitespace decisions changed.
-    // Dashes, underscores and other punctuation are never normalized.
+    // Section 1: case-insensitive on trimmed values, and punctuation- and
+    // whitespace-insensitive on the alphanumeric content. The brand is
+    // compared whole; the model matches on the same alphanumeric token
+    // multiset in any order -- see [sameModelName]. Normalization is
+    // matching-only: stored spellings are never rewritten, and catalog rows
+    // that normalize identically stay subject to the Section 8 rule below
+    // (indistinguishable candidates are a dataIntegrityFailure, never an
+    // arbitrary pick).
     final List<VehicleCandidate> byBrandModel = candidates
         .where(
           (VehicleCandidate c) =>
