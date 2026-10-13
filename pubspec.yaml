@@ -77,6 +77,20 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   drift_dev: ^2.34.5
   build_runner: ^2.15.1
+  flutter_launcher_icons: ^0.14.4
+
+# Launcher icon generation (`dart run flutter_launcher_icons`). Source art
+# is assets/images/app_icon.png (opaque 1024x1024, used as-is): it is NOT
+# listed under flutter/assets below, so it never ships in the app bundle.
+# Android adaptive icons reuse the same opaque image for foreground and
+# background, so no invented background color is introduced.
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/images/app_icon.png"
+  adaptive_icon_foreground: "assets/images/app_icon.png"
+  adaptive_icon_background: "assets/images/app_icon.png"
+  flutter_launcher_icons: ^0.14.4
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

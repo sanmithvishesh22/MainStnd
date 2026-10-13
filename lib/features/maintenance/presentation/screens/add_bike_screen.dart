@@ -45,6 +45,10 @@ class AddBikeScreen extends ConsumerStatefulWidget {
   ConsumerState<AddBikeScreen> createState() => _AddBikeScreenState();
 }
 
+/// Which catalog suggestion list is open below its field. At most one is
+/// open at a time; tapping a suggestion commits canonical text and closes.
+enum _SuggestField { none, brand, model, variant, year }
+
 class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
   // Stage 1 controllers
   final _brand = TextEditingController();
@@ -53,6 +57,31 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
   final _year = TextEditingController();
   final _displacement = TextEditingController();
   bool _dontKnowDisplacement = false;
+
+  _SuggestField _openField = _SuggestField.none;
+
+  /// Cached catalog options, loaded on parent selection -- never per
+  /// keystroke. Filtering below is in-memory over these lists.
+  List<String> _brandOptions = const [];
+  List<String> _modelOptions = const [];
+  List<String> _variantOptions = const [];
+  List<int> _yearOptions = const [];
+
+  /// Canonical selections backing the dependents. A typed value counts as
+  /// selected only when it exactly matches a cached canonical option
+  /// (case-insensitive); anything else clears the dependents below it.
+  String? _canonicalBrand;
+  String? _canonicalModel;
+  String? _canonicalVariant;
+
+  /// True while the displacement field shows a catalog auto-fill rather
+  /// than a user-typed value. Only an auto-filled value is ever cleared
+  /// automatically; user input is left alone.
+  bool _displacementAuto = false;
+
+  /// Guards the async variant-to-displacement lookup against rapid
+  /// re-selection: only the latest request may write.
+  int _variantSeq = 0;
 
   // Stage 2 controllers
   final _registration = TextEditingController();
@@ -96,6 +125,10 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
   // deep navy gradients, blue-grey edges, amber focus).
   static const _background = AppColors.loginBackground;
 
+  /// Flat fill reused by the suggestion dropdown (shared token, not a
+  /// copy). Text fields use the gradient shells below instead.
+  static const _fieldFill = AppColors.fieldFill;
+
   /// Card gradient: deep navy/charcoal-blue.
   static const _cardTop = Color(0xFF373E4D);
   static const _cardBottom = Color(0xFF2E3440);
@@ -115,10 +148,25 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
   @override
   void initState() {
     super.initState();
-    _year.text = DateTime.now().year.toString();
-    for (final node in _allFocusNodes) {
-      node.addListener(_onFocusChanged);
+    // The Year field intentionally starts blank: no current-year default is
+    // ever prefilled. An empty year parses to -1 at resolve time, which the
+    // unchanged T-104 checks reject as a data integrity failure -- the same
+    // path as any other unparseable year, with no silent substitution.
+    _brandFocus.addListener(() => _onFocusChanged(_SuggestField.brand));
+    _modelFocus.addListener(() => _onFocusChanged(_SuggestField.model));
+    _variantFocus.addListener(() => _onFocusChanged(_SuggestField.variant));
+    _yearFocus.addListener(() => _onFocusChanged(_SuggestField.year));
+    // Repaint-only listeners for the Stage-2 shells (amber focus ring);
+    // traversal and validation are unchanged.
+    for (final node in [
+      _registrationFocus,
+      _purchaseFocus,
+      _odometerFocus,
+      _displacementFocus,
+    ]) {
+      node.addListener(_refresh);
     }
+    _loadBrands();
   }
 
   /// Every field focus node, in form order.
@@ -133,14 +181,13 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
     _odometerFocus,
   ];
 
-  void _onFocusChanged() {
+  void _refresh() {
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     for (final node in _allFocusNodes) {
-      node.removeListener(_onFocusChanged);
       node.dispose();
     }
     _brand.dispose();
@@ -153,6 +200,273 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
     _odometer.dispose();
     super.dispose();
   }
+
+  /// Focus gain opens that field's suggestion list; focus loss closes it.
+  /// Committed controller text is never cleared here.
+  void _onFocusChanged(_SuggestField field) {
+    if (!mounted) return;
+    final bool hasFocus;
+    switch (field) {
+      case _SuggestField.brand:
+        hasFocus = _brandFocus.hasFocus;
+        break;
+      case _SuggestField.model:
+        hasFocus = _modelFocus.hasFocus;
+        break;
+      case _SuggestField.variant:
+        hasFocus = _variantFocus.hasFocus;
+        break;
+      case _SuggestField.year:
+        hasFocus = _yearFocus.hasFocus;
+        break;
+      case _SuggestField.none:
+        hasFocus = false;
+        break;
+    }
+    setState(() {
+      if (hasFocus) {
+        _openField = field;
+      } else if (_openField == field) {
+        _openField = _SuggestField.none;
+      }
+    });
+  }
+
+  VehiclesRepository get _vehicles => ref.read(vehiclesRepositoryProvider);
+
+  Future<void> _loadBrands() async {
+    try {
+      final List<String> brands = await _vehicles.distinctBrands();
+      if (!mounted) return;
+      setState(() => _brandOptions = brands);
+    } catch (_) {
+      // Discovery only: a failed read shows no suggestions, and resolution
+      // still runs against whatever the catalog holds.
+    }
+  }
+
+  Future<void> _loadModels(String brand) async {
+    try {
+      final List<String> models = await _vehicles.modelsForBrand(brand);
+      if (!mounted || _canonicalBrand != brand) return;
+      setState(() => _modelOptions = models);
+    } catch (_) {
+      // Same as brands: no suggestions, resolution unaffected.
+    }
+  }
+
+  Future<void> _loadVariants(String brand, String model) async {
+    try {
+      final List<String> variants = await _vehicles.variantsForBrandModel(
+        brand: brand,
+        model: model,
+      );
+      if (!mounted || _canonicalBrand != brand || _canonicalModel != model) {
+        return;
+      }
+      setState(() => _variantOptions = variants);
+    } catch (_) {
+      // Same as brands: no suggestions, resolution unaffected.
+    }
+  }
+
+  /// The cached canonical option matching [text] exactly
+  /// (case-insensitive), or null. Typing a full canonical name counts as
+  /// selecting it; anything else counts as no selection.
+  static String? _exactIn(List<String> options, String text) {
+    final String query = text.trim().toLowerCase();
+    if (query.isEmpty) return null;
+    for (final String option in options) {
+      if (option.toLowerCase() == query) return option;
+    }
+    return null;
+  }
+
+  static final RegExp _nonAlphanumericRun = RegExp(r'[^a-z0-9]+');
+
+  /// Discovery-only normalization for suggestion filtering: lowercase
+  /// alphanumeric content. Deliberately weaker than the T-104 resolver --
+  /// suggestions may surface partial matches, but only the resolver
+  /// decides eligibility.
+  static String _normDiscovery(String value) =>
+      value.trim().toLowerCase().replaceAll(_nonAlphanumericRun, '');
+
+  /// In-memory filtering over already-loaded options: an empty query shows
+  /// everything, otherwise the normalized query must appear inside the
+  /// normalized option. No database read per keystroke.
+  static List<String> _filterOptions(List<String> options, String query) {
+    final String needle = _normDiscovery(query);
+    if (needle.isEmpty) return options;
+    return options
+        .where((String o) => _normDiscovery(o).contains(needle))
+        .toList();
+  }
+
+  /// Brand was typed or tapped: Model, Variant, Year, and Engine
+  /// Displacement below it cannot survive a changed brand.
+  void _onBrandChanged(String text) {
+    final String? canonical = _exactIn(_brandOptions, text);
+    setState(() {
+      _canonicalBrand = canonical;
+      _canonicalModel = null;
+      _canonicalVariant = null;
+      _model.text = '';
+      _variant.text = '';
+      _year.text = '';
+      _clearAutoDisplacement();
+      _modelOptions = const [];
+      _variantOptions = const [];
+      _yearOptions = const [];
+    });
+    if (canonical != null) _loadModels(canonical);
+  }
+
+  /// A brand suggestion was tapped: commit its canonical spelling, reload
+  /// dependents, and close the list.
+  void _selectBrand(String canonical) {
+    _brand.text = canonical;
+    _onBrandChanged(canonical);
+    _brandFocus.unfocus();
+  }
+
+  /// Model was typed or tapped: Variant, Year, and Engine Displacement
+  /// below it cannot survive a changed model.
+  void _onModelChanged(String text) {
+    final String? canonical = _canonicalBrand == null
+        ? null
+        : _exactIn(_modelOptions, text);
+    setState(() {
+      _canonicalModel = canonical;
+      _canonicalVariant = null;
+      _variant.text = '';
+      _year.text = '';
+      _clearAutoDisplacement();
+      _variantOptions = const [];
+      _yearOptions = const [];
+    });
+    final String? brand = _canonicalBrand;
+    if (brand != null && canonical != null) _loadVariants(brand, canonical);
+  }
+
+  /// A model suggestion was tapped: commit its canonical spelling, reload
+  /// dependents, and close the list.
+  void _selectModel(String canonical) {
+    _model.text = canonical;
+    _onModelChanged(canonical);
+    _modelFocus.unfocus();
+  }
+
+  /// Variant was typed or tapped: Engine Displacement is recalculated and
+  /// the Year selection is cleared and regenerated from the catalog records
+  /// for the new selection.
+  void _onVariantChanged(String text) {
+    setState(() {
+      _canonicalVariant = _exactIn(_variantOptions, text);
+      _year.text = '';
+      _yearOptions = const [];
+    });
+    _loadYears();
+    _recalcDisplacement();
+  }
+
+  /// A variant suggestion was tapped: commit its canonical spelling,
+  /// recalculate displacement, regenerate years, and close the list.
+  void _selectVariant(String canonical) {
+    _variant.text = canonical;
+    _onVariantChanged(canonical);
+    _variantFocus.unfocus();
+  }
+
+  /// Loads the production years for the current brand/model/variant
+  /// selection from the hydrated catalog. The triple-equality guard drops
+  /// stale loads after rapid re-selection, like the model/variant loaders.
+  /// The current year is read dynamically at call time, never hardcoded.
+  Future<void> _loadYears() async {
+    final String? brand = _canonicalBrand;
+    final String? model = _canonicalModel;
+    final String? variant = _canonicalVariant;
+    if (brand == null || model == null || variant == null) return;
+    try {
+      final List<int> years = await _vehicles
+          .productionYearsForBrandModelVariant(
+            brand: brand,
+            model: model,
+            variant: variant,
+            currentYear: DateTime.now().year,
+          );
+      if (!mounted ||
+          _canonicalBrand != brand ||
+          _canonicalModel != model ||
+          _canonicalVariant != variant) {
+        return;
+      }
+      setState(() => _yearOptions = years);
+    } catch (_) {
+      // Discovery-grade read: on failure the list simply stays empty and
+      // the field shows guidance.
+    }
+  }
+
+  /// A year suggestion was tapped: commit it and close the list. The year
+  /// still flows through the normal Identify path, so T-104 production-year
+  /// eligibility and ambiguity checks apply unchanged.
+  void _selectYear(String year) {
+    _year.text = year;
+    _yearFocus.unfocus();
+  }
+
+  /// Must run inside setState: clears the displacement text and the
+  /// auto-filled marker together, so they can never disagree.
+  void _clearAutoDisplacement() {
+    _displacement.clear();
+    _displacementAuto = false;
+  }
+
+  /// Auto-fills displacement from the catalog when the current
+  /// brand/model/variant selection identifies exactly one displacement.
+  /// Zero or conflicting values fill nothing (the rider keeps manual input
+  /// or `I don't know`); a stale auto-fill is cleared, user-typed text is
+  /// left alone, and a checked `I don't know` is never overridden.
+  Future<void> _recalcDisplacement() async {
+    final int seq = ++_variantSeq;
+    final String? brand = _canonicalBrand;
+    final String? model = _canonicalModel;
+    final String? variant = _canonicalVariant;
+    if (_dontKnowDisplacement ||
+        brand == null ||
+        model == null ||
+        variant == null) {
+      if (_displacementAuto && mounted) {
+        setState(_clearAutoDisplacement);
+      }
+      return;
+    }
+    late final List<double> displacements;
+    try {
+      displacements = await _vehicles.displacementsForBrandModelVariant(
+        brand: brand,
+        model: model,
+        variant: variant,
+      );
+    } catch (_) {
+      // Discovery-grade read: on failure the field simply stays as it is.
+      return;
+    }
+    if (!mounted || seq != _variantSeq) return;
+    setState(() {
+      if (displacements.length == 1) {
+        _displacement.text = _formatCc(displacements.single);
+        _displacementAuto = true;
+      } else if (_displacementAuto) {
+        _clearAutoDisplacement();
+      }
+    });
+  }
+
+  /// Shortest exact round-trip display for a catalog displacement:
+  /// whole values without `.0`, fractional values as stored.
+  static String _formatCc(double cc) =>
+      cc == cc.truncateToDouble() ? cc.toInt().toString() : cc.toString();
 
   double? _parsedDisplacement() {
     if (_dontKnowDisplacement) return null;
@@ -310,8 +624,7 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
         if (!mounted) return;
         setState(() {
           _busy = false;
-          _error =
-              'Bike was added, but we couldn\'t save the purchase date.';
+          _error = 'Bike was added, but we couldn\'t save the purchase date.';
         });
         if (!mounted) return;
         Navigator.of(context).popUntil((route) => route.isFirst);
@@ -410,7 +723,7 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
       prefixIcon: Icon(icon, color: focused ? _accent : _muted),
       // Compact icon slot keeps the five-field stage inside one viewport
       // on small phones; the 24px icon itself is unchanged.
-      prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      prefixIconConstraints: const BoxConstraints(minWidth: 30, minHeight: 30),
       suffixIcon: suffix,
       contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: vPad),
       border: InputBorder.none,
@@ -472,7 +785,7 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
     required VoidCallback? onPressed,
   }) {
     return SizedBox(
-      height: 50,
+      height: 44,
       child: ElevatedButton(
         onPressed: onPressed,
         style: ElevatedButton.styleFrom(
@@ -521,159 +834,284 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
     letterSpacing: -0.5,
   );
 
-  Widget _buildStage1() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Identify your bike',
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: _headingStyle,
+  /// One catalog suggestion list, shown directly below its field and
+  /// aligned to the field's width by construction (same column). Each
+  /// option shows only its canonical name -- never displacement, CC, or
+  /// other metadata. [guidance] replaces the list when the parent
+  /// selection is missing (a brand/model must be chosen first); otherwise
+  /// an empty [options] shows a no-results state.
+  Widget _suggestBox({
+    required String field,
+    required List<String> options,
+    required String? guidance,
+    required void Function(String) onSelected,
+  }) {
+    final String? message =
+        guidance ??
+        (options.isEmpty ? 'No matches — check the spelling.' : null);
+    final List<Widget> rows;
+    if (message != null) {
+      rows = <Widget>[
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Text(message, style: const TextStyle(color: _muted)),
         ),
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: _cardDecoration(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Brand', style: _labelStyle),
-              const SizedBox(height: 6),
-              Container(
-                decoration: _fieldShell(focused: _brandFocus.hasFocus),
-                child: TextField(
-                  controller: _brand,
-                  focusNode: _brandFocus,
-                  decoration: _fieldDecoration(
-                    hint: 'e.g. KTM',
-                    icon: Icons.store_outlined,
-                    focused: _brandFocus.hasFocus,
-                    vPad: 8.0,
-                  ),
-                  style: const TextStyle(color: _primaryText),
-                  textCapitalization: TextCapitalization.words,
-                  textInputAction: TextInputAction.next,
-                  onSubmitted: (_) => _modelFocus.requestFocus(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text('Model', style: _labelStyle),
-              const SizedBox(height: 6),
-              Container(
-                decoration: _fieldShell(focused: _modelFocus.hasFocus),
-                child: TextField(
-                  controller: _model,
-                  focusNode: _modelFocus,
-                  decoration: _fieldDecoration(
-                    hint: 'e.g. 390 Duke',
-                    icon: Icons.two_wheeler,
-                    focused: _modelFocus.hasFocus,
-                    vPad: 8.0,
-                  ),
-                  style: const TextStyle(color: _primaryText),
-                  textCapitalization: TextCapitalization.words,
-                  textInputAction: TextInputAction.next,
-                  onSubmitted: (_) => _variantFocus.requestFocus(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text('Variant', style: _labelStyle),
-              const SizedBox(height: 6),
-              Container(
-                decoration: _fieldShell(focused: _variantFocus.hasFocus),
-                child: TextField(
-                  controller: _variant,
-                  focusNode: _variantFocus,
-                  decoration: _fieldDecoration(
-                    hint: 'e.g. Standard (leave blank for Standard)',
-                    icon: Icons.tune_outlined,
-                    focused: _variantFocus.hasFocus,
-                    vPad: 8.0,
-                  ),
-                  style: const TextStyle(color: _primaryText),
-                  textCapitalization: TextCapitalization.words,
-                  textInputAction: TextInputAction.next,
-                  onSubmitted: (_) => _yearFocus.requestFocus(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text('Year', style: _labelStyle),
-              const SizedBox(height: 6),
-              Container(
-                decoration: _fieldShell(focused: _yearFocus.hasFocus),
-                child: TextField(
-                  controller: _year,
-                  focusNode: _yearFocus,
-                  decoration: _fieldDecoration(
-                    hint: 'e.g. 2026',
-                    icon: Icons.calendar_today_outlined,
-                    focused: _yearFocus.hasFocus,
-                    vPad: 8.0,
-                  ),
-                  style: const TextStyle(color: _primaryText),
-                  keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.next,
-                  onSubmitted: (_) => _displacementFocus.requestFocus(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text('Engine displacement (cc)', style: _labelStyle),
-              const SizedBox(height: 6),
-              Container(
-                decoration: _fieldShell(focused: _displacementFocus.hasFocus),
-                child: TextField(
-                  controller: _displacement,
-                  focusNode: _displacementFocus,
-                  enabled: !_dontKnowDisplacement,
-                  decoration: _fieldDecoration(
-                    hint: 'e.g. 398.63',
-                    icon: Icons.speed_outlined,
-                    focused: _displacementFocus.hasFocus,
-                    vPad: 8.0,
-                  ),
-                  style: const TextStyle(color: _primaryText),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _busy ? null : _resolve(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Checkbox(
-                      value: _dontKnowDisplacement,
-                      activeColor: _accent,
-                      checkColor: _onAccent,
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onChanged: (v) => setState(() {
-                        _dontKnowDisplacement = v ?? false;
-                        if (_dontKnowDisplacement) _displacement.clear();
-                      }),
-                    ),
-                    const Text(
-                      'I don\'t know',
-                      style: TextStyle(color: _primaryText),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+      ];
+    } else {
+      rows = <Widget>[
+        for (final String option in options)
+          InkWell(
+            key: ValueKey('suggest-$field-$option'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => onSelected(option),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Text(option, style: const TextStyle(color: _primaryText)),
+            ),
           ),
+      ];
+    }
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      constraints: const BoxConstraints(maxHeight: 208),
+      decoration: BoxDecoration(
+        color: _fieldFill,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.graphite),
+      ),
+      child: SingleChildScrollView(
+        key: ValueKey('suggest-scroll-$field'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: rows,
         ),
-        const SizedBox(height: 12),
-        _errorBanner(),
-        _primaryButton(
-          label: 'Identify Bike',
-          onPressed: _busy ? null : _resolve,
-        ),
-      ],
+      ),
+    );
+  }
+
+  Widget _buildStage1() {
+    final bool brandOpen = _openField == _SuggestField.brand;
+    final bool modelOpen = _openField == _SuggestField.model;
+    final bool variantOpen = _openField == _SuggestField.variant;
+    final bool yearOpen = _openField == _SuggestField.year;
+    final List<String> yearStrings = _yearOptions
+        .map((int y) => y.toString())
+        .toList();
+    final List<String> filteredYears = _filterOptions(yearStrings, _year.text);
+    final String? yearGuidance =
+        _canonicalBrand == null ||
+            _canonicalModel == null ||
+            _canonicalVariant == null
+        ? 'Select a brand, model, and variant first.'
+        : (filteredYears.isEmpty
+              ? 'No production years available for this selection.'
+              : null);
+    return GestureDetector(
+      // Tapping empty space dismisses an open list (and the keyboard)
+      // without clearing committed field text.
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Identify your bike',
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _headingStyle,
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: _cardDecoration(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Brand', style: _labelStyle),
+                const SizedBox(height: 3),
+                Container(
+                  decoration: _fieldShell(focused: _brandFocus.hasFocus),
+                  child: TextField(
+                    controller: _brand,
+                    focusNode: _brandFocus,
+                    onChanged: (_) => _onBrandChanged(_brand.text),
+                    decoration: _fieldDecoration(
+                      hint: 'e.g. KTM',
+                      icon: Icons.store_outlined,
+                      focused: _brandFocus.hasFocus,
+                      vPad: 6.0,
+                    ),
+                    style: const TextStyle(color: _primaryText),
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    onSubmitted: (_) => _modelFocus.requestFocus(),
+                  ),
+                ),
+                if (brandOpen)
+                  _suggestBox(
+                    field: 'brand',
+                    options: _filterOptions(_brandOptions, _brand.text),
+                    guidance: null,
+                    onSelected: _selectBrand,
+                  ),
+                const SizedBox(height: 6),
+                const Text('Model', style: _labelStyle),
+                const SizedBox(height: 3),
+                Container(
+                  decoration: _fieldShell(focused: _modelFocus.hasFocus),
+                  child: TextField(
+                    controller: _model,
+                    focusNode: _modelFocus,
+                    onChanged: (_) => _onModelChanged(_model.text),
+                    decoration: _fieldDecoration(
+                      hint: 'e.g. 390 Duke',
+                      icon: Icons.two_wheeler,
+                      focused: _modelFocus.hasFocus,
+                      vPad: 6.0,
+                    ),
+                    style: const TextStyle(color: _primaryText),
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    onSubmitted: (_) => _variantFocus.requestFocus(),
+                  ),
+                ),
+                if (modelOpen)
+                  _suggestBox(
+                    field: 'model',
+                    options: _filterOptions(_modelOptions, _model.text),
+                    guidance: _canonicalBrand == null
+                        ? 'Select a brand first.'
+                        : null,
+                    onSelected: _selectModel,
+                  ),
+                const SizedBox(height: 6),
+                const Text('Variant', style: _labelStyle),
+                const SizedBox(height: 3),
+                Container(
+                  decoration: _fieldShell(focused: _variantFocus.hasFocus),
+                  child: TextField(
+                    controller: _variant,
+                    focusNode: _variantFocus,
+                    onChanged: (_) => _onVariantChanged(_variant.text),
+                    decoration: _fieldDecoration(
+                      hint: 'e.g. Standard (leave blank for Standard)',
+                      icon: Icons.tune_outlined,
+                      focused: _variantFocus.hasFocus,
+                      vPad: 6.0,
+                    ),
+                    style: const TextStyle(color: _primaryText),
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    onSubmitted: (_) => _yearFocus.requestFocus(),
+                  ),
+                ),
+                if (variantOpen)
+                  _suggestBox(
+                    field: 'variant',
+                    options: _filterOptions(_variantOptions, _variant.text),
+                    guidance: _canonicalBrand == null || _canonicalModel == null
+                        ? 'Select a brand and model first.'
+                        : null,
+                    onSelected: _selectVariant,
+                  ),
+                const SizedBox(height: 6),
+                const Text('Year', style: _labelStyle),
+                const SizedBox(height: 3),
+                Container(
+                  decoration: _fieldShell(focused: _yearFocus.hasFocus),
+                  child: TextField(
+                    controller: _year,
+                    focusNode: _yearFocus,
+                    readOnly: true,
+                    decoration: _fieldDecoration(
+                      hint: 'e.g. 2024',
+                      icon: Icons.calendar_today_outlined,
+                      focused: _yearFocus.hasFocus,
+                      vPad: 6.0,
+                    ),
+                    style: const TextStyle(color: _primaryText),
+                  ),
+                ),
+                if (yearOpen)
+                  _suggestBox(
+                    field: 'year',
+                    options: filteredYears,
+                    guidance: yearGuidance,
+                    onSelected: _selectYear,
+                  ),
+                const SizedBox(height: 6),
+                const Text('Engine displacement (cc)', style: _labelStyle),
+                const SizedBox(height: 3),
+                Container(
+                  decoration: _fieldShell(focused: _displacementFocus.hasFocus),
+                  child: TextField(
+                    controller: _displacement,
+                    focusNode: _displacementFocus,
+                    enabled: !_dontKnowDisplacement,
+                    onChanged: (_) {
+                      // Manual edits convert an auto-fill into a user value.
+                      if (_displacementAuto) {
+                        setState(() => _displacementAuto = false);
+                      }
+                    },
+                    decoration: _fieldDecoration(
+                      hint: 'e.g. 398.63',
+                      icon: Icons.speed_outlined,
+                      focused: _displacementFocus.hasFocus,
+                      vPad: 6.0,
+                    ),
+                    style: const TextStyle(color: _primaryText),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _busy ? null : _resolve(),
+                  ),
+                ),
+                if (_displacementAuto)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Auto-filled from the catalog.',
+                      style: TextStyle(color: _muted, fontSize: 12),
+                    ),
+                  ),
+                const SizedBox(height: 6),
+                Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        value: _dontKnowDisplacement,
+                        activeColor: _accent,
+                        checkColor: _onAccent,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        onChanged: (v) => setState(() {
+                          _dontKnowDisplacement = v ?? false;
+                          if (_dontKnowDisplacement) _clearAutoDisplacement();
+                        }),
+                      ),
+                      const Text(
+                        'I don\'t know',
+                        style: TextStyle(color: _primaryText),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _errorBanner(),
+          _primaryButton(
+            label: 'Identify Bike',
+            onPressed: _busy ? null : _resolve,
+          ),
+        ],
+      ),
     );
   }
 
@@ -771,7 +1209,7 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
                   if (details.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     const Divider(height: 1),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     for (final detail in details)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),

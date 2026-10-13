@@ -373,18 +373,21 @@ void main() {
       );
     });
 
-    test('dashes and underscores are not normalized', () {
-      expect(sameModelName('R-15', 'r15'), isFalse);
-      expect(sameModelName('R_15', 'r15'), isFalse);
-      expect(sameModelName('R-15', 'R 15'), isFalse);
-      expect(sameModelName('R_15', 'R 15'), isFalse);
-      expect(sameModelName('Duke-390', 'duke390'), isFalse);
+    test('punctuation is ignored for matching', () {
+      // T-104 amendment, Oct 2026: case, whitespace, and punctuation are
+      // matching noise on the alphanumeric content. The stored spelling is
+      // never rewritten -- these assertions pin the comparison only.
+      expect(sameModelName('R-15', 'r15'), isTrue);
+      expect(sameModelName('R_15', 'r15'), isTrue);
+      expect(sameModelName('R-15', 'R 15'), isTrue);
+      expect(sameModelName('R_15', 'R 15'), isTrue);
+      expect(sameModelName('Duke-390', 'duke390'), isTrue);
       expect(
         resolve(
           <VehicleCandidate>[candidate(model: 'R 15')],
           model: 'R-15',
-        ).status,
-        VehicleResolutionStatus.unresolved,
+        ).vehicleId,
+        'ktm_390_duke_399',
       );
     });
 
@@ -411,6 +414,211 @@ void main() {
           model: '1R5',
         ).status,
         VehicleResolutionStatus.unresolved,
+      );
+    });
+  });
+
+  // T-104 amendment, Oct 2026: natural model input. Punctuation and spacing
+  // are matching noise; the alphanumeric token multiset is the model. Every
+  // case below pins the comparison only -- stored spellings are never
+  // rewritten, and the closed result type gains no `ambiguous` status:
+  // normalization collisions surface as dataIntegrityFailure through the
+  // existing Section 8 indistinguishable-candidates rule.
+  group('MODEL PUNCTUATION', () {
+    VehicleCandidate vstrom({
+      String vehicleId = 'suzuki_vstrom_sx',
+      String model = 'V-Strom SX',
+      String? variant = 'standard',
+      int? productionFrom = 2023,
+      int? productionTo,
+      double? engineDisplacement = 249.0,
+    }) {
+      return VehicleCandidate(
+        vehicleId: vehicleId,
+        brand: 'Suzuki',
+        model: model,
+        variant: variant,
+        productionFrom: productionFrom,
+        productionTo: productionTo,
+        engineDisplacement: engineDisplacement,
+      );
+    }
+
+    VehicleResolution resolveSuzuki(
+      List<VehicleCandidate> candidates, {
+      String model = 'vstrom sx',
+      String? variant = '',
+      int year = 2026,
+      double? cc,
+    }) {
+      return resolver.resolve(
+        query: VehicleQuery(
+          brand: 'suzuki',
+          model: model,
+          variant: variant,
+          selectedYear: year,
+          selectedDisplacement: cc,
+        ),
+        candidates: candidates,
+        currentYear: thisYear,
+      );
+    }
+
+    test('the reported failure now resolves', () {
+      // Exact reproduction: catalog `V-Strom SX`, rider `vstrom sx`.
+      expect(sameModelName('V-Strom SX', 'vstrom sx'), isTrue);
+      expect(
+        resolveSuzuki(<VehicleCandidate>[vstrom()]).vehicleId,
+        'suzuki_vstrom_sx',
+      );
+    });
+
+    test('spaced, joined, and repunctuated spellings resolve alike', () {
+      for (final String input in <String>[
+        'v strom sx',
+        'V Strom SX',
+        'V-StromSX',
+        'V_Strom-SX',
+        'SX Strom V',
+        'sx v-strom',
+      ]) {
+        expect(sameModelName('V-Strom SX', input), isTrue, reason: input);
+        expect(
+          resolveSuzuki(<VehicleCandidate>[vstrom()], model: input).vehicleId,
+          'suzuki_vstrom_sx',
+          reason: input,
+        );
+      }
+    });
+
+    test('hyphenated sport models match their spaced input', () {
+      expect(sameModelName('GSX-R1000', 'gsx r1000'), isTrue);
+      expect(sameModelName('GSX-R1000', 'gsxr1000'), isTrue);
+      expect(sameModelName('GSX_R1000', 'GSX R1000'), isTrue);
+      expect(
+        resolver
+            .resolve(
+              query: VehicleQuery(
+                brand: 'suzuki',
+                model: 'gsx r1000',
+                selectedYear: 2024,
+              ),
+              candidates: <VehicleCandidate>[
+                vstrom(
+                  vehicleId: 'suzuki_gsx_r1000',
+                  model: 'GSX-R1000',
+                  productionFrom: 2020,
+                ),
+              ],
+              currentYear: thisYear,
+            )
+            .vehicleId,
+        'suzuki_gsx_r1000',
+      );
+    });
+
+    test('case and repeated whitespace stay noise', () {
+      expect(sameModelName('V-Strom SX', '  V  STROM   sx '), isTrue);
+      expect(
+        resolveSuzuki(
+          <VehicleCandidate>[vstrom()],
+          model: '  V  STROM   sx ',
+        ).vehicleId,
+        'suzuki_vstrom_sx',
+      );
+      expect(sameModelName('Apache RTR 200', '  apache   rtr 200 '), isTrue);
+    });
+
+    test('a model with no alphanumeric content matches nothing', () {
+      expect(sameModelName('-', '_'), isFalse);
+      expect(sameModelName('-', '-'), isFalse);
+      expect(
+        resolveSuzuki(<VehicleCandidate>[vstrom()], model: '-').status,
+        VehicleResolutionStatus.unresolved,
+      );
+    });
+
+    test('distinct punctuated models still do not match', () {
+      expect(sameModelName('V-Strom SX', 'V-Strom SX S'), isFalse);
+      expect(sameModelName('V-Strom SX', 'V-Strom'), isFalse);
+      expect(sameModelName('V-Strom SX', 'V-Strom SF'), isFalse);
+      expect(sameModelName('GSX-R1000', 'GSX-R750'), isFalse);
+      expect(sameModelName('R 15', 'R 51'), isFalse);
+      expect(sameModelName('R 15', '1R5'), isFalse);
+      expect(
+        resolveSuzuki(
+          <VehicleCandidate>[vstrom()],
+          model: 'V-Strom SF',
+        ).status,
+        VehicleResolutionStatus.unresolved,
+      );
+    });
+
+    test('normalization collisions are a data integrity failure', () {
+      // Two catalog rows that normalize identically and both cover the year
+      // are genuinely indistinguishable: the closed result type has no
+      // `ambiguous`, so the existing Section 8 rule answers, and no
+      // candidate is picked arbitrarily.
+      final VehicleResolution r = resolveSuzuki(<VehicleCandidate>[
+        vstrom(),
+        vstrom(vehicleId: 'suzuki_vstrom_sx_alt', model: 'V Strom SX'),
+      ]);
+      expect(r.status, VehicleResolutionStatus.dataIntegrityFailure);
+      expect(r.vehicleId, isNull);
+    });
+
+    test('the defined tie-break still decides normalized collisions', () {
+      // Exactly one colliding row starts in the selected year: Section 8's
+      // one tie-break fires deterministically on catalog data, unchanged by
+      // the amendment.
+      final VehicleResolution r = resolveSuzuki(
+        <VehicleCandidate>[
+          vstrom(productionFrom: 2023),
+          vstrom(
+            vehicleId: 'suzuki_vstrom_sx_alt',
+            model: 'V Strom SX',
+            productionFrom: 2026,
+          ),
+        ],
+        model: 'vstrom sx',
+        year: 2026,
+      );
+      expect(r.vehicleId, 'suzuki_vstrom_sx_alt');
+    });
+
+    test('year eligibility still filters punctuated models', () {
+      expect(
+        resolveSuzuki(<VehicleCandidate>[vstrom()], year: 2020).status,
+        VehicleResolutionStatus.unresolved,
+      );
+      expect(
+        resolveSuzuki(
+          <VehicleCandidate>[vstrom(productionTo: 2024)],
+          year: 2026,
+        ).status,
+        VehicleResolutionStatus.unresolved,
+      );
+    });
+
+    test('variant and displacement eligibility still filter', () {
+      // A requested variant that exists nowhere falls back to Standard and
+      // still resolves; the fallback rule is untouched.
+      expect(
+        resolveSuzuki(
+          <VehicleCandidate>[vstrom()],
+          variant: 'ABS',
+        ).vehicleId,
+        'suzuki_vstrom_sx',
+      );
+      // A matching displacement resolves; a well-formed but ungrouped one
+      // is a data integrity failure per Section 7.
+      expect(
+        resolveSuzuki(<VehicleCandidate>[vstrom()], cc: 249.0).vehicleId,
+        'suzuki_vstrom_sx',
+      );
+      expect(
+        resolveSuzuki(<VehicleCandidate>[vstrom()], cc: 250.5).status,
+        VehicleResolutionStatus.dataIntegrityFailure,
       );
     });
   });

@@ -44,6 +44,191 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-10-10 — Sanmith (with OpenCode) — Catalog-driven Year dropdown (uncommitted, unpushed)
+
+**Branch:** main
+
+**Did:**
+- Replaced the typed Year field with a read-only catalog dropdown reusing
+  the Brand/Model/Variant inline list (same width/position/styling, year
+  strings only). New `VehiclesRepository.
+  productionYearsForBrandModelVariant`: expands each matching record's
+  `[productionFrom, productionTo ?? currentYear]` inclusively, combines
+  records into a sorted/deduped list, and contributes nothing for
+  unusable bounds (end before start, future/past-floor start) -- the
+  resolver's safe-failure policy, so suggestions can never disagree with
+  resolution. `currentYear` is a parameter read dynamically, never
+  hardcoded. Year stays blank (no auto-select); Brand/Model/Variant
+  changes clear it and regenerate; incomplete selection or empty ranges
+  show guidance, never invented years. `_resolve` untouched, so T-104
+  eligibility/ambiguity checks apply unchanged. Schema note:
+  `productionFrom` is NOT NULL (hydrator fails fast on missing), so the
+  "missing lower bound" edge is a corrupt-value case, covered by the
+  bounds check.
+- Tests: 5 repository unit tests (closed/open/current-year-start ranges,
+  overlapping+disjoint combine, invalid bounds, variant scoping) + 6 new
+  widget tests (blank start, no-selection guidance, closed+open combine,
+  variant change clears, invalid-range guidance, dropdown-selected year
+  resolves); two older tests now pick the year from the list. Full
+  `flutter test` **1072/1072 passed** (1063 + 9 new); `flutter analyze`
+  clean. Debug note: the first variant-change test failure was correct
+  list behavior (committed `Standard` filters the reopened list) -- the
+  test now clears the field first, as a user would.
+
+**Left in this state:**
+- Uncommitted, unpushed per instructions. Mine: `vehicles_repository.dart`
+  (year query), `add_bike_screen.dart` (year field + state), both
+  repository/autocomplete test files, plus this entry. Pre-existing
+  `data-handoff/` work preserved. No Firestore/seed/workbook writes, no
+  resolver changes.
+
+**Firebase console changes made this session:**
+- None.
+
+**Next person should:**
+- Review, commit, and push normally.
+- Confirm on-device: year lists per variant, guidance states, Identify.
+
+## 2026-10-10 — Sanmith (with OpenCode) — Add Bike Year starts blank (uncommitted, unpushed)
+
+**Branch:** main
+
+**Did:**
+- Removed the current-year autofill (`_year.text = ...` in `initState`);
+  Year opens empty. One-line change plus a comment: empty/unparseable
+  input still parses to `-1`, which the unchanged T-104 checks reject as
+  a data integrity failure -- no silent substitution, no validation
+  change. Brand/Model/Variant/Displacement behavior untouched.
+- Tests: new `year` group in `add_bike_autocomplete_test.dart` (starts
+  blank, manually entered year resolves, empty year keeps existing
+  validation); two existing resolution tests now enter the year
+  explicitly; one stale `(year is prefilled)` comment corrected. Full
+  `flutter test` **1063/1063 passed** (1060 + 3 new); `flutter analyze`
+  clean.
+
+**Left in this state:**
+- Uncommitted, unpushed per instructions. Mine: `add_bike_screen.dart`
+  (initState only), the two screen test files, plus this entry.
+  Pre-existing `data-handoff/` work preserved. No Firestore writes.
+
+**Firebase console changes made this session:**
+- None.
+
+**Next person should:**
+- Review, commit, and push normally.
+
+## 2026-10-10 — Sanmith (with OpenCode) — Catalog-backed autocomplete, all four Stage 1 fields (uncommitted, unpushed)
+
+**Branch:** main
+
+**Did:**
+- **Add Bike Stage 1 now suggests from the hydrated catalog.** Brand/Model/
+  Variant open inline suggestion lists directly below their fields (same
+  column = same width, name-only rows, empty-query shows all, typing
+  filters, tap commits canonical spelling and closes, tap-outside/focus
+  change dismisses without clearing text, guidance rows when the parent is
+  unselected, no-results state, capped scrollable height).
+- **Repository gained four discovery reads** on the same `vehicles` table
+  (no second source of truth): `distinctBrands`, `modelsForBrand`,
+  `variantsForBrandModel` (Standard-first, case/space duplicates collapse
+  deterministically, genuine variants all listed), and
+  `displacementsForBrandModelVariant`. Dedup rule: contract-fixed spelling
+  wins for the standard group (`Standard`), else most-frequent raw
+  spelling, ties lexicographically smallest.
+- **Variant→displacement autofill:** selecting a variant fills the field
+  only when its records agree on exactly one displacement (whole values as
+  `249`, fractional as stored), with an `Auto-filled from the catalog.`
+  caption; conflicts/unknowns fill nothing; manual edits convert it to a
+  user value; a checked `I don't know` is never overridden; Brand/Model
+  changes clear Model/Variant/displacement (stale auto values can never
+  survive). Discovery filtering is normalized-substring (e.g. `v stro` →
+  `V-Strom SX`) and assists only -- the T-104 resolver is untouched and
+  remains the sole authority at Identify time.
+- **Tests:** 4 repository unit tests + 27 widget tests
+  (`add_bike_autocomplete_test.dart`, real in-memory catalog + real T-104
+  service) covering every §9 bullet except keyboard-visibility (no
+  meaningful widget assertion; inline layout keeps lists inside the scroll
+  view). Full `flutter test` **1060/1060 passed** (1029 + 31 new);
+  `flutter analyze` clean.
+- Debug note: an early failure traced to the dropdown correctly showing
+  the stored `standard` casing -- fixed by pinning the standard group to
+  the contract `Standard` spelling rather than changing seeds.
+
+**Left in this state:**
+- Uncommitted, unpushed per instructions. Mine (on top of the still-
+  uncommitted T-104 amendment): `vehicles_repository.dart`,
+  `add_bike_screen.dart`, `vehicles_repository_test.dart`,
+  `add_bike_autocomplete_test.dart` (new), plus this entry. Pre-existing
+  `data-handoff/` work preserved. No Firestore/seed/workbook writes.
+- Limitation: none structural -- variant↔displacement associates directly
+  through per-record `engineDisplacement`, so no invented relationship.
+
+**Firebase console changes made this session:**
+- None.
+
+**Next person should:**
+- Review, commit, and push normally (suggest keeping the T-104 amendment
+  and this feature as separate commits).
+- Confirm on-device: tap each empty field, filter, select, and Identify.
+
+## 2026-10-10 — Sanmith (with OpenCode) — T-104 amendment: punctuation-insensitive model matching (uncommitted, unpushed)
+
+**Branch:** main
+
+**Did:**
+- **Amended the T-104 model rule.** Riders naturally omit/add/move punctuation
+  (`vstrom sx`, `v strom sx`) while catalog spellings stay
+  manufacturer-canonical (`V-Strom SX`, `GSX-R1000`), so matching now reduces
+  both sides to lowercase `[a-z0-9]` tokens split on every non-alphanumeric
+  run, compared as an exact multiset in any order (sorted-token key plus the
+  existing partition check). No edit distance, no substring, no aliases;
+  brand/variant keep whole-string comparison; all year/variant/displacement
+  filters untouched. Normalization is matching-only -- stored/displayed
+  spellings, document IDs, and service-rule links are unchanged. The closed
+  result type gains no `ambiguous` status: normalization collisions surface
+  as `dataIntegrityFailure` through the existing Section 8
+  indistinguishable-candidates rule. Note: `DOC/` (Rules.md, decision
+  register) is absent from this checkout, so the amendment is recorded in the
+  resolver/repository header comments, the test matrix, and this entry,
+  following the `e4a961e` precedent.
+- **Implemented in `sameModelName`** (single point; shared by
+  `VehiclesRepository.candidatesFor` and the resolver `_filter`, so both
+  stages stay consistent). A model with no alphanumeric content matches
+  nothing, closing an empty-key collision.
+- **Tests:** flipped the locked dash cases (`R-15`↔`r15`, `Duke-390`↔`duke390`
+  now match); new `MODEL PUNCTUATION` group (10 tests: the exact V-Strom
+  reproduction, spacing/repunctuation variants, GSX-R1000, case/whitespace,
+  all-punctuation matches-nothing, non-matches incl. `GSX-R750`/`R 51`/`1R5`,
+  collision→dataIntegrityFailure, tie-break preserved, year/variant/
+  displacement filters); repository passthrough test proving the canonical
+  `V-Strom SX` spelling survives the read.
+- **Validation:** targeted resolver + repository files green; `test/features/
+  maintenance/` 290 green; full `flutter test` **1029/1029 passed** (baseline
+  1018 + 11 new); `flutter analyze` clean.
+
+**Left in this state:**
+- Uncommitted, unpushed per instructions. Changed files (mine only):
+  `lib/features/maintenance/domain/vehicle_resolver.dart`,
+  `lib/features/maintenance/data/vehicles_repository.dart`,
+  `test/features/maintenance/domain/vehicle_resolver_test.dart`,
+  `test/features/maintenance/data/vehicles_repository_test.dart`, plus this
+  log entry. Pre-existing uncommitted `data-handoff/` work untouched. No
+  Firestore, seed, or workbook changes.
+- **Remaining limitation:** hyphenated catalog models (`GSX-8R`, `GSX-R1000`,
+  `GSX-S1000`, …) now resolve on natural input, but on-device (Windows)
+  confirmation is still owed. Adjacent spotted defect, not acted on:
+  `suzuki_burgman_street_ex` stores `model: "Burgman Street "` (trailing
+  space) in Firestore.
+
+**Firebase console changes made this session:**
+- None. Two single-document reads (`vehicles/suzuki_vstrom_sx`,
+  `serviceIntervalRules/suzuki_vstrom_sx`) plus a brand query; no writes.
+
+**Next person should:**
+- Review the 4 changed files + this entry, then commit and push normally.
+- Confirm Identify Bike on-device with `vstrom sx` / `v strom sx` → expect
+  `suzuki_vstrom_sx` resolved.
+
 ## 2026-09-15 — Sanmith (with Claude) — Phase 2 CLOSED (documentation closeout, no code)
 
 **Branch:** main
