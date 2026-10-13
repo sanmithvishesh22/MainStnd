@@ -108,7 +108,7 @@ void main() {
 
     expect(tasks.calls, contains('start'));
     expect(find.text('Stop ride'), findsOneWidget);
-    expect(find.textContaining('Recording'), findsOneWidget);
+    expect(find.textContaining('Recording this bike'), findsOneWidget);
     expect(
       await inRealZone(() => rides.getActiveRide()).then((r) => r?.bikeId),
       'bike-1',
@@ -133,6 +133,10 @@ void main() {
     await pumpPanel(tester);
     await tapAndSettle(tester, find.text('Start ride'));
     await tapAndSettle(tester, find.text('Stop ride'));
+
+    // Zero points persisted: Stop asks first (R2), then finalizes.
+    expect(find.text('No GPS points yet'), findsOneWidget);
+    await tapAndSettle(tester, find.text('Stop anyway'));
 
     expect(tasks.calls, contains('stop'));
     expect(find.text('Start ride'), findsOneWidget);
@@ -165,7 +169,10 @@ void main() {
     await tapAndSettle(tester, find.text('Start ride'));
     expect(find.text('Stop ride'), findsOneWidget);
 
+    // Zero points: the empty-stop dialog comes before the failing stop.
     await tapAndSettle(tester, find.text('Stop ride'));
+    expect(find.text('No GPS points yet'), findsOneWidget);
+    await tapAndSettle(tester, find.text('Stop anyway'));
 
     expect(
       find.text('Could not stop recording. Please try again.'),
@@ -232,6 +239,147 @@ void main() {
 
     expect(find.textContaining('another bike'), findsOneWidget);
     await tapAndSettle(tester, find.text('Stop ride'));
+    // Zero points: the empty-stop dialog intercepts first (R2).
+    expect(find.text('No GPS points yet'), findsOneWidget);
+    await tapAndSettle(tester, find.text('Stop anyway'));
     expect(find.text('Start ride'), findsOneWidget);
+  });
+
+  group('recording health (R1–R3)', () {
+    testWidgets('recording shows waiting state, service, and guidance',
+        (tester) async {
+      await pumpPanel(tester);
+      await tapAndSettle(tester, find.text('Start ride'));
+      // The service-state future is created on first watch; settle past
+      // its completion frame before asserting.
+      await tester.pumpAndSettle();
+
+      expect(find.text('Stop ride'), findsOneWidget);
+      // Zero persisted points: waiting, never healthy.
+      expect(find.text('Waiting for GPS points…'), findsOneWidget);
+      expect(find.textContaining('GPS point recorded'), findsNothing);
+      // Service state stated separately from points.
+      expect(
+        find.text('Recording service: running.'),
+        findsOneWidget,
+      );
+      // R3 checklist, without claiming the notification proves health.
+      expect(
+        find.textContaining('notification alone does not prove'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('dead service reads as not-running, never healthy',
+        (tester) async {
+      tasks.failStart = true;
+      await pumpPanel(tester);
+
+      // First tap: the service refuses, the row is left recording.
+      await tapAndSettle(tester, find.text('Start ride'));
+      expect(
+        find.text('Could not start recording. Please try again.'),
+        findsOneWidget,
+      );
+      // Second tap: already recording, so the recording branch renders
+      // against a dead service.
+      await tapAndSettle(tester, find.text('Start ride'));
+      expect(find.text('Stop ride'), findsOneWidget);
+      expect(
+        find.textContaining('Recording service is NOT running'),
+        findsOneWidget,
+      );
+      expect(find.text('Waiting for GPS points…'), findsOneWidget);
+      expect(
+        find.text('Recording service: running.'),
+        findsNothing,
+      );
+    });
+
+    testWidgets('service provider tracks the task seam', (tester) async {
+      await pumpPanel(tester);
+
+      expect(
+        await container.read(recordingServiceRunningProvider.future),
+        isFalse,
+      );
+      tasks.running = true;
+      container.invalidate(recordingServiceRunningProvider);
+      await tester.pump();
+      expect(
+        await container.read(recordingServiceRunningProvider.future),
+        isTrue,
+      );
+    });
+
+    testWidgets('empty stop asks first; Cancel keeps recording',
+        (tester) async {
+      await pumpPanel(tester);
+      await tapAndSettle(tester, find.text('Start ride'));
+      await tapAndSettle(tester, find.text('Stop ride'));
+
+      expect(find.text('No GPS points yet'), findsOneWidget);
+      expect(
+        find.textContaining('no meaningful track'),
+        findsOneWidget,
+      );
+      await tapAndSettle(tester, find.text('Cancel'));
+
+      expect(find.text('No GPS points yet'), findsNothing);
+      expect(find.text('Stop ride'), findsOneWidget);
+      expect(
+        await tester.runAsync(() => rides.getActiveRide()),
+        isNotNull,
+      );
+    });
+
+    testWidgets('non-empty stop skips the dialog even when stale',
+        (tester) async {
+      await pumpPanel(tester);
+      await tapAndSettle(tester, find.text('Start ride'));
+
+      // A point lands without any provider invalidation, so the watched
+      // snapshot still says zero: the dialog decision must re-read.
+      final active =
+          (await tester.runAsync(() => rides.getActiveRide()))!;
+      await tester.runAsync(
+        () => rides.appendPoint(
+          rideId: active.id,
+          latitude: 12.9716,
+          longitude: 77.5946,
+          providerTimestamp: DateTime(2026, 10, 12, 12, 20),
+        ),
+      );
+      await tapAndSettle(tester, find.text('Stop ride'));
+
+      expect(find.text('No GPS points yet'), findsNothing);
+      expect(find.text('Start ride'), findsOneWidget);
+      final rows = await db.select(db.rides).get();
+      expect(rows.single.status, rideStatusFinalized);
+    });
+
+    testWidgets('persisted points flip waiting to counted', (tester) async {
+      await pumpPanel(tester);
+      await tapAndSettle(tester, find.text('Start ride'));
+      expect(find.text('Waiting for GPS points…'), findsOneWidget);
+
+      final active =
+          (await tester.runAsync(() => rides.getActiveRide()))!;
+      await tester.runAsync(
+        () => rides.appendPoint(
+          rideId: active.id,
+          latitude: 12.9716,
+          longitude: 77.5946,
+          providerTimestamp: DateTime(2026, 10, 12, 12, 20),
+        ),
+      );
+      // Production invalidates here from the fix-delivery callback; the
+      // test performs the same invalidation explicitly.
+      container.invalidate(activeRideProvider);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Waiting for GPS points…'), findsNothing);
+      expect(find.text('1 GPS point recorded.'), findsOneWidget);
+    });
   });
 }

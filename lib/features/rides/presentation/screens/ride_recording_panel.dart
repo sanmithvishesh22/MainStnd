@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/ride_recorder.dart';
 import '../../data/battery_exemption.dart';
 import '../../data/ride_repository.dart';
+import '../../domain/models/ride.dart';
 import '../providers/ride_providers.dart';
 
 /// Manual recording controls for one bike's Rides tab.
@@ -53,6 +54,7 @@ class _RideRecordingPanelState extends ConsumerState<RideRecordingPanel> {
           .read(rideRecorderProvider)
           .startRecording(bikeId: widget.bikeId);
       ref.invalidate(activeRideProvider);
+      ref.invalidate(recordingServiceRunningProvider);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Ride recording started.')),
@@ -85,6 +87,7 @@ class _RideRecordingPanelState extends ConsumerState<RideRecordingPanel> {
           .read(rideRecorderProvider)
           .stopRecording(rideId, ownerUid: widget.uid);
       ref.invalidate(activeRideProvider);
+      ref.invalidate(recordingServiceRunningProvider);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Ride recording stopped.')),
@@ -92,6 +95,7 @@ class _RideRecordingPanelState extends ConsumerState<RideRecordingPanel> {
     } catch (_) {
       // No silent finalize claim: re-derive the truth below and say so.
       ref.invalidate(activeRideProvider);
+      ref.invalidate(recordingServiceRunningProvider);
       if (mounted) {
         setState(
           () => _error = 'Could not stop recording. Please try again.',
@@ -102,6 +106,47 @@ class _RideRecordingPanelState extends ConsumerState<RideRecordingPanel> {
     }
   }
 
+  /// R2 — empty-ride stop protection. A ride with no persisted points
+  /// finalizes to a trackless record, so Stop asks first. Cancelling
+  /// leaves the recording untouched; proceeding calls the unchanged
+  /// [_stop], preserving repository and sync semantics exactly.
+  ///
+  /// The watched snapshot can lag the database between persisted-fix
+  /// invalidations, so the decision re-reads the row: a point that
+  /// landed after the last rebuild must never trigger the dialog.
+  Future<void> _maybeStop(Ride active) async {
+    final Ride? fresh =
+        await ref.read(rideRepositoryProvider).getRide(active.id);
+    if (!mounted) return;
+    if ((fresh?.pointCount ?? 0) > 0) return _stop(active.id);
+    final bool proceed =
+        await showDialog<bool>(
+          context: context,
+          builder:
+              (_) => AlertDialog(
+                title: const Text('No GPS points yet'),
+                content: const Text(
+                  'This ride has no recorded GPS points, so stopping now '
+                  'will finalize a ride with no meaningful track. '
+                  'Stop anyway?',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Stop anyway'),
+                  ),
+                ],
+              ),
+        ) ??
+        false;
+    if (!mounted || !proceed) return;
+    await _stop(active.id);
+  }
+
   Future<void> _resume(String rideId) async {
     setState(() {
       _busy = true;
@@ -110,6 +155,7 @@ class _RideRecordingPanelState extends ConsumerState<RideRecordingPanel> {
     try {
       await ref.read(rideRecorderProvider).resumeRecording(rideId);
       ref.invalidate(activeRideProvider);
+      ref.invalidate(recordingServiceRunningProvider);
       ref.invalidate(interruptedRidesProvider);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -220,6 +266,10 @@ class _RideRecordingPanelState extends ConsumerState<RideRecordingPanel> {
             data: (active) {
               if (active != null) {
                 final here = active.bikeId == widget.bikeId;
+                final serviceAsync = ref.watch(
+                  recordingServiceRunningProvider,
+                );
+                final int points = active.pointCount;
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -230,9 +280,58 @@ class _RideRecordingPanelState extends ConsumerState<RideRecordingPanel> {
                           : 'Recording another bike…\nOnly one ride records at a time.',
                       textAlign: TextAlign.center,
                     ),
+                    const SizedBox(height: 12),
+                    // R1 — service state and persisted points, stated
+                    // separately: a running service with zero points is
+                    // still "waiting", never healthy.
+                    serviceAsync.when(
+                      data:
+                          (running) => Text(
+                            running
+                                ? 'Recording service: running.'
+                                : 'Recording service is NOT running — no new points can arrive. If this persists, stop and start again.',
+                            textAlign: TextAlign.center,
+                            style:
+                                running
+                                    ? null
+                                    : const TextStyle(color: Colors.red),
+                          ),
+                      loading:
+                          () => const Text(
+                            'Checking recording service…',
+                            textAlign: TextAlign.center,
+                          ),
+                      error:
+                          (_, _) => const Text(
+                            'Could not check the recording service.',
+                            textAlign: TextAlign.center,
+                          ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      points > 0
+                          ? (points == 1
+                              ? '1 GPS point recorded.'
+                              : '$points GPS points recorded.')
+                          : 'Waiting for GPS points…',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    // R3 — the pre-ride checklist. The notification line
+                    // deliberately stops short of claiming health: only
+                    // the count above proves fixes are being saved.
+                    const Text(
+                      'Before riding:\n'
+                      '1. Confirm the "Recording your ride" notification is showing.\n'
+                      '2. Wait until the point count above rises past zero.\n'
+                      '3. If no points arrive, stop and start again — the notification alone does not prove GPS fixes are being saved.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12),
+                    ),
                     const SizedBox(height: 16),
                     ElevatedButton(
-                      onPressed: _busy ? null : () => _stop(active.id),
+                      onPressed: _busy ? null : () => _maybeStop(active),
                       child: _busy
                           ? const SizedBox(
                               height: 20,

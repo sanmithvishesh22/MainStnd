@@ -272,6 +272,14 @@ class RideRecorder {
   final LocationProbe _probe;
   final RecordingTaskControl _tasks;
 
+  /// Whether the foreground recording service reports running.
+  ///
+  /// Read-only probe for the recording-health UI (R1): the panel reads it
+  /// through `recordingServiceRunningProvider`, which refreshes on the
+  /// same explicit invalidations as the ride state. Never cached here,
+  /// never polled.
+  Future<bool> isServiceRunning() => _tasks.isRunning;
+
   /// Manual start: prerequisites → one recording ride → service.
   /// Throws [PrerequisiteFailure], [RideAlreadyRecordingException], or
   /// [RecordingServiceException] (ride left recording and stoppable).

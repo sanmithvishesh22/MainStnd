@@ -128,7 +128,17 @@ Future<void> main() async {
     unawaited(
       container
           .read(rideRecorderProvider)
-          .handleFixMap(Map<String, Object?>.from(data)),
+          .handleFixMap(Map<String, Object?>.from(data))
+          .then((persisted) {
+            // Event-driven health refresh, never a poll: a persisted
+            // point means the counts the panel shows are stale, so the
+            // two autoDispose providers re-read once. A dropped fix
+            // changes nothing on screen by design.
+            if (persisted) {
+              container.invalidate(activeRideProvider);
+              container.invalidate(recordingServiceRunningProvider);
+            }
+          }),
     );
   });
   runApp(

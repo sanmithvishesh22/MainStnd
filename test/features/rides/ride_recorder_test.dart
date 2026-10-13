@@ -168,6 +168,18 @@ void main() {
       expect(tasks.calls, contains('stop'));
       expect(await rides.getActiveRide(), isNull);
     });
+
+    test('service state reads through the task seam, never cached',
+        () async {
+      expect(await recorder.isServiceRunning(), isFalse);
+      await recorder.startRecording(bikeId: 'bike-1');
+      expect(await recorder.isServiceRunning(), isTrue);
+      await recorder.stopRecording(
+        (await rides.getActiveRide())!.id,
+        ownerUid: 'uid-1',
+      );
+      expect(await recorder.isServiceRunning(), isFalse);
+    });
   });
 
   group('fix delivery', () {

@@ -37,6 +37,19 @@ final activeRideProvider = FutureProvider.autoDispose<Ride?>((ref) {
   return ref.watch(rideRepositoryProvider).getActiveRide();
 });
 
+/// Whether the foreground recording service reports running, for the
+/// recording-health indicator (R1). autoDispose like [activeRideProvider]:
+/// evaluated on listen and refreshed by the same explicit invalidations
+/// (panel actions, plus one invalidation per persisted fix from the
+/// main-isolate delivery callback). Never polled on a timer: a service
+/// death with no database change surfaces on the next rebuild or action,
+/// which the panel documents rather than hides.
+final recordingServiceRunningProvider = FutureProvider.autoDispose<bool>((
+  ref,
+) {
+  return ref.watch(rideRecorderProvider).isServiceRunning();
+});
+
 /// Rides awaiting the explicit T-402 resume/finalise/discard choice,
 /// oldest first. autoDispose like [activeRideProvider]: every recovery
 /// action invalidates after mutating so the choice UI re-derives from
