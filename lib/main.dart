@@ -22,7 +22,6 @@ import 'features/fuel/presentation/providers/fuel_providers.dart';
 import 'features/reminders/data/boot_entry.dart';
 import 'features/reminders/domain/desired_reminder.dart';
 import 'features/reminders/presentation/providers/reminder_providers.dart';
-import 'features/reminders/presentation/screens/reminder_settings_screen.dart';
 import 'core/bikes/bike_repository.dart';
 import 'features/fuel/data/fill_up_pull_coordinator.dart';
 import 'features/fuel/data/fill_up_pull_source.dart';
@@ -1332,42 +1331,11 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
 
     _maybeShowResolution(context);
 
+    // No AppBar: the header is a transparent row inside
+    // HomeDashboardScreen, over the single shared background layer (blue +
+    // wheels), so no header strip or seam is possible.
     return Scaffold(
       backgroundColor: AppColors.loginBackground,
-      appBar: AppBar(
-        backgroundColor: AppColors.loginBackground,
-        title: const Text('MainStnd'),
-        actions: [
-          // Developer debug access.
-          IconButton(
-            icon: const Icon(Icons.bug_report),
-            tooltip: 'Debug tools',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => MaintenanceDebugScreen(uid: uid),
-              ),
-            ),
-          ),
-          // Reminder settings (T-315).
-          IconButton(
-            icon: const Icon(Icons.notifications_outlined),
-            tooltip: 'Reminder settings',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => ReminderSettingsScreen(
-                  uid: uid,
-                  onSaved: () => reconcileRemindersFor(ref, uid),
-                ),
-              ),
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            tooltip: widget.signingOut ? 'Signing out...' : 'Sign out',
-            onPressed: widget.signingOut ? null : widget.onSignOut,
-          ),
-        ],
-      ),
       body: HomeDashboardScreen(
         uid: uid,
         bikes: bikes,
@@ -1382,6 +1350,8 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
             RideRecordingPanel(bikeId: bikeId, uid: uid),
         // T-315: purchase-date saves re-evaluate reminder schedules.
         onPurchaseDateSaved: () => reconcileRemindersFor(ref, uid),
+        // T-315: settings saves from the header re-evaluate schedules.
+        onReminderSaved: () => reconcileRemindersFor(ref, uid),
       ),
     );
   }

@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/app_theme.dart';
 import '../../data/reminder_settings_repository.dart';
 import '../providers/reminder_providers.dart';
 
@@ -27,10 +28,7 @@ class ReminderSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _CategoryState {
-  _CategoryState({
-    required this.enabled,
-    required this.controller,
-  });
+  _CategoryState({required this.enabled, required this.controller});
 
   bool enabled;
   final TextEditingController controller;
@@ -59,8 +57,53 @@ class _ReminderSettingsScreenState
   bool _saving = false;
   String? _error;
 
+  // Screen-local MainStnd tokens (same design system as Add Bike and
+  // New Fill-up): the reminders feature keeps its own screen-local
+  // styling and never imports other features' UI.
+  static const _background = AppColors.loginBackground;
+  static const _primaryText = Colors.white;
+  static const _muted = Color(0xFFB4BDC7);
+  static const _accent = AppColors.amber;
+  static const _onAccent = AppColors.ink;
+  static const _errorText = Color(0xFFFF8A80);
+  static const _cardTop = Color(0xFF373E4D);
+  static const _cardBottom = Color(0xFF2E3440);
+  static const _fieldTop = Color(0xFF404A5E);
+  static const _fieldBottom = Color(0xFF354052);
+  static const _edge = Color(0xFF6B87AD);
+
+  // Focus state drives the amber field icons. Listeners only repaint;
+  // traversal order, keyboards, and validation are unchanged.
+  final _serviceFocus = FocusNode();
+  final _insuranceFocus = FocusNode();
+  final _pucFocus = FocusNode();
+  final _coverageFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    for (final node in _allFocusNodes) {
+      node.addListener(_onFocusChanged);
+    }
+  }
+
+  List<FocusNode> get _allFocusNodes => [
+    _serviceFocus,
+    _insuranceFocus,
+    _pucFocus,
+    _coverageFocus,
+  ];
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    for (final node in _allFocusNodes) {
+      node.removeListener(_onFocusChanged);
+      node.dispose();
+    }
     _service.controller.dispose();
     _insurance.controller.dispose();
     _puc.controller.dispose();
@@ -136,149 +179,350 @@ class _ReminderSettingsScreenState
     final permissionAsync = ref.watch(reminderPermissionProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Reminder settings')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            permissionAsync.when(
-              loading: () => const SizedBox.shrink(),
-              error: (_, _) => const SizedBox.shrink(),
-              data: (permission) {
-                if (permission.canSchedule) {
-                  return const SizedBox.shrink();
-                }
-                final message = !permission.notificationsGranted
-                    ? 'Notifications are disabled for MainStnd. Enable them '
-                          'in Android Settings → Apps → MainStnd → '
-                          'Notifications, or reminders cannot fire.'
-                    : 'Exact alarms are not allowed for MainStnd. Open '
-                          'Android Settings → Apps → MainStnd → Alarms & '
-                          'reminders to allow them, or reminders may fire '
-                          'late.';
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    message,
-                    style: const TextStyle(color: Colors.red),
-                  ),
-                );
-              },
-            ),
-            settingsAsync.when(
-              loading: () =>
-                  const Center(child: CircularProgressIndicator()),
-              error: (err, _) => Center(
-                child: Text(
-                  'Could not load settings.\n$err',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.red),
-                ),
+      backgroundColor: _background,
+      appBar: AppBar(
+        backgroundColor: _background,
+        foregroundColor: _primaryText,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        // Compact bar (same as the history header): more room for the
+        // single-screen form below.
+        toolbarHeight: 48,
+        title: const Text(
+          'Reminder settings',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
+          ),
+        ),
+      ),
+      body: SafeArea(
+        top: false,
+        // Single scroll view (never nested): with the keyboard closed the
+        // compact content below fits one viewport so nothing scrolls; when
+        // the keyboard opens and shrinks the body, the same view scrolls
+        // and each focused TextField scrolls itself into view via its
+        // default scrollPadding. This mirrors Add Bike / New Fill-up.
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 6,
+            bottom: 4,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              permissionAsync.when(
+                loading: () => const SizedBox.shrink(),
+                error: (_, _) => const SizedBox.shrink(),
+                data: (permission) {
+                  if (permission.canSchedule) {
+                    return const SizedBox.shrink();
+                  }
+                  final message = !permission.notificationsGranted
+                      ? 'Notifications are disabled for MainStnd. Enable them '
+                            'in Android Settings → Apps → MainStnd → '
+                            'Notifications.'
+                      : 'Exact alarms are not allowed for MainStnd. Open '
+                            'Android Settings → Apps → MainStnd → Alarms & '
+                            'reminders.';
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 4),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: _errorText.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: _errorText.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_outlined,
+                          color: _accent,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            message,
+                            style: const TextStyle(
+                              color: _errorText,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
-              data: (settings) {
-                if (!_loaded) {
-                  _loaded = true;
-                  _service.enabled = settings.serviceEnabled;
-                  _service.controller.text =
-                      settings.serviceLeadDays.toString();
-                  _insurance.enabled = settings.insuranceEnabled;
-                  _insurance.controller.text =
-                      settings.insuranceLeadDays.toString();
-                  _puc.enabled = settings.pucEnabled;
-                  _puc.controller.text = settings.pucLeadDays.toString();
-                  _coverage.enabled = settings.coverageEnabled;
-                  _coverage.controller.text =
-                      settings.coverageLeadDays.toString();
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _categoryBlock(
-                      title: 'Service reminders',
-                      state: _service,
-                    ),
-                    _categoryBlock(
-                      title: 'Insurance expiry reminders',
-                      state: _insurance,
-                    ),
-                    _categoryBlock(
-                      title: 'PUC expiry reminders',
-                      state: _puc,
-                    ),
-                    _categoryBlock(
-                      title: 'Coverage reminders',
-                      state: _coverage,
-                    ),
-                    const SizedBox(height: 16),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Text(
-                          _error!,
-                          style: const TextStyle(color: Colors.red),
-                          textAlign: TextAlign.center,
+              settingsAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (err, _) => Center(
+                  child: Text(
+                    'Could not load settings.\n$err',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: _errorText),
+                  ),
+                ),
+                data: (settings) {
+                  if (!_loaded) {
+                    _loaded = true;
+                    _service.enabled = settings.serviceEnabled;
+                    _service.controller.text = settings.serviceLeadDays
+                        .toString();
+                    _insurance.enabled = settings.insuranceEnabled;
+                    _insurance.controller.text = settings.insuranceLeadDays
+                        .toString();
+                    _puc.enabled = settings.pucEnabled;
+                    _puc.controller.text = settings.pucLeadDays.toString();
+                    _coverage.enabled = settings.coverageEnabled;
+                    _coverage.controller.text = settings.coverageLeadDays
+                        .toString();
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: _cardDecoration(),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _categorySection(
+                              title: 'Service reminders',
+                              state: _service,
+                              focusNode: _serviceFocus,
+                              nextFocus: _insuranceFocus,
+                            ),
+                            const _SectionDivider(),
+                            _categorySection(
+                              title: 'Insurance expiry reminders',
+                              state: _insurance,
+                              focusNode: _insuranceFocus,
+                              nextFocus: _pucFocus,
+                            ),
+                            const _SectionDivider(),
+                            _categorySection(
+                              title: 'PUC expiry reminders',
+                              state: _puc,
+                              focusNode: _pucFocus,
+                              nextFocus: _coverageFocus,
+                            ),
+                            const _SectionDivider(),
+                            _categorySection(
+                              title: 'Coverage reminders',
+                              state: _coverage,
+                              focusNode: _coverageFocus,
+                            ),
+                          ],
                         ),
                       ),
-                    ElevatedButton(
-                      onPressed: _saving ? null : _save,
-                      child: _saving
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Text('Save'),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ],
+                      const SizedBox(height: 5),
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            _error!,
+                            style: const TextStyle(color: _errorText),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      SizedBox(
+                        height: 42,
+                        child: ElevatedButton(
+                          onPressed: _saving ? null : _save,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _accent,
+                            foregroundColor: _onAccent,
+                            disabledBackgroundColor: _accent.withValues(
+                              alpha: 0.5,
+                            ),
+                            elevation: 3,
+                            shadowColor: _accent.withValues(alpha: 0.4),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          child: _saving
+                              ? const SizedBox(
+                                  height: 18,
+                                  width: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: _onAccent,
+                                  ),
+                                )
+                              : const Text('Save'),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _categoryBlock({
+  /// Deep navy gradient card grouping the four reminder sections.
+  static BoxDecoration _cardDecoration() {
+    return BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [_cardTop, _cardBottom],
+      ),
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(color: _edge.withValues(alpha: 0.5)),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.25),
+          blurRadius: 24,
+          offset: const Offset(0, 12),
+        ),
+      ],
+    );
+  }
+
+  /// Gradient shell behind one lead-time field: lighter blue-navy than the
+  /// parent card, amber edge when [focused].
+  static BoxDecoration _fieldShell({required bool focused}) {
+    return BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [_fieldTop, _fieldBottom],
+      ),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(
+        color: focused ? _accent : _edge.withValues(alpha: 0.55),
+        width: focused ? 1.5 : 1.0,
+      ),
+    );
+  }
+
+  static const _labelStyle = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    color: _primaryText,
+  );
+
+  /// One reminder section: title + toggle row, then its lead-time field.
+  /// Controllers, validation, keyboards, and enabled gating are unchanged.
+  Widget _categorySection({
     required String title,
     required _CategoryState state,
+    required FocusNode focusNode,
+    FocusNode? nextFocus,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              // Single line at any width: scales down instead of wrapping
+              // or truncating, so section heights stay predictable.
+              child: FittedBox(
+                alignment: Alignment.centerLeft,
+                fit: BoxFit.scaleDown,
                 child: Text(
                   title,
-                  style: Theme.of(context).textTheme.titleSmall,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: _primaryText,
+                  ),
                 ),
               ),
-              Switch(
-                value: state.enabled,
-                onChanged: _saving
-                    ? null
-                    : (v) => setState(() => state.enabled = v),
-              ),
-            ],
-          ),
-          TextField(
-            controller: state.controller,
-            decoration: const InputDecoration(
-              labelText: 'Lead time (days, 0–365)',
-              border: OutlineInputBorder(),
             ),
+            Switch(
+              value: state.enabled,
+              activeThumbColor: _accent,
+              // Compact hit area so four sections fit one viewport; the
+              // row itself remains the visual target.
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: _saving
+                  ? null
+                  : (v) => setState(() => state.enabled = v),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        const Text('Lead time (days, 0–365)', style: _labelStyle),
+        const SizedBox(height: 4),
+        Container(
+          decoration: _fieldShell(focused: focusNode.hasFocus),
+          child: TextField(
+            controller: state.controller,
+            focusNode: focusNode,
+            decoration: InputDecoration(
+              hintText: 'e.g. 30',
+              hintStyle: const TextStyle(color: _muted),
+              filled: true,
+              fillColor: Colors.transparent,
+              isDense: true,
+              prefixIcon: Icon(
+                Icons.schedule_outlined,
+                color: focusNode.hasFocus ? _accent : _muted,
+              ),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 28,
+                minHeight: 28,
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 4,
+              ),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
+            ),
+            style: const TextStyle(color: _primaryText, fontSize: 13),
             keyboardType: TextInputType.number,
+            textInputAction: nextFocus == null
+                ? TextInputAction.done
+                : TextInputAction.next,
+            onSubmitted: (_) => nextFocus?.requestFocus(),
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             enabled: !_saving,
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Hairline separator between reminder sections.
+class _SectionDivider extends StatelessWidget {
+  const _SectionDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      children: [
+        SizedBox(height: 5),
+        Divider(height: 1, color: Colors.white12),
+        SizedBox(height: 5),
+      ],
     );
   }
 }

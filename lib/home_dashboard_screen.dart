@@ -24,7 +24,6 @@
 //   * the Fill-ups stat opens FillUpHistoryScreen for the displayed bike.
 //   * the next-service card reads the sealed ServiceStatus API.
 
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -42,31 +41,10 @@ import 'features/maintenance/domain/reminder_calculator.dart';
 import 'features/maintenance/presentation/providers/maintenance_providers.dart';
 import 'features/maintenance/presentation/screens/add_bike_screen.dart';
 import 'features/maintenance/presentation/screens/bike_detail_screen.dart';
+import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
+import 'features/reminders/presentation/screens/reminder_settings_screen.dart';
 
 const _muted = Color(0xFF9AA3AB);
-
-/// Thousands separators for odometer display ("5000" -> "5,000").
-String _commas(int value) {
-  final digits = value.toString();
-  final buffer = StringBuffer();
-  for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
-    buffer.write(digits[i]);
-  }
-  return buffer.toString();
-}
-
-String _formatDate(DateTime timestamp) {
-  final local = timestamp.toLocal();
-  return '${local.day}/${local.month}/${local.year}';
-}
-
-/// "12.0" -> "12", "12.34" -> "12.34".
-String _trimNum(num value) {
-  final text = value.toString();
-  if (!text.contains('.')) return text;
-  return text.replaceFirst(RegExp(r'\.?0+$'), '');
-}
 
 class HomeDashboardScreen extends ConsumerStatefulWidget {
   const HomeDashboardScreen({
@@ -80,6 +58,7 @@ class HomeDashboardScreen extends ConsumerStatefulWidget {
     required this.onSignOut,
     this.ridesTabBuilder,
     this.onPurchaseDateSaved,
+    this.onReminderSaved,
   });
 
   final String uid;
@@ -98,6 +77,12 @@ class HomeDashboardScreen extends ConsumerStatefulWidget {
   /// T-315 seam: fired after a purchase date is saved. Wired by the
   /// composition root through BikeDetailScreen.
   final Future<void> Function()? onPurchaseDateSaved;
+
+  /// T-315 seam: re-evaluates reminder schedules after the reminder
+  /// settings are saved from the dashboard header. Wired by the
+  /// composition root (which owns the Riverpod ref). Null skips the
+  /// reconcile and still opens the settings screen.
+  final Future<void> Function()? onReminderSaved;
 
   @override
   ConsumerState<HomeDashboardScreen> createState() =>
@@ -207,7 +192,6 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
         // Fixed compact rhythm; gaps shrink on short screens instead of
         // scrolling. Minimum total stays under ~600px.
         final gap = h < 680 ? 6.0 : 10.0;
-        final dial = (h * 0.205).clamp(126.0, 164.0);
         final wheelSize = (MediaQuery.sizeOf(context).shortestSide * 0.95)
             .clamp(260.0, 420.0);
         return Stack(
@@ -231,6 +215,19 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        // Transparent header over the shared background
+                        // layer: no Container/decoration behind it, so the
+                        // wheels and blue extend uninterrupted underneath.
+                        _DashboardHeader(
+                          uid: widget.uid,
+                          signingOut: widget.signingOut,
+                          onSignOut: widget.onSignOut,
+                          onReminderSaved: widget.onReminderSaved,
+                        ),
+                        // Breathing room between the header and the first
+                        // card: tighter on short screens so the dashboard
+                        // still fits without scrolling.
+                        SizedBox(height: h < 680 ? 8.0 : 12.0),
                         if (widget.signOutRefusal != null)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 6),
@@ -260,16 +257,14 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
                             onPageChanged: (index) =>
                                 setState(() => _page = index),
                             onBikeTap: _openDetail,
+                            odometerKm: displayed!.currentOdometer,
+                            compact: h < 680,
                           ),
                           SizedBox(height: gap),
                           _FuelDriven(
                             key: _fuelKey,
                             uid: widget.uid,
-                            bike: displayed!,
-                            bikes: widget.bikes,
-                            defaultBikeId: widget.defaultBikeId,
-                            dialSize: dial,
-                            onFillUpSaved: _reloadFuel,
+                            bike: displayed,
                           ),
                           SizedBox(height: gap * 0.8),
                           _ServiceCard(
@@ -370,6 +365,69 @@ Future<void> showBikeSelector(
       ),
     ),
   );
+}
+
+/// Transparent dashboard header: title left, debug / reminder-settings /
+/// sign-out actions right. Deliberately decoration-free -- it renders over
+/// the dashboard's single background layer (blue + wheels), so there is no
+/// header strip or seam. Same contents and flows as the former AppBar.
+class _DashboardHeader extends StatelessWidget {
+  const _DashboardHeader({
+    required this.uid,
+    required this.signingOut,
+    required this.onSignOut,
+    required this.onReminderSaved,
+  });
+
+  final String uid;
+  final bool signingOut;
+  final VoidCallback onSignOut;
+  final Future<void> Function()? onReminderSaved;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const Text(
+          'MainStnd',
+          style: TextStyle(
+            fontSize: 23,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
+            color: Colors.white,
+          ),
+        ),
+        const Spacer(),
+        // Developer debug access.
+        IconButton(
+          icon: const Icon(Icons.bug_report),
+          color: Colors.white,
+          tooltip: 'Debug tools',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => MaintenanceDebugScreen(uid: uid)),
+          ),
+        ),
+        // Reminder settings (T-315).
+        IconButton(
+          icon: const Icon(Icons.notifications_outlined),
+          color: Colors.white,
+          tooltip: 'Reminder settings',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  ReminderSettingsScreen(uid: uid, onSaved: onReminderSaved),
+            ),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.logout),
+          color: Colors.white,
+          tooltip: signingOut ? 'Signing out...' : 'Sign out',
+          onPressed: signingOut ? null : onSignOut,
+        ),
+      ],
+    );
+  }
 }
 
 /// Truthful compact state when no active bike exists (all sold/resolving).
@@ -482,6 +540,8 @@ class _BikeCarousel extends StatelessWidget {
     required this.updateDefaultBikeId,
     required this.onPageChanged,
     required this.onBikeTap,
+    required this.odometerKm,
+    required this.compact,
   });
 
   final String uid;
@@ -492,6 +552,12 @@ class _BikeCarousel extends StatelessWidget {
   final List<Bike> bikes;
   final Future<void> Function(String bikeId) updateDefaultBikeId;
   final ValueChanged<int> onPageChanged;
+
+  /// Displayed-page odometer for the rolling drums below the carousel.
+  final int odometerKm;
+
+  /// Compact rhythm on shorter screens (smaller drums/gaps).
+  final bool compact;
 
   /// Opens Bike Details for the tapped carousel page.
   final void Function(Bike bike, String bikeName) onBikeTap;
@@ -509,9 +575,9 @@ class _BikeCarousel extends StatelessWidget {
   Widget build(BuildContext context) {
     return _Surface(
       edge: 1.4,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
       child: SizedBox(
-        height: 112,
+        height: compact ? 158 : 172,
         child: Column(
           children: [
             Expanded(
@@ -574,6 +640,9 @@ class _BikeCarousel extends StatelessWidget {
                 ],
               ),
             ),
+            SizedBox(height: compact ? 4 : 6),
+            // Mechanical rolling drums for the displayed bike's odometer.
+            _RollingDrums(value: odometerKm, compact: compact),
             const SizedBox(height: 4),
             Align(
               alignment: Alignment.centerRight,
@@ -596,8 +665,234 @@ class _BikeCarousel extends StatelessWidget {
   }
 }
 
+/// Premium mechanical odometer: fixed drums that roll vertically to a new
+/// value only when [value] actually changes. Parent rebuilds with the same
+/// value are a no-op, so the display stays stable.
+class _RollingDrums extends StatefulWidget {
+  const _RollingDrums({required this.value, required this.compact});
+
+  /// Displayed odometer kilometres, from the bike record.
+  final int value;
+  final bool compact;
+
+  @override
+  State<_RollingDrums> createState() => _RollingDrumsState();
+}
+
+class _RollingDrumsState extends State<_RollingDrums> {
+  late String _shown;
+  late String _prevShown;
+
+  @override
+  void initState() {
+    super.initState();
+    _shown = _drums(widget.value);
+    _prevShown = _shown;
+  }
+
+  @override
+  void didUpdateWidget(covariant _RollingDrums oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) {
+      setState(() {
+        _prevShown = _shown;
+        _shown = _drums(widget.value);
+      });
+    }
+  }
+
+  /// Six fixed drums with leading zeros (stable width up to 999,999 km);
+  /// longer values render all their digits.
+  static String _drums(int value) {
+    final raw = value.toString();
+    return raw.length < 6 ? raw.padLeft(6, '0') : raw;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    var prev = _prevShown;
+    final digits = _shown;
+    // Length changes (e.g. 999,999 — 1,000,000): left-pad the old string
+    // so every visible drum still rolls from a real previous digit.
+    if (prev.length < digits.length) {
+      prev = prev.padLeft(digits.length, '0');
+    }
+    final drumH = widget.compact ? 26.0 : 30.0;
+    final cellW = widget.compact ? 26.0 : 30.0;
+    return Center(
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: 8,
+          vertical: widget.compact ? 5 : 6,
+        ),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF3A414E), Color(0xFF14171D)],
+          ),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: AppColors.amber.withValues(alpha: 0.7),
+            width: 1.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.45),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+            BoxShadow(
+              color: AppColors.amber.withValues(alpha: 0.18),
+              blurRadius: 16,
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < digits.length; i++)
+              _DigitDrum(
+                from: int.parse(prev[i]),
+                to: int.parse(digits[i]),
+                digitHeight: drumH,
+                cellWidth: cellW,
+              ),
+            const SizedBox(width: 8),
+            const Text(
+              'km',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: AppColors.amber,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One rolling drum: a clipped 0—9 strip translating vertically from
+/// [from] to [to] (forward roll, wrapping 9—0). Identical digits stay put.
+class _DigitDrum extends StatefulWidget {
+  const _DigitDrum({
+    required this.from,
+    required this.to,
+    required this.digitHeight,
+    required this.cellWidth,
+  });
+
+  final int from;
+  final int to;
+  final double digitHeight;
+  final double cellWidth;
+
+  @override
+  State<_DigitDrum> createState() => _DigitDrumState();
+}
+
+class _DigitDrumState extends State<_DigitDrum>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late int _from;
+  late int _to;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    );
+    _from = widget.from;
+    _to = widget.to;
+    if (_from == _to) {
+      _controller.value = 1;
+    } else {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _DigitDrum oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.from != _from || widget.to != _to) {
+      _from = widget.from;
+      _to = widget.to;
+      if (_from == _to) {
+        _controller.value = 1;
+      } else {
+        _controller.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const digitStyle = TextStyle(
+      fontSize: 20,
+      fontWeight: FontWeight.w800,
+      color: Colors.white,
+      height: 1.0,
+    );
+    return Container(
+      width: widget.cellWidth,
+      margin: const EdgeInsets.symmetric(horizontal: 1.5),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF20242E), Color(0xFF05070B)],
+        ),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (_, _) {
+          // Forward roll distance, wrapping 9—0 through the doubled strip.
+          final distance = (_to - _from) % 10;
+          final offset = -(_from + _controller.value * distance);
+          return ClipRect(
+            child: SizedBox(
+              height: widget.digitHeight,
+              child: Stack(
+                children: [
+                  Positioned(
+                    top: offset * widget.digitHeight,
+                    left: 0,
+                    right: 0,
+                    child: Column(
+                      children: [
+                        for (var d = 0; d < 20; d++)
+                          SizedBox(
+                            height: widget.digitHeight,
+                            child: Center(
+                              child: Text('${d % 10}', style: digitStyle),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 /// One carousel page: icon, ACTIVE badge, name, registration. No odometer
-/// here by design — the dial below owns that display.
+/// here by design — the rolling drums below own that display.
 class _BikePage extends ConsumerWidget {
   const _BikePage({
     required this.bike,
@@ -719,32 +1014,14 @@ class _BikePage extends ConsumerWidget {
   }
 }
 
-/// Fuel-derived cluster + recent fill-up. Owns a cached readByBike future
+/// Fuel-derived summary row. Owns a cached readByBike future
 /// so parent rebuilds (bike stream, reminder) do not refetch on every
 /// frame. No new provider: reads FillUpRepository directly.
 class _FuelDriven extends ConsumerStatefulWidget {
-  const _FuelDriven({
-    super.key,
-    required this.uid,
-    required this.bike,
-    required this.bikes,
-    required this.defaultBikeId,
-    required this.dialSize,
-    required this.onFillUpSaved,
-  });
+  const _FuelDriven({super.key, required this.uid, required this.bike});
 
   final String uid;
   final Bike bike;
-
-  /// Threaded to the fill-up entry selector (read-only here).
-  final List<Bike> bikes;
-  final String? defaultBikeId;
-
-  final double dialSize;
-
-  /// Called when a fill-up save returns true, to recreate the cached
-  /// readByBike future in place.
-  final VoidCallback onFillUpSaved;
 
   @override
   ConsumerState<_FuelDriven> createState() => _FuelDrivenState();
@@ -783,11 +1060,11 @@ class _FuelDrivenState extends ConsumerState<_FuelDriven> {
             mainAxisSize: MainAxisSize.min,
             children: [
               _ClusterRow(
-                dialSize: widget.dialSize,
-                mileageText: '…',
-                fuelText: '…',
-                odometerKm: widget.bike.currentOdometer,
-                animateDial: false,
+                monthName: monthNames[DateTime.now().month - 1],
+                monthLitres: 0,
+                monthCost: null,
+                mileageValue: '…',
+                mileageUnit: '',
               ),
               const SizedBox(height: 8),
               const _Surface(
@@ -800,7 +1077,7 @@ class _FuelDrivenState extends ConsumerState<_FuelDriven> {
                     ),
                     SizedBox(width: 10),
                     Text(
-                      'Loading fuel data…',
+'Loading fuel data…',
                       style: TextStyle(color: _muted, fontSize: 13),
                     ),
                   ],
@@ -814,11 +1091,11 @@ class _FuelDrivenState extends ConsumerState<_FuelDriven> {
             mainAxisSize: MainAxisSize.min,
             children: [
               _ClusterRow(
-                dialSize: widget.dialSize,
-                mileageText: '--',
-                fuelText: '--',
-                odometerKm: widget.bike.currentOdometer,
-                animateDial: false,
+                monthName: monthNames[DateTime.now().month - 1],
+                monthLitres: 0,
+                monthCost: null,
+                mileageValue: '--',
+                mileageUnit: '',
               ),
               const SizedBox(height: 8),
               _Surface(
@@ -840,19 +1117,17 @@ class _FuelDrivenState extends ConsumerState<_FuelDriven> {
         final fillUps = snapshot.data ?? const <FillUp>[];
         const calc = MileageCalculator();
         final mileage = calc.averageKmPerLitre(fillUps);
-        final totalLitres = fillUps.fold<double>(0, (sum, f) => sum + f.litres);
+        final summary = monthFuelSummary(fillUps);
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _ClusterRow(
-              dialSize: widget.dialSize,
-              mileageText: mileage != null
-                  ? '${mileage.toStringAsFixed(1)} km/L'
-                  : '--',
-              fuelText: fillUps.isEmpty ? '--' : '${_trimNum(totalLitres)} L',
-              odometerKm: widget.bike.currentOdometer,
-              animateDial: true,
-              onFuelTap: () => Navigator.of(context).push(
+              monthName: monthNames[DateTime.now().month - 1],
+              monthLitres: summary.litres,
+              monthCost: summary.cost,
+              mileageValue: mileage != null ? mileage.toStringAsFixed(1) : '--',
+              mileageUnit: mileage != null ? 'km/l' : '',
+              onSummaryTap: () => Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) => FillUpHistoryScreen(
                     uid: widget.uid,
@@ -861,15 +1136,6 @@ class _FuelDrivenState extends ConsumerState<_FuelDriven> {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            _RecentFillUp(
-              uid: widget.uid,
-              bikeId: widget.bike.bikeId,
-              bikes: widget.bikes,
-              defaultBikeId: widget.defaultBikeId,
-              fillUps: fillUps,
-              onFillUpSaved: widget.onFillUpSaved,
-            ),
           ],
         );
       },
@@ -877,502 +1143,41 @@ class _FuelDrivenState extends ConsumerState<_FuelDriven> {
   }
 }
 
-/// Odometer dial flanked by the two stat boxes. The fuel box opens the
-/// bike's Fill-up History; the tap target preserves the previous
-/// count-card navigation contract.
+/// Fuel Summary row: the shared card with the dashboard mileage metric
+/// included. Tapping opens the bike's Fill-up History, preserving the
+/// previous fuel count-card navigation contract.
 class _ClusterRow extends StatelessWidget {
   const _ClusterRow({
-    required this.dialSize,
-    required this.mileageText,
-    required this.fuelText,
-    required this.odometerKm,
-    required this.animateDial,
-    this.onFuelTap,
+    required this.monthName,
+    required this.monthLitres,
+    required this.monthCost,
+    required this.mileageValue,
+    required this.mileageUnit,
+    this.onSummaryTap,
   });
 
-  final double dialSize;
-  final String mileageText;
-  final String fuelText;
-  final int odometerKm;
-  final bool animateDial;
+  final String monthName;
+  final double monthLitres;
+  final double? monthCost;
+  final String mileageValue;
+  final String mileageUnit;
 
   /// Opens Fill-up History for the cluster's bike. Null keeps the
   /// cluster static.
-  final VoidCallback? onFuelTap;
+  final VoidCallback? onSummaryTap;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: dialSize,
-      child: Row(
-        children: [
-          Expanded(
-            child: _StatBox(
-              icon: Icons.speed,
-              label: 'AVERAGE\nMILEAGE',
-              value: mileageText,
-            ),
-          ),
-          const SizedBox(width: 8),
-          _OdometerDial(
-            odometerKm: odometerKm,
-            size: dialSize,
-            animate: animateDial,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _FuelBox(
-              icon: Icons.local_gas_station,
-              label: 'FUEL\nLOGGED',
-              value: fuelText,
-              onTap: onFuelTap,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatBox extends StatelessWidget {
-  const _StatBox({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return _Surface(
-      edge: 0.8,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: AppColors.amber, size: 22),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 10, color: _muted, height: 1.2),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Tappable fuel stat: preserves the Fill-ups count-card contract (tap
-/// opens the bike's Fill-up History) inside the new cluster visuals.
-class _FuelBox extends StatelessWidget {
-  const _FuelBox({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final content = Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(icon, color: AppColors.amber, size: 22),
-        const SizedBox(height: 6),
-        Text(
-          label,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 10, color: _muted, height: 1.2),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w800,
-            color: Colors.white,
-          ),
-        ),
-      ],
-    );
-    return _Surface(
-      edge: 0.8,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      child: onTap == null
-          ? content
-          : InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: onTap,
-              child: content,
-            ),
-    );
-  }
-}
-
-/// Premium instrument-cluster dial. The yellow arc is decorative (it sweeps
-/// with the count-up presentation animation); the number is the real
-/// odometer from the bike provider.
-class _OdometerDial extends StatefulWidget {
-  const _OdometerDial({
-    required this.odometerKm,
-    required this.size,
-    required this.animate,
-  });
-
-  final int odometerKm;
-  final double size;
-  final bool animate;
-
-  @override
-  State<_OdometerDial> createState() => _OdometerDialState();
-}
-
-class _OdometerDialState extends State<_OdometerDial>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late Animation<int> _count;
-  late Animation<double> _sweep;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
-    _retarget(animate: widget.animate);
-  }
-
-  @override
-  void didUpdateWidget(covariant _OdometerDial oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.odometerKm != widget.odometerKm ||
-        oldWidget.animate != widget.animate) {
-      _retarget(animate: widget.animate);
-    }
-  }
-
-  void _retarget({required bool animate}) {
-    final curved = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-    );
-    _count = IntTween(begin: 0, end: widget.odometerKm).animate(curved);
-    _sweep = Tween<double>(begin: 0, end: 1).animate(curved);
-    if (animate) {
-      _controller.forward(from: 0);
-    } else {
-      _controller.value = 1;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: widget.size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          AnimatedBuilder(
-            animation: _controller,
-            builder: (_, _) => CustomPaint(
-              size: Size.square(widget.size),
-              painter: _DialPainter(_sweep.value),
-            ),
-          ),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'ODOMETER',
-                style: TextStyle(fontSize: 9, color: _muted),
-              ),
-              AnimatedBuilder(
-                animation: _controller,
-                builder: (_, _) => Text(
-                  _commas(_count.value),
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              const Text('km', style: TextStyle(fontSize: 11, color: _muted)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DialPainter extends CustomPainter {
-  _DialPainter(this.progress);
-
-  final double progress;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.shortestSide / 2;
-    const start = 0.75 * 3.14159265;
-    const sweep = 1.5 * 3.14159265;
-
-    canvas.drawCircle(center, radius * 0.99, Paint()..color = AppColors.coal);
-    // Subtle premium outer rim around the instrument.
-    canvas.drawCircle(
-      center,
-      radius * 0.985,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = Colors.white.withValues(alpha: 0.14),
-    );
-    // Ticks across the 270-degree gauge sweep.
-    for (var i = 0; i <= 26; i++) {
-      final angle = start + sweep * (i / 26);
-      final major = i % 9 == 0;
-      final inner = radius * (major ? 0.8 : 0.85);
-      canvas.drawLine(
-        center + Offset(math.cos(angle), math.sin(angle)) * inner,
-        center + Offset(math.cos(angle), math.sin(angle)) * radius * 0.93,
-        Paint()
-          ..color = major ? const Color(0xFF9AA3AB) : AppColors.graphite
-          ..strokeWidth = major ? 2.5 : 1.5,
-      );
-    }
-    // Track + decorative yellow sweep.
-    final track = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 9
-      ..color = AppColors.graphite;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius * 0.66),
-      start,
-      sweep,
-      false,
-      track,
-    );
-    final arc = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 9
-      ..color = AppColors.amber;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius * 0.66),
-      start,
-      sweep * progress.clamp(0.0, 1.0),
-      false,
-      arc,
-    );
-    // Dark inner face for the digits.
-    canvas.drawCircle(center, radius * 0.5, Paint()..color = AppColors.ink);
-  }
-
-  @override
-  bool shouldRepaint(_DialPainter oldDelegate) =>
-      oldDelegate.progress != progress;
-}
-
-class _RecentFillUp extends StatelessWidget {
-  const _RecentFillUp({
-    required this.uid,
-    required this.bikeId,
-    required this.bikes,
-    required this.defaultBikeId,
-    required this.fillUps,
-    required this.onFillUpSaved,
-  });
-
-  final String uid;
-  final String bikeId;
-
-  /// Threaded to the fill-up entry selector (read-only here).
-  final List<Bike> bikes;
-  final String? defaultBikeId;
-
-  final List<FillUp> fillUps;
-
-  /// Refreshes the fuel sections when a save returns true.
-  final VoidCallback onFillUpSaved;
-
-  void _openEntry(BuildContext context) async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => FillUpEntryScreen(
-          uid: uid,
-          bikeId: bikeId,
-          bikes: bikes,
-          defaultBikeId: defaultBikeId,
-        ),
-      ),
-    );
-    if (saved == true) onFillUpSaved();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final latest = fillUps.isEmpty ? null : fillUps.last;
-    if (latest == null) {
-      // Compact empty state: text column keeps full width, the action
-      // sits in a width-capped slot so it can never squeeze the text
-      // on narrow screens.
-      return _Surface(
-        child: Row(
-          children: [
-            const _RecentIcon(),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Recent Fill-up',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    'No fill-ups yet',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: Colors.white),
-                  ),
-                  Text(
-                    'Log your first fill-up to start tracking fuel and mileage.',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: _muted),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 128),
-              child: ElevatedButton.icon(
-                onPressed: () => _openEntry(context),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.amber,
-                  foregroundColor: AppColors.ink,
-                  shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  textStyle: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text(
-                  'Log Fill-up',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    return _Surface(
-      child: Row(
-        children: [
-          const _RecentIcon(),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Recent Fill-up',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${_formatDate(latest.timestamp)} • '
-                  '${latest.litres.toStringAsFixed(1)} L @ '
-                  '${_commas(latest.odometerKm)} km',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, color: Colors.white),
-                ),
-                Text(
-                  '${latest.isFullTank ? 'Full tank' : 'Partial'}'
-                  '${latest.costInr != null ? ' • ₹${_trimNum(latest.costInr!)}' : ''}'
-                  ' • ${latest.authoritativeUpdatedAt != null ? 'Synced' : 'Pending sync'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: _muted),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          const Icon(Icons.chevron_right, color: _muted),
-        ],
-      ),
-    );
-  }
-}
-
-class _RecentIcon extends StatelessWidget {
-  const _RecentIcon();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        color: AppColors.graphite.withValues(alpha: 0.5),
-        shape: BoxShape.circle,
-      ),
-      child: const Icon(
-        Icons.local_gas_station,
-        color: AppColors.amber,
-        size: 22,
-      ),
+    return MonthSummaryCard(
+      monthName: monthName,
+      litres: monthLitres,
+      cost: monthCost,
+      compact: true,
+              mileageValue: mileageValue == '--' || mileageValue == '…'
+          ? null
+          : mileageValue,
+      mileageUnit: mileageUnit.isEmpty ? null : mileageUnit,
+      onTap: onSummaryTap,
     );
   }
 }
@@ -1414,7 +1219,7 @@ class _ServiceCard extends ConsumerWidget {
                   ),
                   SizedBox(width: 8),
                   Text(
-                    'Checking service…',
+'Checking service…',
                     style: TextStyle(fontSize: 13, color: _muted),
                   ),
                 ],
@@ -1465,7 +1270,7 @@ class _ServiceCard extends ConsumerWidget {
                       ),
                     ),
                     Text(
-                      '${reminder.scheduleEntry.serviceLabel} • ${reminder.urgency.name}',
+'${reminder.scheduleEntry.serviceLabel} • ${reminder.urgency.name}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12, color: Colors.white),
@@ -1478,7 +1283,7 @@ class _ServiceCard extends ConsumerWidget {
                             '${reminder.kmRemaining} km left',
                           if (reminder.daysRemaining != null)
                             '${reminder.daysRemaining} days left',
-                        ].join(' • '),
+].join(' • '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 12, color: _muted),
@@ -1600,7 +1405,7 @@ class _ActionMenuState extends State<_ActionMenu> {
 
   @override
   Widget build(BuildContext context) {
-    // While the overlay is open its own sharp × covers this slot; keep a
+// While the overlay is open its own sharp × covers this slot; keep a
     // same-size placeholder so layout never shifts and semantics stay
     // singular (one close action, inside the overlay).
     if (_open) return const SizedBox(width: 56, height: 56);
@@ -1634,7 +1439,14 @@ class _ActionMenuState extends State<_ActionMenu> {
 
 /// Full-screen overlay content: blurred + dimmed dashboard behind, sharp
 /// action rows and close button above. Tapping the scrim closes.
-class _ActionOverlay extends StatelessWidget {
+///
+/// Positioning accounts for the system safe areas: the overlay itself spans
+/// the full screen (so the scrim + blur stay full-bleed), but the close
+/// button and action rows are offset by the system insets. The dashboard's
+/// closed + button lives inside a SafeArea at right 16 / bottom 8, so the
+/// overlay close button uses the same right/bottom plus the live insets --
+/// the visible yellow button never moves when the menu opens or closes.
+class _ActionOverlay extends StatefulWidget {
   const _ActionOverlay({
     required this.onClose,
     required this.onFillUp,
@@ -1646,13 +1458,40 @@ class _ActionOverlay extends StatelessWidget {
   final VoidCallback onAddBike;
 
   @override
+  State<_ActionOverlay> createState() => _ActionOverlayState();
+}
+
+class _ActionOverlayState extends State<_ActionOverlay> {
+  /// Settles one frame after insert so the close icon rotates in from the
+  /// + orientation instead of popping. Purely presentational: the wheel
+  /// controllers and overlay show/hide flow are untouched.
+  bool _settled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _settled = true);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // System insets at the overlay level (the overlay sits above the
+    // dashboard's SafeArea, so it must re-apply them for the controls).
+    final insets = MediaQuery.paddingOf(context);
+    final sideOffset = 16 + insets.right;
+    // Closed + button: bottom 8 inside SafeArea -> 8 + bottom inset from
+    // the physical edge. Same anchor here keeps it pixel-stable.
+    final fabBottom = 8 + insets.bottom;
+    // Action rows keep their 24px gap above the 56px button.
+    final actionsBottom = fabBottom + 56 + 24;
     return Stack(
       children: [
         // Scrim: closes on outside tap.
         Positioned.fill(
           child: GestureDetector(
-            onTap: onClose,
+            onTap: widget.onClose,
             child: Container(color: Colors.black.withValues(alpha: 0.45)),
           ),
         ),
@@ -1670,8 +1509,8 @@ class _ActionOverlay extends StatelessWidget {
         // keeps both cards exactly equal while shrink-fitting their
         // content instead of stretching to a fixed width.
         Positioned(
-          right: 16,
-          bottom: 88,
+          right: sideOffset,
+          bottom: actionsBottom,
           child: IntrinsicWidth(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1680,13 +1519,13 @@ class _ActionOverlay extends StatelessWidget {
                 _OverlayActionRow(
                   label: 'Fill-up',
                   icon: Icons.local_gas_station,
-                  onTap: onFillUp,
+                  onTap: widget.onFillUp,
                 ),
                 const SizedBox(height: 10),
                 _OverlayActionRow(
                   label: 'Add Bike',
                   icon: Icons.two_wheeler,
-                  onTap: onAddBike,
+                  onTap: widget.onAddBike,
                 ),
               ],
             ),
@@ -1694,10 +1533,10 @@ class _ActionOverlay extends StatelessWidget {
         ),
         // Sharp close button over the FAB slot.
         Positioned(
-          right: 16,
-          bottom: 8,
+          right: sideOffset,
+          bottom: fabBottom,
           child: GestureDetector(
-            onTap: onClose,
+            onTap: widget.onClose,
             child: Container(
               width: 56,
               height: 56,
@@ -1706,7 +1545,11 @@ class _ActionOverlay extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
               ),
-              child: const Icon(Icons.close, color: AppColors.ink, size: 30),
+              child: AnimatedRotation(
+                turns: _settled ? 0 : 0.125,
+                duration: const Duration(milliseconds: 200),
+                child: const Icon(Icons.close, color: AppColors.ink, size: 30),
+              ),
             ),
           ),
         ),

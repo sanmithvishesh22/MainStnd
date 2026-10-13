@@ -227,6 +227,31 @@ void main() {
     expect(selected, ['B']);
   });
 
+  testWidgets('swiping the carousel browses bikes without errors', (
+    tester,
+  ) async {
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'A',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+
+    // Starts on the active bike.
+    expect(find.text('Name-vehicle-A'), findsWidgets);
+    expect(find.text('Name-vehicle-B'), findsNothing);
+
+    // Vertical swipe moves to the next bike; the drums follow the
+    // displayed page and nothing throws mid-animation.
+    await tester.fling(find.byType(PageView), const Offset(0, -500), 3000);
+    await _settle(tester);
+
+    expect(find.text('Name-vehicle-B'), findsWidgets);
+    expect(find.text('Name-vehicle-A'), findsNothing);
+  });
+
   testWidgets('dashboard resolves the newly selected bike', (tester) async {
     // Rebuilt with defaultBikeId B (as the parent does after the stream
     // emits the persisted default): the carousel shows B as ACTIVE.
@@ -272,7 +297,25 @@ void main() {
     expect(find.text('RIDE-CONTENT'), findsOneWidget);
   });
 
-  testWidgets('fuel stat opens history for the displayed bike only', (
+  testWidgets('summary card shows fuel and mileage metrics', (tester) async {
+    await tester.runAsync(() => _seedFillUps(db));
+    await _pumpDashboard(
+      tester,
+      bikes: [_bike('A'), _bike('B')],
+      defaultBikeId: 'A',
+      onSelect: (_) async {},
+      db: db,
+    );
+    await _settle(tester);
+
+    final averageX = tester.getCenter(find.text('AVERAGE MILEAGE')).dx;
+    final fuelX = tester.getCenter(find.text('TOTAL FUEL ADDED')).dx;
+    expect(fuelX, lessThan(averageX));
+    // No clipping: every label fully laid out.
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('fuel summary opens history for the displayed bike only', (
     tester,
   ) async {
     await tester.runAsync(() => _seedFillUps(db));
@@ -285,10 +328,9 @@ void main() {
     );
     await _settle(tester);
 
-    // Cluster shows A's total litres (10 + 10).
-    expect(find.text('20 L'), findsOneWidget);
-
-    await tester.tap(find.text('20 L'));
+    // Tapping the summary card opens history, filtered to the displayed
+    // bike (A): same navigation contract the old fuel stat owned.
+    await tester.tap(find.text('TOTAL FUEL ADDED'));
     await _settle(tester);
 
     expect(find.text('Fill-up History'), findsOneWidget);
@@ -308,10 +350,8 @@ void main() {
     );
     await _settle(tester);
 
-    // Cluster now shows B's total: no stale A litres.
-    expect(find.text('10 L'), findsOneWidget);
-
-    await tester.tap(find.text('10 L'));
+    // Summary opens history for B: no stale A records.
+    await tester.tap(find.text('TOTAL FUEL ADDED'));
     await _settle(tester);
 
     expect(find.textContaining('40000 km'), findsOneWidget);
@@ -331,7 +371,7 @@ void main() {
     );
     await _settle(tester);
 
-    await tester.tap(find.text('20 L'));
+    await tester.tap(find.text('TOTAL FUEL ADDED'));
     await _settle(tester);
     expect(find.text('Fill-up History'), findsOneWidget);
 
@@ -340,7 +380,7 @@ void main() {
     expect(find.text('ACTIVE BIKE'), findsOneWidget);
   });
 
-  testWidgets('recent card renders data without an Add action', (tester) async {
+  testWidgets('summary card shows fuel and mileage metrics', (tester) async {
     await tester.runAsync(() => _seedFillUps(db));
     await _pumpDashboard(
       tester,
@@ -351,12 +391,16 @@ void main() {
     );
     await _settle(tester);
 
-    // Latest fill-up data still renders...
-    expect(find.text('Recent Fill-up'), findsOneWidget);
-    expect(find.textContaining('10,500 km'), findsOneWidget);
-    // ...but the top-right Add action is gone (no bare 'Add' anywhere;
-    // the action menu uses 'Add Bike' / 'Log Fill-up' labels).
-    expect(find.text('Add'), findsNothing);
+    // Merged card: fuel metrics left, mileage metric right, all visible.
+    expect(find.text('TOTAL FUEL ADDED'), findsOneWidget);
+    expect(find.text('TOTAL COST'), findsOneWidget);
+    expect(find.text('AVERAGE MILEAGE'), findsOneWidget);
+    expect(
+      tester.getCenter(find.text('TOTAL FUEL ADDED')).dx,
+      lessThan(tester.getCenter(find.text('AVERAGE MILEAGE')).dx),
+    );
+    expect(find.text('50.0 km/l'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('saved fill-up refreshes the mounted dashboard', (tester) async {
@@ -372,7 +416,9 @@ void main() {
       db: db,
     );
     await _settle(tester);
-    expect(find.textContaining('10,500 km'), findsOneWidget);
+    // September seeds are outside the current month: the summary starts
+    // at zero for this month.
+    expect(find.text('0.00 L'), findsOneWidget);
 
     // Menu → Fill-up → entry screen (same pumpWidget, no remount).
     await tester.tap(fab);
@@ -409,12 +455,13 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 200)),
       );
       await tester.pump();
-      if (find.textContaining('11,000 km').evaluate().isNotEmpty) break;
+      if (find.text('9.50 L').evaluate().isNotEmpty) break;
     }
 
-    // Returned to the dashboard and the new row renders without restart.
+    // Returned to the dashboard and the month summary reflects the new
+    // fill-up without restart.
     expect(find.text('New fill-up'), findsNothing);
-    expect(find.textContaining('11,000 km'), findsOneWidget);
+    expect(find.text('9.50 L'), findsOneWidget);
   });
 
   testWidgets('BikeDetailScreen keeps both seams when pumped directly', (

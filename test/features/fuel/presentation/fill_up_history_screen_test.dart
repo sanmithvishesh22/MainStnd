@@ -15,12 +15,12 @@ import 'package:mainstnd/features/fuel/domain/models/fill_up.dart';
 import 'package:mainstnd/features/fuel/presentation/screens/fill_up_history_screen.dart';
 
 FillUp _fillUp(String id, DateTime at, double litres, int odo) => FillUp(
-      id: id,
-      timestamp: at,
-      litres: litres,
-      odometerKm: odo,
-      isFullTank: true,
-    );
+  id: id,
+  timestamp: at,
+  litres: litres,
+  odometerKm: odo,
+  isFullTank: true,
+);
 
 Future<void> _seed(AppDatabase db) async {
   final repo = FillUpRepository(db);
@@ -41,11 +41,7 @@ Future<void> _seed(AppDatabase db) async {
   );
 }
 
-Future<void> _pumpHistory(
-  WidgetTester tester,
-  AppDatabase db,
-  String bikeId,
-) {
+Future<void> _pumpHistory(WidgetTester tester, AppDatabase db, String bikeId) {
   return tester.pumpWidget(
     ProviderScope(
       overrides: [appDatabaseProvider.overrideWithValue(db)],
@@ -86,13 +82,29 @@ void main() {
     expect(find.textContaining('10500 km'), findsNothing);
   });
 
-  testWidgets('empty bike shows the empty state, not other bikes',
-      (tester) async {
+  testWidgets('empty bike shows the empty state, not other bikes', (
+    tester,
+  ) async {
     await _pumpHistory(tester, db, 'C');
     await tester.pumpAndSettle();
 
     expect(find.text('No fill-ups yet for this bike.'), findsOneWidget);
     expect(find.textContaining('10000 km'), findsNothing);
+  });
+
+  testWidgets('plus button opens New Fill-up for the same bike', (
+    tester,
+  ) async {
+    await _pumpHistory(tester, db, 'A');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+
+    // The existing entry screen for bike A, navigated with the same
+    // bike context — no new route, no other action.
+    expect(find.text('New fill-up'), findsOneWidget);
+    expect(find.byKey(const Key('odometerField')), findsOneWidget);
   });
 
   group('calendar-date preservation (5 Oct -> 6 Oct regression)', () {
@@ -102,15 +114,15 @@ void main() {
       String bike,
       DateTime at,
       int odo,
-    ) =>
-        FillUpRepository(db).create(
-          fillUp: _fillUp(id, at, 5.0, odo),
-          bikeId: bike,
-          ownerUid: 'uid-1',
-        );
+    ) => FillUpRepository(db).create(
+      fillUp: _fillUp(id, at, 5.0, odo),
+      bikeId: bike,
+      ownerUid: 'uid-1',
+    );
 
-    testWidgets('4/5/6 Oct entries display their own calendar date',
-        (tester) async {
+    testWidgets('4/5/6 Oct entries display their own calendar date', (
+      tester,
+    ) async {
       final fresh = AppDatabase(NativeDatabase.memory());
       addTearDown(fresh.close);
       // Evening local times: the exact shape that shifted a day when the
@@ -129,13 +141,7 @@ void main() {
     testWidgets('a 5 Oct entry never renders as 6 Oct', (tester) async {
       final fresh = AppDatabase(NativeDatabase.memory());
       addTearDown(fresh.close);
-      await seedDay(
-        fresh,
-        'only',
-        'E',
-        DateTime(2026, 10, 5, 20, 35, 12),
-        900,
-      );
+      await seedDay(fresh, 'only', 'E', DateTime(2026, 10, 5, 20, 35, 12), 900);
       await _pumpHistory(tester, fresh, 'E');
       await tester.pumpAndSettle();
 
@@ -143,8 +149,9 @@ void main() {
       expect(find.textContaining('6/10/2026'), findsNothing);
     });
 
-    testWidgets('midnight-boundary entry keeps its calendar day',
-        (tester) async {
+    testWidgets('midnight-boundary entry keeps its calendar day', (
+      tester,
+    ) async {
       final fresh = AppDatabase(NativeDatabase.memory());
       addTearDown(fresh.close);
       await seedDay(fresh, 'mid', 'F', DateTime(2026, 10, 5, 0, 30), 900);

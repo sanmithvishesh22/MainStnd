@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/app_theme.dart';
 import '../providers/maintenance_providers.dart';
 import '../../../../core/bikes/bike_repository.dart';
 import '../../domain/models/vehicle_document.dart';
@@ -47,16 +48,27 @@ class BikeDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Live status so the Sell action disappears the moment the bike is
     // sold (T-304 D6). The stream remains the source of truth.
-    final bikeAsync = ref.watch(
-      bikeStreamProvider((uid: uid, bikeId: bikeId)),
-    );
+    final bikeAsync = ref.watch(bikeStreamProvider((uid: uid, bikeId: bikeId)));
     final isActive = bikeAsync.valueOrNull?.status == BikeStatus.active;
 
     return DefaultTabController(
       length: 5,
       child: Scaffold(
+        backgroundColor: AppColors.loginBackground,
         appBar: AppBar(
-          title: Text(bikeName),
+          backgroundColor: AppColors.loginBackground,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          surfaceTintColor: Colors.transparent,
+          title: Text(
+            bikeName,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.5,
+            ),
+          ),
           actions: [
             if (isActive)
               TextButton(
@@ -65,9 +77,17 @@ class BikeDetailScreen extends ConsumerWidget {
               ),
           ],
           bottom: const TabBar(
+            isScrollable: true,
+            labelColor: Colors.white,
+            unselectedLabelColor: Color(0xFF9AA3AB),
+            indicatorColor: AppColors.amber,
+            indicatorWeight: 3,
+            labelPadding: EdgeInsets.symmetric(horizontal: 16),
+            dividerColor: Colors.transparent,
+            labelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             tabs: [
               Tab(text: 'Service'),
-              Tab(text: 'Documents'),
+              Tab(text: 'Document'),
               Tab(text: 'Warranty'),
               Tab(text: 'Rides'),
               Tab(text: 'Fuel'),
@@ -162,13 +182,27 @@ class _ServiceTab extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => ServiceEntryScreen(uid: uid, bikeId: bikeId),
+          SizedBox(
+            height: 50,
+            child: ElevatedButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ServiceEntryScreen(uid: uid, bikeId: bikeId),
+                ),
               ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.amber,
+                foregroundColor: AppColors.ink,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: const Text('Log service'),
             ),
-            child: const Text('Log service'),
           ),
           const SizedBox(height: 8),
           _PurchaseDateRow(
@@ -183,9 +217,8 @@ class _ServiceTab extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   statusAsync.when(
-                    loading: () => const Center(
-                      child: CircularProgressIndicator(),
-                    ),
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
                     error: (err, _) => Center(
                       child: Text(
                         'Could not load service data.\n$err',
@@ -198,25 +231,57 @@ class _ServiceTab extends ConsumerWidget {
                         // T-307: unresolved vehicle or missing reference
                         // rules. Explicit unknown — not an error, not an
                         // empty schedule.
-                        return const Center(
-                          child: Text(
-                            'Service status unknown.\n\n'
-                            'This bike could not be matched to our service '
-                            'catalog, so no due dates can be computed.',
-                            textAlign: TextAlign.center,
-                          ),
+                        return const Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Service status unknown.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(height: 6),
+                            Text(
+                              'This bike could not be matched to our service '
+                              'catalog, so no due dates can be computed.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF9AA3AB),
+                              ),
+                            ),
+                          ],
                         );
                       }
                       final reminder = (status as ServiceKnown).reminder;
                       if (reminder == null) {
-                        return const Center(
-                          child: Text(
-                            'No upcoming service found.\n\n'
-                            'Either every scheduled service is done, the schedule '
-                            'is empty, or a purchase date has not been set for '
-                            'this bike yet.',
-                            textAlign: TextAlign.center,
-                          ),
+                        return const Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'No upcoming service found.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(height: 6),
+                            Text(
+                              'Either every scheduled service is done, the schedule '
+                              'is empty, or a purchase date has not been set for '
+                              'this bike yet.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF9AA3AB),
+                              ),
+                            ),
+                          ],
                         );
                       }
                       return Column(
@@ -228,49 +293,92 @@ class _ServiceTab extends ConsumerWidget {
                               child: Text(
                                 'Estimated schedule — based on the purchase '
                                 'date, since no service has been logged yet.',
-                                style: Theme.of(context).textTheme.titleSmall,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: Color(0xFF9AA3AB),
+                                ),
                               ),
                             ),
                           Text(
                             reminder.scheduleEntry.serviceLabel,
-                            style: Theme.of(context).textTheme.titleLarge,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.5,
+                              color: Colors.white,
+                            ),
                           ),
                           const SizedBox(height: 8),
                           Text(
                             'Service #${reminder.scheduleEntry.serviceNumber}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF9AA3AB),
+                            ),
                           ),
-                          Text('Urgency: ${reminder.urgency.name}'),
-                          Text('Trigger: ${reminder.triggerReason.name}'),
+                          Text(
+                            'Urgency: ${reminder.urgency.name}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF9AA3AB),
+                            ),
+                          ),
+                          Text(
+                            'Trigger: ${reminder.triggerReason.name}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF9AA3AB),
+                            ),
+                          ),
                           if (reminder.kmRemaining != null)
-                            Text('Km remaining: ${reminder.kmRemaining}'),
+                            Text(
+                              'Km remaining: ${reminder.kmRemaining}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF9AA3AB),
+                              ),
+                            ),
                           if (reminder.daysRemaining != null)
-                            Text('Days remaining: ${reminder.daysRemaining}'),
-                          const Divider(height: 24),
+                            Text(
+                              'Days remaining: ${reminder.daysRemaining}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF9AA3AB),
+                              ),
+                            ),
+                          const Divider(height: 24, color: Colors.white12),
                           Text(
                             'Maintenance items:',
-                            style: Theme.of(context).textTheme.titleSmall,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
                           ),
                           ...reminder.scheduleEntry.maintenanceItems.map(
                             (item) => _ItemCostLine(
                               uid: uid,
                               bikeId: bikeId,
                               item: item,
-                              records:
-                                  recordsAsync.valueOrNull ?? const [],
+                              records: recordsAsync.valueOrNull ?? const [],
                             ),
                           ),
                         ],
                       );
                     },
                   ),
-                  const Divider(height: 24),
+                  const Divider(height: 24, color: Colors.white12),
                   _WarrantySection(uid: uid, bikeId: bikeId),
-                  const Divider(height: 24),
+                  const Divider(height: 24, color: Colors.white12),
                   _CostSection(uid: uid, bikeId: bikeId),
-                  const Divider(height: 24),
+                  const Divider(height: 24, color: Colors.white12),
                   Text(
                     'Service history',
-                    style: Theme.of(context).textTheme.titleSmall,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
                   ),
                   recordsAsync.when(
                     loading: () => const Padding(
@@ -339,7 +447,11 @@ class _WarrantySection extends ConsumerWidget {
       children: [
         Text(
           'Warranty',
-          style: Theme.of(context).textTheme.titleSmall,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
         ),
         warrantyAsync.when(
           loading: () => const Padding(
@@ -408,9 +520,7 @@ class _CostSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bikeAsync = ref.watch(
-      bikeStreamProvider((uid: uid, bikeId: bikeId)),
-    );
+    final bikeAsync = ref.watch(bikeStreamProvider((uid: uid, bikeId: bikeId)));
     final vehicleId = bikeAsync.valueOrNull?.vehicleId;
     final recordsAsync = ref.watch(
       serviceRecordsStreamProvider((uid: uid, bikeId: bikeId)),
@@ -421,7 +531,11 @@ class _CostSection extends ConsumerWidget {
       children: [
         Text(
           'Costs',
-          style: Theme.of(context).textTheme.titleSmall,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
         ),
         if (vehicleId == null)
           const Padding(
@@ -563,19 +677,32 @@ class _DocumentsTab extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => DocumentEntryScreen(uid: uid, bikeId: bikeId),
+          SizedBox(
+            height: 50,
+            child: ElevatedButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => DocumentEntryScreen(uid: uid, bikeId: bikeId),
+                ),
               ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.amber,
+                foregroundColor: AppColors.ink,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: const Text('Add document'),
             ),
-            child: const Text('Add document'),
           ),
           const SizedBox(height: 8),
           Expanded(
             child: documentsAsync.when(
-              loading: () =>
-                  const Center(child: CircularProgressIndicator()),
+              loading: () => const Center(child: CircularProgressIndicator()),
               error: (err, _) => Center(
                 child: Text(
                   'Could not load documents.\n$err',
@@ -586,26 +713,61 @@ class _DocumentsTab extends ConsumerWidget {
               data: (documents) {
                 if (documents.isEmpty) {
                   return const Center(
-                    child: Text(
-                      'No documents yet.\n\n'
-                      'Add insurance, pollution certificate, or '
-                      'registration documents for this bike.',
-                      textAlign: TextAlign.center,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.folder_outlined,
+                          color: Color(0xFF9AA3AB),
+                          size: 40,
+                        ),
+                        SizedBox(height: 12),
+                        Text(
+                          'No documents yet.\n\n'
+                          'Add insurance, pollution certificate, or '
+                          'registration documents for this bike.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFF9AA3AB),
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 }
                 final now = DateTime.now();
-                return ListView(
-                  children: [
-                    for (final document in documents)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          '  • ${document.type.label} — ${document.number}\n'
-                          '    ${_expiryLine(document, now)}',
-                        ),
+                return ListView.separated(
+                  itemCount: documents.length,
+                  separatorBuilder: (_, _) =>
+                      const Divider(height: 1, color: Colors.white12),
+                  itemBuilder: (context, index) {
+                    final document = documents[index];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.description_outlined,
+                            color: AppColors.amber,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              '  • ${document.type.label} — ${document.number}\n'
+                              '    ${_expiryLine(document, now)}',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                  ],
+                    );
+                  },
                 );
               },
             ),
@@ -711,9 +873,17 @@ class _PurchaseDateRowState extends ConsumerState<_PurchaseDateRow> {
       children: [
         Row(
           children: [
-            Expanded(child: Text('Purchased: ${_label(purchaseDate)}')),
+            Expanded(
+              child: Text(
+                'Purchased: ${_label(purchaseDate)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white),
+              ),
+            ),
             TextButton(
               onPressed: _busy ? null : _pick,
+              style: TextButton.styleFrom(foregroundColor: AppColors.amber),
               child: _busy
                   ? const SizedBox(
                       height: 16,
@@ -724,6 +894,7 @@ class _PurchaseDateRowState extends ConsumerState<_PurchaseDateRow> {
             ),
             TextButton(
               onPressed: _busy ? null : () => _save(null),
+              style: TextButton.styleFrom(foregroundColor: AppColors.amber),
               child: const Text("I don't know"),
             ),
           ],
@@ -748,10 +919,21 @@ class _PlaceholderTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Text(
-        '$feature\nComing soon.',
-        textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodyLarge,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.construction_outlined,
+            color: Color(0xFF9AA3AB),
+            size: 40,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '$feature\nComing soon.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 14, color: Color(0xFF9AA3AB)),
+          ),
+        ],
       ),
     );
   }

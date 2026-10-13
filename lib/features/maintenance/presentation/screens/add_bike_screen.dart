@@ -59,6 +59,18 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
   final _purchaseDateCtrl = TextEditingController();
   final _odometer = TextEditingController();
 
+  // Focus state drives the Login-style amber field icons. The listeners
+  // only repaint; traversal order, keyboard types, and validation stay
+  // exactly as before.
+  final _brandFocus = FocusNode();
+  final _modelFocus = FocusNode();
+  final _variantFocus = FocusNode();
+  final _yearFocus = FocusNode();
+  final _displacementFocus = FocusNode();
+  final _registrationFocus = FocusNode();
+  final _purchaseFocus = FocusNode();
+  final _odometerFocus = FocusNode();
+
   /// Selected purchase date, null when not set. Only ever assigned from the
   /// shared T-314 date picker below, whose first/last bounds enforce the
   /// established range (2000-01-01 through tomorrow); null means "not set",
@@ -80,11 +92,20 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
   /// future. Null means "not confirming": Stage 1 shows instead.
   VehicleQuery? _confirmQuery;
 
-  // MainStnd form visuals (same language as the auth screens).
+  // MainStnd form visuals (same design system as the New Fill-up screen:
+  // deep navy gradients, blue-grey edges, amber focus).
   static const _background = AppColors.loginBackground;
 
-  /// Same fill as the Login inputs (shared token, not a copy).
-  static const _fieldFill = AppColors.fieldFill;
+  /// Card gradient: deep navy/charcoal-blue.
+  static const _cardTop = Color(0xFF373E4D);
+  static const _cardBottom = Color(0xFF2E3440);
+
+  /// Field gradient: slightly lighter blue-navy than the parent card.
+  static const _fieldTop = Color(0xFF404A5E);
+  static const _fieldBottom = Color(0xFF354052);
+
+  /// Fine blue-grey edge used on cards and input surfaces.
+  static const _edge = Color(0xFF6B87AD);
   static const _primaryText = Colors.white;
   static const _muted = Color(0xFFB4BDC7);
   static const _accent = AppColors.amber;
@@ -95,10 +116,33 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
   void initState() {
     super.initState();
     _year.text = DateTime.now().year.toString();
+    for (final node in _allFocusNodes) {
+      node.addListener(_onFocusChanged);
+    }
+  }
+
+  /// Every field focus node, in form order.
+  List<FocusNode> get _allFocusNodes => [
+    _brandFocus,
+    _modelFocus,
+    _variantFocus,
+    _yearFocus,
+    _displacementFocus,
+    _registrationFocus,
+    _purchaseFocus,
+    _odometerFocus,
+  ];
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    for (final node in _allFocusNodes) {
+      node.removeListener(_onFocusChanged);
+      node.dispose();
+    }
     _brand.dispose();
     _model.dispose();
     _variant.dispose();
@@ -303,7 +347,18 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
         backgroundColor: _background,
         foregroundColor: _primaryText,
         elevation: 0,
-        title: const Text('Add Bike'),
+        // The form scrolls under the bar when the keyboard opens: keep the
+        // bar visually flat instead of picking up an M3 scroll tint.
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        title: const Text(
+          'Add Bike',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
+          ),
+        ),
       ),
       // Header stays on top; the form group is vertically centered below
       // it via Expanded + Center. The scroll view only scrolls when the
@@ -335,30 +390,83 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
     );
   }
 
-  InputDecoration _fieldDecoration({required String label, String? hint}) {
+  /// Fill-up-style field: hint + leading icon (amber when focused) inside
+  /// a gradient shell (see [_fieldShell]). Labels render above the field
+  /// via [_labelStyle]. Dense + slightly reduced vertical padding keep the
+  /// five-field stage inside one viewport on small phones.
+  InputDecoration _fieldDecoration({
+    required String hint,
+    required IconData icon,
+    required bool focused,
+    Widget? suffix,
+    double vPad = 10.0,
+  }) {
     return InputDecoration(
-      labelText: label,
-      labelStyle: const TextStyle(color: _primaryText),
       hintText: hint,
       hintStyle: const TextStyle(color: _muted),
       filled: true,
-      fillColor: _fieldFill,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.graphite),
+      fillColor: Colors.transparent,
+      isDense: true,
+      prefixIcon: Icon(icon, color: focused ? _accent : _muted),
+      // Compact icon slot keeps the five-field stage inside one viewport
+      // on small phones; the 24px icon itself is unchanged.
+      prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      suffixIcon: suffix,
+      contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: vPad),
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      disabledBorder: InputBorder.none,
+    );
+  }
+
+  /// Gradient shell behind one input: lighter blue-navy than the parent
+  /// card, amber edge when [focused].
+  static BoxDecoration _fieldShell({required bool focused}) {
+    return BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [_fieldTop, _fieldBottom],
       ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: _accent, width: 1.5),
-      ),
-      disabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.graphite),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(
+        color: focused ? _accent : _edge.withValues(alpha: 0.55),
+        width: focused ? 1.5 : 1.0,
       ),
     );
   }
 
+  /// Small label above each field, matching the Login screen.
+  static const _labelStyle = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
+    color: _primaryText,
+  );
+
+  /// Deep navy gradient card grouping a stage's fields.
+  static BoxDecoration _cardDecoration() {
+    return BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [_cardTop, _cardBottom],
+      ),
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(color: _edge.withValues(alpha: 0.5)),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.25),
+          blurRadius: 24,
+          offset: const Offset(0, 12),
+        ),
+      ],
+    );
+  }
+
+  /// Fill-up-style primary CTA: MainStnd yellow, dark text, 14px corners,
+  /// subtle elevation with a restrained amber glow.
+  /// Loading/disabled/validation behavior is unchanged.
   Widget _primaryButton({
     required String label,
     required VoidCallback? onPressed,
@@ -371,8 +479,9 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
           backgroundColor: _accent,
           foregroundColor: _onAccent,
           disabledBackgroundColor: _accent.withValues(alpha: 0.5),
+          disabledForegroundColor: _onAccent.withValues(alpha: 0.6),
           elevation: 3,
-          shadowColor: Colors.black.withValues(alpha: 0.4),
+          shadowColor: _accent.withValues(alpha: 0.4),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -380,8 +489,8 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
         ),
         child: _busy
             ? const SizedBox(
-                height: 20,
-                width: 20,
+                height: 18,
+                width: 18,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
                   color: _onAccent,
@@ -396,7 +505,7 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
     final error = _error;
     if (error == null) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Text(
         error,
         style: const TextStyle(color: _errorText),
@@ -406,7 +515,7 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
   }
 
   static const _headingStyle = TextStyle(
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: FontWeight.w800,
     color: _primaryText,
     letterSpacing: -0.5,
@@ -419,72 +528,146 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
         const Text(
           'Identify your bike',
           textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: _headingStyle,
         ),
-        const SizedBox(height: 20),
-        TextField(
-          controller: _brand,
-          decoration: _fieldDecoration(label: 'Brand', hint: 'e.g. KTM'),
-          style: const TextStyle(color: _primaryText),
-          textCapitalization: TextCapitalization.words,
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _model,
-          decoration: _fieldDecoration(label: 'Model', hint: 'e.g. 390 Duke'),
-          style: const TextStyle(color: _primaryText),
-          textCapitalization: TextCapitalization.words,
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _variant,
-          decoration: _fieldDecoration(
-            label: 'Variant',
-            hint: 'e.g. Standard (leave blank for Standard)',
-          ),
-          style: const TextStyle(color: _primaryText),
-          textCapitalization: TextCapitalization.words,
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _year,
-          decoration: _fieldDecoration(label: 'Year'),
-          style: const TextStyle(color: _primaryText),
-          keyboardType: TextInputType.number,
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _displacement,
-          enabled: !_dontKnowDisplacement,
-          decoration: _fieldDecoration(
-            label: 'Engine displacement (cc)',
-            hint: 'e.g. 398.63',
-          ),
-          style: const TextStyle(color: _primaryText),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        ),
-        const SizedBox(height: 4),
-        Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: _cardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Checkbox(
-                value: _dontKnowDisplacement,
-                activeColor: _accent,
-                checkColor: _onAccent,
-                onChanged: (v) => setState(() {
-                  _dontKnowDisplacement = v ?? false;
-                  if (_dontKnowDisplacement) _displacement.clear();
-                }),
+              const Text('Brand', style: _labelStyle),
+              const SizedBox(height: 6),
+              Container(
+                decoration: _fieldShell(focused: _brandFocus.hasFocus),
+                child: TextField(
+                  controller: _brand,
+                  focusNode: _brandFocus,
+                  decoration: _fieldDecoration(
+                    hint: 'e.g. KTM',
+                    icon: Icons.store_outlined,
+                    focused: _brandFocus.hasFocus,
+                    vPad: 8.0,
+                  ),
+                  style: const TextStyle(color: _primaryText),
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => _modelFocus.requestFocus(),
+                ),
               ),
-              const Text(
-                'I don\'t know',
-                style: TextStyle(color: _primaryText),
+              const SizedBox(height: 8),
+              const Text('Model', style: _labelStyle),
+              const SizedBox(height: 6),
+              Container(
+                decoration: _fieldShell(focused: _modelFocus.hasFocus),
+                child: TextField(
+                  controller: _model,
+                  focusNode: _modelFocus,
+                  decoration: _fieldDecoration(
+                    hint: 'e.g. 390 Duke',
+                    icon: Icons.two_wheeler,
+                    focused: _modelFocus.hasFocus,
+                    vPad: 8.0,
+                  ),
+                  style: const TextStyle(color: _primaryText),
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => _variantFocus.requestFocus(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text('Variant', style: _labelStyle),
+              const SizedBox(height: 6),
+              Container(
+                decoration: _fieldShell(focused: _variantFocus.hasFocus),
+                child: TextField(
+                  controller: _variant,
+                  focusNode: _variantFocus,
+                  decoration: _fieldDecoration(
+                    hint: 'e.g. Standard (leave blank for Standard)',
+                    icon: Icons.tune_outlined,
+                    focused: _variantFocus.hasFocus,
+                    vPad: 8.0,
+                  ),
+                  style: const TextStyle(color: _primaryText),
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => _yearFocus.requestFocus(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text('Year', style: _labelStyle),
+              const SizedBox(height: 6),
+              Container(
+                decoration: _fieldShell(focused: _yearFocus.hasFocus),
+                child: TextField(
+                  controller: _year,
+                  focusNode: _yearFocus,
+                  decoration: _fieldDecoration(
+                    hint: 'e.g. 2026',
+                    icon: Icons.calendar_today_outlined,
+                    focused: _yearFocus.hasFocus,
+                    vPad: 8.0,
+                  ),
+                  style: const TextStyle(color: _primaryText),
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => _displacementFocus.requestFocus(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text('Engine displacement (cc)', style: _labelStyle),
+              const SizedBox(height: 6),
+              Container(
+                decoration: _fieldShell(focused: _displacementFocus.hasFocus),
+                child: TextField(
+                  controller: _displacement,
+                  focusNode: _displacementFocus,
+                  enabled: !_dontKnowDisplacement,
+                  decoration: _fieldDecoration(
+                    hint: 'e.g. 398.63',
+                    icon: Icons.speed_outlined,
+                    focused: _displacementFocus.hasFocus,
+                    vPad: 8.0,
+                  ),
+                  style: const TextStyle(color: _primaryText),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _busy ? null : _resolve(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Checkbox(
+                      value: _dontKnowDisplacement,
+                      activeColor: _accent,
+                      checkColor: _onAccent,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: (v) => setState(() {
+                        _dontKnowDisplacement = v ?? false;
+                        if (_dontKnowDisplacement) _displacement.clear();
+                      }),
+                    ),
+                    const Text(
+                      'I don\'t know',
+                      style: TextStyle(color: _primaryText),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         _errorBanner(),
         _primaryButton(
           label: 'Identify Bike',
@@ -517,19 +700,8 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
         ),
         const SizedBox(height: 20),
         Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF2C2F38),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.25),
-                blurRadius: 24,
-                offset: const Offset(0, 12),
-              ),
-            ],
-          ),
+          padding: const EdgeInsets.all(12),
+          decoration: _cardDecoration(),
           child: FutureBuilder<VehicleRow?>(
             future: ref.watch(vehiclesRepositoryProvider).findById(vehicleId),
             builder: (context, snapshot) {
@@ -665,50 +837,85 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
           style: TextStyle(color: _muted, fontSize: 14),
         ),
         const SizedBox(height: 20),
-        TextField(
-          controller: _registration,
-          decoration: _fieldDecoration(
-            label: 'Registration number',
-            hint: 'e.g. KA02LN1123',
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: _cardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Registration number', style: _labelStyle),
+              const SizedBox(height: 6),
+              Container(
+                decoration: _fieldShell(focused: _registrationFocus.hasFocus),
+                child: TextField(
+                  controller: _registration,
+                  focusNode: _registrationFocus,
+                  decoration: _fieldDecoration(
+                    hint: 'e.g. KA02LN1123',
+                    icon: Icons.badge_outlined,
+                    focused: _registrationFocus.hasFocus,
+                  ),
+                  style: const TextStyle(color: _primaryText),
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => _odometerFocus.requestFocus(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text('Purchase date', style: _labelStyle),
+              const SizedBox(height: 6),
+              Container(
+                decoration: _fieldShell(focused: _purchaseFocus.hasFocus),
+                child: TextField(
+                  controller: _purchaseDateCtrl,
+                  focusNode: _purchaseFocus,
+                  readOnly: true,
+                  showCursor: false,
+                  onTap: _busy ? null : _pickPurchaseDate,
+                  decoration: _fieldDecoration(
+                    hint: 'e.g. 2026-08-01',
+                    icon: Icons.event_outlined,
+                    focused: _purchaseFocus.hasFocus,
+                    suffix: const Icon(Icons.calendar_today_outlined),
+                  ),
+                  style: const TextStyle(color: _primaryText),
+                ),
+              ),
+              if (_purchaseDate != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    style: TextButton.styleFrom(foregroundColor: _accent),
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                            _purchaseDate = null;
+                            _purchaseDateCtrl.clear();
+                          }),
+                    child: const Text('Clear'),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              const Text('Current odometer (km)', style: _labelStyle),
+              const SizedBox(height: 6),
+              Container(
+                decoration: _fieldShell(focused: _odometerFocus.hasFocus),
+                child: TextField(
+                  controller: _odometer,
+                  focusNode: _odometerFocus,
+                  decoration: _fieldDecoration(
+                    hint: 'e.g. 5000',
+                    icon: Icons.straighten_outlined,
+                    focused: _odometerFocus.hasFocus,
+                  ),
+                  style: const TextStyle(color: _primaryText),
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => (_busy || _saved) ? null : _createBike(),
+                ),
+              ),
+            ],
           ),
-          style: const TextStyle(color: _primaryText),
-          textCapitalization: TextCapitalization.characters,
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _purchaseDateCtrl,
-          readOnly: true,
-          showCursor: false,
-          onTap: _busy ? null : _pickPurchaseDate,
-          decoration: _fieldDecoration(
-            label: 'Purchase date',
-            hint: 'e.g. 2026-08-01',
-          ),
-          style: const TextStyle(color: _primaryText),
-        ),
-        if (_purchaseDate != null)
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              style: TextButton.styleFrom(foregroundColor: _accent),
-              onPressed: _busy
-                  ? null
-                  : () => setState(() {
-                      _purchaseDate = null;
-                      _purchaseDateCtrl.clear();
-                    }),
-              child: const Text('Clear'),
-            ),
-          ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _odometer,
-          decoration: _fieldDecoration(
-            label: 'Current odometer (km)',
-            hint: 'e.g. 5000',
-          ),
-          style: const TextStyle(color: _primaryText),
-          keyboardType: TextInputType.number,
         ),
         const SizedBox(height: 16),
         _errorBanner(),
