@@ -4,6 +4,15 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-09-01",
   "vars": {
+    // Canonical app project. Must stay aligned with `.firebaserc`,
+    // `firebase.json` (android), and the Android `firebase_options.dart`:
+    // ID tokens are verified against this project's issuer/audience, so a
+    // token minted by any other project (notably the iOS
+    // `firebase_options.dart`, still on `mainstnd-dev`) is rejected with
+    // 401 until that client is unified onto this project. Unify first,
+    // then cut over — never widen verification to a second audience here
+    // without a separately authorized review (it would mix environments
+    // in one Firestore).
     "PROJECT_ID": "mainstnd",
     "FIRESTORE_DATABASE_ID": "(default)"
   },

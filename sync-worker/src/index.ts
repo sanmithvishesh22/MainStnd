@@ -1,13 +1,22 @@
 // MainStnd T-301 production sync Worker — POST /sync/write.
 //
-// Atomic backend write with server-stamped updatedAt and idempotent
+// Atomic backend write with server-stamped updatedAt and VERIFIED idempotent
 // replay: the first request commits [entity, syncOps/{key}] in one
-// Firestore commit; a replayed idempotencyKey returns the stored result
-// without touching the entity. No debug/timing fields in responses.
+// Firestore commit, where syncOps carries the full logical-operation
+// identity (uid, entityType, entityId, operation, doc path) plus a
+// server-computed payload fingerprint. A replayed key returns the stored
+// result ONLY when the stored identity and fingerprint match the incoming
+// request; a reused key with a different operation/payload is a 409
+// conflict (never an old-result echo), and a key owned by another uid is
+// 403. Bare-integer keys predate stable operation identities and stay on
+// the deprecated key-match path (namespaces cannot collide: new keys
+// always carry `owner:type:id:operation` segments). No debug/timing fields
+// in responses.
 
 import { AuthError, TokenVerifier } from './auth.js';
 import {
   EnvelopeError,
+  envelopeFingerprint,
   parseEnvelope,
   type ValidEnvelope,
 } from './validate.js';
@@ -16,6 +25,7 @@ import {
   FirestoreError,
   type FetchImpl,
   type FirestoreEnv,
+  type IdempotencyRecord,
 } from './firestore.js';
 
 export interface Env extends FirestoreEnv {
@@ -38,12 +48,20 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-const ok = (updatedAt: string, key: string, duplicate: boolean) =>
+const ok = (
+  updatedAt: string,
+  key: string,
+  duplicate: boolean,
+  env: ValidEnvelope,
+) =>
   json(200, {
     success: true,
     updatedAt,
     idempotencyKey: key,
     duplicate,
+    entityType: env.entityType,
+    entityId: env.entityId,
+    operation: env.operation,
   });
 
 const fail = (status: number, code: string, message: string) =>
@@ -116,6 +134,46 @@ function firestoreStatus(e: FirestoreError): Response {
   }
 }
 
+/** Keys minted by the pre-fix client (SQLite row ids). They carry no
+ *  operation identity, so stored records for them cannot be verified —
+ *  they stay on the deprecated key-match path. New keys always embed
+ *  `owner:type:id:operation` segments and never look like this. */
+function isLegacyIntegerKey(key: string): boolean {
+  return /^[0-9]+$/.test(key);
+}
+
+/** Verifies a stored idempotency record against the incoming request:
+ *  - 'duplicate' — same uid, same logical operation, same payload
+ *    fingerprint: safe to echo the winner's result.
+ *  - 'owner-mismatch' — the key belongs to another uid: 403, never echo.
+ *  - 'conflict' — same key, different operation/payload (or an
+ *    unverifiable new-key record): 409, never echo, never mutate.
+ *  Legacy integer keys skip verification (deprecated path) but still
+ *  enforce ownership when the stored uid is known. */
+export function verifyReplay(
+  stored: IdempotencyRecord,
+  env: ValidEnvelope,
+  uid: string,
+): 'duplicate' | 'owner-mismatch' | 'conflict' {
+  if (isLegacyIntegerKey(env.idempotencyKey)) {
+    if (stored.uid !== null && stored.uid !== uid) return 'owner-mismatch';
+    return 'duplicate';
+  }
+  if (stored.uid !== uid) return 'owner-mismatch';
+  if (
+    stored.entityType !== env.entityType ||
+    stored.entityId !== env.entityId ||
+    stored.operation !== env.operation ||
+    stored.entityPath !== env.docPath
+  ) {
+    return 'conflict';
+  }
+  if (stored.fingerprint === null) return 'conflict';
+  return stored.fingerprint === envelopeFingerprint(env)
+    ? 'duplicate'
+    : 'conflict';
+}
+
 export function createHandler(env: Env, deps: HandlerDeps = {}) {
   const tokenVerifier = new TokenVerifier({ projectId: env.PROJECT_ID });
   const verify = deps.verifyUid ?? ((t: string) => tokenVerifier.verifyUid(t));
@@ -157,15 +215,30 @@ export function createHandler(env: Env, deps: HandlerDeps = {}) {
 
     try {
       const updatedAt = await store.commitWrite(envelope, uid);
-      return ok(updatedAt, envelope.idempotencyKey, false);
+      return ok(updatedAt, envelope.idempotencyKey, false, envelope);
     } catch (e) {
       if (e instanceof FirestoreError) {
         if (e.status === 'FAILED_PRECONDITION' || e.status === 'ALREADY_EXISTS') {
-          // Guard lost the race: convergent duplicate path. The winner's
-          // atomic commit is visible; echo its stored result.
+          // Guard lost the race: the winner's atomic commit is visible.
+          // Verify the stored operation identity BEFORE echoing its
+          // result — a reused key with a different logical operation or
+          // payload is a conflict, never a duplicate success.
           try {
             const stored = await store.readIdempotency(envelope.idempotencyKey);
-            if (stored) return ok(stored, envelope.idempotencyKey, true);
+            if (stored) {
+              const verdict = verifyReplay(stored, envelope, uid);
+              if (verdict === 'duplicate') {
+                return ok(stored.updatedAt, envelope.idempotencyKey, true, envelope);
+              }
+              if (verdict === 'owner-mismatch') {
+                return fail(403, 'PERMISSION_DENIED', 'path mismatch');
+              }
+              // Deliberately no `retryable` flag: the client maps a
+              // flagless non-2xx to terminal invalidArgument, so the
+              // conflicting operation is never acknowledged and never
+              // retried blindly.
+              return fail(409, 'CONFLICT', 'idempotency key already used by a different operation');
+            }
           } catch {
             // Read failed: fall through to retryable below.
           }

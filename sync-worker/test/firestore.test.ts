@@ -79,12 +79,34 @@ describe('atomic commit', () => {
 });
 
 describe('idempotency reads', () => {
-  test('stored timestamp returned after first write', async () => {
+  test('stored record returned after first write', async () => {
     const state = newState();
     const c = client(state);
     await expect(c.readIdempotency('key-fill_up-1')).resolves.toBeNull();
     await c.commitWrite(fillEnv(), UID);
-    await expect(c.readIdempotency('key-fill_up-1')).resolves.toBe(SERVER_TIME);
+    await expect(c.readIdempotency('key-fill_up-1')).resolves.toMatchObject({
+      updatedAt: SERVER_TIME,
+      uid: UID,
+      entityType: 'fill_up',
+      entityId: 'fill_up-1',
+      operation: 'create',
+    });
+  });
+
+  test('stored record carries a fingerprint of the written operation', async () => {
+    const state = newState();
+    const c = client(state);
+    await c.commitWrite(fillEnv(), UID);
+    const rec = await c.readIdempotency('key-fill_up-1');
+    expect(typeof rec?.fingerprint).toBe('string');
+    expect(rec?.fingerprint?.length).toBeGreaterThan(0);
+    // Same logical operation, recomputed: identical fingerprint.
+    const { envelopeFingerprint } = await import('../src/validate.js');
+    const { parseEnvelope } = await import('../src/validate.js');
+    const { envelope } = await import('./util.js');
+    expect(rec?.fingerprint).toBe(
+      envelopeFingerprint(parseEnvelope(envelope('fill_up'), UID)),
+    );
   });
 });
 

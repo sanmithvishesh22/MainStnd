@@ -565,7 +565,18 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
     _coordinator = SyncDrainCoordinator(
       drain: () =>
           ref.read(syncQueueProcessorProvider).processPending(widget.uid),
+      // Urgent leg for resume / connectivity-restoration / initial drains:
+      // an explicit reachability moment re-probes immediately instead of
+      // waiting out the retry backoff. Same uid binding (T-201 D6); the
+      // debounced enqueue leg above keeps the window so an unreachable
+      // backend is not hammered by user-paced writes.
+      urgentDrain: () => ref
+          .read(syncQueueProcessorProvider)
+          .processPending(widget.uid, bypassBackoff: true),
       localWriteTrigger: ref.read(syncTriggerProvider),
+      // A fresh sign-in drains any backlog immediately instead of waiting
+      // out the first 30 s poll interval.
+      drainOnStart: true,
       // Inbound pulls are idempotent re-reads: a skipped pull loses
       // nothing (watermarks persist) and the next trigger re-evaluates.
       // The outbound drain above is NEVER gated — queued writes must not

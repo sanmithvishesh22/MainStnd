@@ -221,3 +221,50 @@ function encodeValue(value: unknown, field: string, depth = 0): FirestoreValue {
 export function fieldsObject(fields: Map<string, FirestoreValue>): Record<string, FirestoreValue> {
   return Object.fromEntries(fields);
 }
+
+/// Server-side operation fingerprint for idempotency verification.
+///
+/// Canonical (key-sorted) JSON over the full logical operation identity —
+/// type, entity, operation, authoritative document path, and coerced
+/// Firestore fields. Computed on first write, stored on the idempotency
+/// record, and recomputed on every replay: an identical retry matches and
+/// is a verified duplicate, while the same key carrying a different
+/// operation or payload is a conflict, never a silent old-result echo.
+/// Deterministic and dependency-free; the client never sends this value.
+export function envelopeFingerprint(env: ValidEnvelope): string {
+  return stableStringify({
+    entityType: env.entityType,
+    entityId: env.entityId,
+    operation: env.operation,
+    docPath: env.docPath,
+    fields: fieldsObject(env.firestoreFields),
+  });
+}
+
+/// Canonical JSON with recursively sorted object keys. Only the plain
+/// JSON shapes the encoder emits reach here (strings, integer/double
+/// wrappers, booleans, timestamps, nulls, arrays, nested maps).
+export function stableStringify(value: unknown): string {
+  if (value === null || value === undefined) return 'null';
+  switch (typeof value) {
+    case 'string':
+      return JSON.stringify(value);
+    case 'boolean':
+      return value ? 'true' : 'false';
+    case 'number':
+      return JSON.stringify(value);
+    case 'object': {
+      if (Array.isArray(value)) {
+        return `[${value.map(stableStringify).join(',')}]`;
+      }
+      const keys = Object.keys(value as Record<string, unknown>).sort();
+      const parts = keys.map(
+        (k) =>
+          `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`,
+      );
+      return `{${parts.join(',')}}`;
+    }
+    default:
+      return JSON.stringify(String(value));
+  }
+}

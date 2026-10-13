@@ -641,6 +641,296 @@ void main() {
       expect(row.authoritativeUpdatedAt?.toUtc(), stamped);
     });
   });
+
+  group('permanent-sync fix — connectivity and acknowledgement', () {
+    final stamped = DateTime.parse('2026-09-17T04:04:17Z');
+
+    BackendSyncWriter backend(
+      Future<http.Response> Function(http.BaseRequest) poster,
+    ) => BackendSyncWriter(
+      config: BackendConfig(
+        endpoint: Uri.parse('https://worker.example/sync/write'),
+      ),
+      tokenProvider: ({bool forceRefresh = false}) async => 'tok',
+      poster: poster,
+    );
+
+    http.Response successFor(Map body) => http.Response(
+      jsonEncode({
+        'success': true,
+        'entity': {},
+        'updatedAt': '2026-09-17T04:04:17Z',
+        'idempotencyKey': (body)['idempotencyKey'],
+      }),
+      200,
+    );
+
+    test('new online operation drains promptly without waiting', () async {
+      // A freshly enqueued entry (never attempted, no backoff) is picked
+      // up by the very next pass — no poll interval, no backoff involved.
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      var backendCalls = 0;
+      final p = SyncQueueProcessor(
+        db,
+        stubWriter(),
+        backendWriter: backend((req) async {
+          backendCalls++;
+          return successFor(jsonDecode((req as http.Request).body) as Map);
+        }),
+      );
+      await p.processPending('uid-1');
+      expect(backendCalls, 2);
+      expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+    });
+
+    test('offline failure retains the operation and stays retryable', () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      final p = SyncQueueProcessor(
+        db,
+        stubWriter(),
+        backendWriter: backend(
+          (_) async => throw const SocketExceptionOffline(),
+        ),
+      );
+      await p.processPending('uid-1');
+
+      final entries = await db.select(db.syncQueueEntries).get();
+      expect(entries, hasLength(2));
+      for (final e in entries) {
+        expect(e.syncStatus, 'pending');
+        expect(e.retryCount, 1);
+        expect(e.lastAttemptedAt, isNotNull);
+        expect(e.failureCode, isNull);
+      }
+      // The entity still needs sync; nothing was acknowledged.
+      expect((await db.select(db.fillUps).get()).single.pendingSync, isTrue);
+    });
+
+    test(
+      'backoff still gates normal drains after a transient failure',
+      () async {
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+        var calls = 0;
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((req) async {
+            calls++;
+            if (calls == 1) throw const SocketExceptionOffline();
+            return successFor(jsonDecode((req as http.Request).body) as Map);
+          }),
+        );
+        await p.processPending('uid-1');
+        expect(calls, 2); // fill_up + metrics attempted once each
+        // Immediate normal re-drain stays inside the backoff window.
+        await p.processPending('uid-1');
+        expect(calls, 2, reason: 'backoff skips without bypass');
+      },
+    );
+
+    test(
+      'connectivity-restoration drain bypasses the backoff window',
+      () async {
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+        var online = false;
+        var calls = 0;
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((req) async {
+            calls++;
+            if (!online) throw const SocketExceptionOffline();
+            return successFor(jsonDecode((req as http.Request).body) as Map);
+          }),
+        );
+        await p.processPending('uid-1');
+        expect(calls, 2, reason: 'both entries attempted once while offline');
+        expect(await db.select(db.syncQueueEntries).get(), hasLength(2));
+
+        // Connectivity returns: the restoration drain (bypassBackoff, as
+        // wired to notifyConnectivityRestored/resume/initial) re-probes
+        // immediately instead of waiting out the 30 s window.
+        online = true;
+        await p.processPending('uid-1', bypassBackoff: true);
+        expect(calls, 4, reason: 'restoration re-probes without waiting');
+        expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+        expect(
+          (await db.select(db.fillUps).get()).single.authoritativeUpdatedAt
+              ?.toUtc(),
+          stamped,
+        );
+      },
+    );
+
+    test(
+      'verified replay acknowledges atomically (flag + queue together)',
+      () async {
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((req) async {
+            final body = jsonDecode((req as http.Request).body) as Map;
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'duplicate': true,
+                'entity': {},
+                'updatedAt': '2026-09-17T04:04:17Z',
+                'idempotencyKey': body['idempotencyKey'],
+                'entityType': body['entityType'],
+                'entityId': body['entityId'],
+                'operation': body['operation'],
+              }),
+              200,
+            );
+          }),
+        );
+        await p.processPending('uid-1');
+
+        final row = (await db.select(db.fillUps).get()).single;
+        expect(row.pendingSync, isFalse);
+        expect(row.authoritativeUpdatedAt?.toUtc(), stamped);
+        expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+      },
+    );
+
+    test(
+      'conflict (409) never clears pending state or the queue entry',
+      () async {
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend(
+            (_) async => http.Response(
+              jsonEncode({
+                'success': false,
+                'error': {'code': 'CONFLICT'},
+              }),
+              409,
+            ),
+          ),
+        );
+        await p.processPending('uid-1');
+
+        // Terminal classification, but the entity flag is untouched and the
+        // queue row survives as terminally failed (never deleted, never
+        // silently acknowledged).
+        final row = (await db.select(db.fillUps).get()).single;
+        expect(row.pendingSync, isTrue);
+        expect(row.authoritativeUpdatedAt, isNull);
+        final entries = await db.select(db.syncQueueEntries).get();
+        expect(entries, hasLength(2));
+        for (final e in entries) {
+          expect(e.syncStatus, 'failed');
+          expect(e.failureCode, SyncFailureCode.invalidArgument);
+        }
+      },
+    );
+
+    test('wrong-operation echo never acknowledges the entry', () async {
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      final p = SyncQueueProcessor(
+        db,
+        stubWriter(),
+        backendWriter: backend((req) async {
+          final body = jsonDecode((req as http.Request).body) as Map;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'entity': {},
+              'updatedAt': '2026-09-17T04:04:17Z',
+              'idempotencyKey': body['idempotencyKey'],
+              'entityType': body['entityType'],
+              'entityId': body['entityId'],
+              'operation': 'update', // not the queued 'create'
+            }),
+            200,
+          );
+        }),
+      );
+      await p.processPending('uid-1');
+
+      expect((await db.select(db.fillUps).get()).single.pendingSync, isTrue);
+      expect(await db.select(db.syncQueueEntries).get(), hasLength(2));
+    });
+
+    test(
+      'two UIDs drain independently with disjoint idempotency keys',
+      () async {
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'b1');
+        await seedFillUp(ownerUid: 'uid-2', bikeId: 'b2');
+        final seenKeys = <String, String>{};
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((req) async {
+            final body = jsonDecode((req as http.Request).body) as Map;
+            // Attribute each request to its owner via the parentPath.
+            final parent = body['parentPath'] as String;
+            final owner = parent.split('/')[1];
+            seenKeys['$owner:${body['entityType']}'] =
+                body['idempotencyKey'] as String;
+            return successFor(body);
+          }),
+        );
+        await p.processPending('uid-1');
+        await p.processPending('uid-2');
+
+        expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+        // Same entity types, different owners: keys never match, so no
+        // cross-acknowledgement is possible.
+        expect(seenKeys['uid-1:fill_up'], isNot(seenKeys['uid-2:fill_up']));
+        expect(seenKeys['uid-1:fill_up'], startsWith('uid-1:'));
+        expect(seenKeys['uid-2:fill_up'], startsWith('uid-2:'));
+      },
+    );
+
+    test(
+      'reused integer-style keys are impossible: keys embed identity',
+      () async {
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+        final keys = <String>[];
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((req) async {
+            final body = jsonDecode((req as http.Request).body) as Map;
+            keys.add(body['idempotencyKey'] as String);
+            return successFor(body);
+          }),
+        );
+        await p.processPending('uid-1');
+        expect(keys, hasLength(2));
+        for (final k in keys) {
+          expect(RegExp(r'^[0-9]+$').hasMatch(k), isFalse);
+        }
+      },
+    );
+
+    test(
+      'single-flight still joins concurrent drains (no duplicate writes)',
+      () async {
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+        gate = Completer<void>();
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((req) async {
+            if (gate != null) await gate!.future;
+            return successFor(jsonDecode((req as http.Request).body) as Map);
+          }),
+        );
+        final f1 = p.processPending('uid-1');
+        final f2 = p.processPending('uid-1', bypassBackoff: true);
+        expect(identical(f1, f2), isTrue);
+        gate!.complete();
+        await Future.wait([f1, f2]);
+        expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+      },
+    );
+  });
 }
 
 class SocketExceptionOffline implements Exception {

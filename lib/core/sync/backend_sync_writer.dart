@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 
 import '../database/app_database.dart';
 import 'sync_failure.dart';
+import 'sync_idempotency.dart';
 
 /// Provides the current Firebase ID token. `null` = no session.
 /// Implemented by `AuthRepository.getIdToken` (tear-off compatible).
@@ -99,9 +100,11 @@ class BackendSyncWriter {
   ///
   /// [entry] supplies the locked envelope identity; [path] and [payload]
   /// are the processor-rebuilt Firestore destination and document fields
-  /// (unchanged construction). `idempotencyKey` is the stable queue row
-  /// id — never entityType+entityId+operation, which collides for
-  /// rider_metrics (audit §15).
+  /// (unchanged construction). `idempotencyKey` is the stable operation
+  /// identity from [idempotencyKeyFor] (owner + entity/operation type +
+  /// stable entity UUID, plus a payload fingerprint for rider_metrics) —
+  /// never the SQLite row id, which is reused after reinstall and collides
+  /// across installations (see sync_idempotency.dart).
   ///
   /// Throws [SyncFailure]: terminal (permissionDenied/invalidArgument)
   /// stops the row; anything else stays pending. Never throws the token.
@@ -111,23 +114,23 @@ class BackendSyncWriter {
     required Map<String, dynamic> payload,
   }) async {
     final token = await _tokenOrThrow();
-    final request = _buildRequest(entry, path, payload, token);
-    http.Response response = await _post(request);
+    final built = _buildRequest(entry, path, payload, token);
+    http.Response response = await _post(built.request);
 
     if (response.statusCode == 401) {
       // One forced refresh, one retry, then terminal. Never a loop.
       final refreshed = await _tokenOrThrow(forceRefresh: true);
       final retry = _buildRequest(entry, path, payload, refreshed);
-      response = await _post(retry);
+      response = await _post(retry.request);
       if (response.statusCode == 401) {
         throw const SyncFailure(
           SyncFailureCode.permissionDenied,
           detail: 'backend rejected refreshed session',
         );
       }
-      return _handleResponse(entry, response);
+      return _handleResponse(entry, response, sentKey: retry.key);
     }
-    return _handleResponse(entry, response);
+    return _handleResponse(entry, response, sentKey: built.key);
   }
 
   Future<String> _tokenOrThrow({bool forceRefresh = false}) async {
@@ -143,7 +146,9 @@ class BackendSyncWriter {
     return token;
   }
 
-  http.BaseRequest _buildRequest(
+  /// A built POST plus the stable idempotency key it carries, so the
+  /// response validator can confirm the reply refers to this exact attempt.
+  _BuiltRequest _buildRequest(
     SyncQueueEntryRow entry,
     String path,
     Map<String, dynamic> payload,
@@ -165,6 +170,14 @@ class BackendSyncWriter {
     if (entry.entityType == 'rider_metrics') {
       outgoing.remove('updatedAt');
     }
+    final jsonPayload = _jsonSafe(outgoing) as Map<String, dynamic>;
+    final key = idempotencyKeyFor(
+      ownerUid: entry.ownerUid,
+      entityType: entry.entityType,
+      entityId: entry.entityId,
+      operation: entry.operation,
+      payload: jsonPayload,
+    );
     final body = jsonEncode({
       'entityType': entry.entityType,
       'entityId': entry.entityId,
@@ -175,8 +188,8 @@ class BackendSyncWriter {
       // backend converts allowlisted timestamp fields back to Firestore
       // timestamps. The authoritative timestamp still comes only from
       // the backend response, never from these fields.
-      'payload': _jsonSafe(outgoing),
-      'idempotencyKey': entry.id.toString(),
+      'payload': jsonPayload,
+      'idempotencyKey': key,
     });
     final request = http.Request('POST', config.endpoint)
       ..headers['Content-Type'] = 'application/json'
@@ -184,7 +197,7 @@ class BackendSyncWriter {
       ..body = body
       ..followRedirects = false
       ..maxRedirects = 0;
-    return request;
+    return _BuiltRequest(request, key);
   }
 
   Future<http.Response> _post(http.BaseRequest request) async {
@@ -238,8 +251,9 @@ class BackendSyncWriter {
 
   BackendWriteOutcome _handleResponse(
     SyncQueueEntryRow entry,
-    http.Response response,
-  ) {
+    http.Response response, {
+    required String sentKey,
+  }) {
     final status = response.statusCode;
     if (status == 400) {
       throw const SyncFailure(
@@ -300,11 +314,33 @@ class BackendSyncWriter {
         detail: 'backend success without authoritative updatedAt',
       );
     }
-    if (parsed['idempotencyKey']?.toString() != entry.id.toString()) {
+    if (parsed['idempotencyKey']?.toString() != sentKey) {
       throw const SyncFailure(
         SyncFailureCode.invalidArgument,
         detail: 'backend idempotencyKey mismatch',
       );
+    }
+    // Full operation-identity validation: the response must refer to the
+    // exact logical operation being processed, not merely echo the key. A
+    // replayed/conflicting/wrong-operation success must never acknowledge
+    // this entry. Echo fields are required from the fixed Worker; a
+    // pre-fix Worker omits them (backward compatible: key + timestamp
+    // checks above still apply), in which case absence is accepted but any
+    // present field must match.
+    for (final field in ['entityType', 'entityId', 'operation']) {
+      final echoed = parsed[field];
+      if (echoed == null) continue;
+      final expected = field == 'entityType'
+          ? entry.entityType
+          : field == 'entityId'
+          ? entry.entityId
+          : entry.operation;
+      if (echoed.toString() != expected) {
+        throw const SyncFailure(
+          SyncFailureCode.invalidArgument,
+          detail: 'backend operation identity mismatch',
+        );
+      }
     }
     late final DateTime stamped;
     try {
@@ -337,6 +373,13 @@ class BackendSyncWriter {
       );
     }
   }
+}
+
+/// A built backend POST plus the stable idempotency key it carries.
+class _BuiltRequest {
+  const _BuiltRequest(this.request, this.key);
+  final http.BaseRequest request;
+  final String key;
 }
 
 /// Wraps a transport error so its [toString] cannot leak a Bearer token

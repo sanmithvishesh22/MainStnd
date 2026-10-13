@@ -125,6 +125,9 @@ describe('success + idempotency', () => {
       updatedAt: SERVER_TIME,
       idempotencyKey: 'key-fill_up-1',
       duplicate: false,
+      entityType: 'fill_up',
+      entityId: 'fill_up-1',
+      operation: 'create',
     });
     expect(state.commitCalls).toBe(1);
   });
@@ -139,6 +142,9 @@ describe('success + idempotency', () => {
       updatedAt: SERVER_TIME,
       idempotencyKey: 'key-fill_up-1',
       duplicate: true,
+      entityType: 'fill_up',
+      entityId: 'fill_up-1',
+      operation: 'create',
     });
     expect(await first.json()).toMatchObject({ duplicate: false });
     // One entity write ever: winner committed once, replay only read.

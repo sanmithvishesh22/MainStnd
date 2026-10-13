@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:mainstnd/core/database/app_database.dart';
 import 'package:mainstnd/core/sync/backend_sync_writer.dart';
 import 'package:mainstnd/core/sync/sync_failure.dart';
+import 'package:mainstnd/core/sync/sync_idempotency.dart';
 
 final _endpoint = Uri.parse('https://worker.example/sync/write');
 const _token = 'test-id-token-abc123';
@@ -40,23 +41,37 @@ BackendSyncWriter _writer({
 
 http.Response _ok({
   String updatedAt = '2026-09-17T04:04:17.207Z',
-  String key = '7',
+  String? key,
   bool duplicate = false,
+  Map<String, String>? echo,
 }) => http.Response(
   jsonEncode({
     'success': true,
     'entity': {'litres': 10.0},
     'updatedAt': updatedAt,
-    'idempotencyKey': key,
+    // Default echoes the stable operation identity for the default
+    // entry/payload (uid-1:fill_up:fill-1:create); callers with a
+    // different entry pass the key explicitly.
+    'idempotencyKey': key ?? _defaultKey,
     if (duplicate) 'duplicate': true,
+    ...?echo,
   }),
   200,
+);
+
+/// Stable key for [_entry()] + [_payload] under the fixed scheme.
+String get _defaultKey => idempotencyKeyFor(
+  ownerUid: 'uid-1',
+  entityType: 'fill_up',
+  entityId: 'fill-1',
+  operation: 'create',
+  payload: Map<String, dynamic>.from(_payload),
 );
 
 void main() {
   group('envelope', () {
     test(
-      'entityType/entityId/parentPath/operation/payload/id=row-id',
+      'entityType/entityId/parentPath/operation/payload/stable-key',
       () async {
         http.BaseRequest? seen;
         final w = _writer(
@@ -79,7 +94,10 @@ void main() {
         expect(body['parentPath'], 'users/uid-1/bikes/bike-1');
         expect(body['operation'], 'create');
         expect(body['payload'], _payload);
-        expect(body['idempotencyKey'], '7');
+        // Stable operation identity — never the SQLite row id (reused
+        // after reinstall): owner + type + stable entity UUID + operation.
+        expect(body['idempotencyKey'], 'uid-1:fill_up:fill-1:create');
+        expect(body['idempotencyKey'], isNot('7'));
       },
     );
 
@@ -139,7 +157,11 @@ void main() {
     test('missing updatedAt is terminal', () async {
       final w = _writer(
         poster: (_) async => http.Response(
-          jsonEncode({'success': true, 'entity': {}, 'idempotencyKey': '7'}),
+          jsonEncode({
+            'success': true,
+            'entity': {},
+            'idempotencyKey': _defaultKey,
+          }),
           200,
         ),
       );
@@ -471,6 +493,223 @@ void main() {
         at.toUtc().toIso8601String(),
       );
     });
+  });
+
+  group('operation-identity acknowledgement', () {
+    Map<String, String> echoFor(SyncQueueEntryRow e) => {
+      'entityType': e.entityType,
+      'entityId': e.entityId,
+      'operation': e.operation,
+    };
+
+    test('matching identity echo is acknowledged', () async {
+      final w = _writer(poster: (_) async => _ok(echo: echoFor(_entry())));
+      final out = await w.writeEntry(
+        entry: _entry(),
+        path: 'p',
+        payload: _payload,
+      );
+      expect(out.authoritativeUpdatedAt, isNotNull);
+      expect(out.duplicate, isFalse);
+    });
+
+    test('verified replay (duplicate:true) is acknowledged', () async {
+      final w = _writer(
+        poster: (_) async => _ok(duplicate: true, echo: echoFor(_entry())),
+      );
+      final out = await w.writeEntry(
+        entry: _entry(),
+        path: 'p',
+        payload: _payload,
+      );
+      expect(out.duplicate, isTrue);
+    });
+
+    test('echo absent (pre-fix Worker) is still accepted', () async {
+      final w = _writer(poster: (_) async => _ok());
+      final out = await w.writeEntry(
+        entry: _entry(),
+        path: 'p',
+        payload: _payload,
+      );
+      expect(out.authoritativeUpdatedAt, isNotNull);
+    });
+
+    test('mismatched entityId echo is terminal (never acknowledge)', () async {
+      final w = _writer(
+        poster: (_) async => _ok(
+          echo: {
+            'entityType': 'fill_up',
+            'entityId': 'other-id',
+            'operation': 'create',
+          },
+        ),
+      );
+      await expectLater(
+        w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(
+          isA<SyncFailure>().having(
+            (e) => e.code,
+            'code',
+            SyncFailureCode.invalidArgument,
+          ),
+        ),
+      );
+    });
+
+    test('mismatched operation echo is terminal', () async {
+      final w = _writer(
+        poster: (_) async => _ok(
+          echo: {
+            'entityType': 'fill_up',
+            'entityId': 'fill-1',
+            'operation': 'update',
+          },
+        ),
+      );
+      await expectLater(
+        w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(
+          isA<SyncFailure>().having(
+            (e) => e.code,
+            'code',
+            SyncFailureCode.invalidArgument,
+          ),
+        ),
+      );
+    });
+
+    test('409 conflict is terminal and token-free', () async {
+      final w = _writer(
+        poster: (_) async => http.Response(
+          jsonEncode({
+            'success': false,
+            'error': {'code': 'CONFLICT', 'message': 'taken'},
+          }),
+          409,
+        ),
+      );
+      try {
+        await w.writeEntry(entry: _entry(), path: 'p', payload: _payload);
+        fail('expected SyncFailure');
+      } on SyncFailure catch (e) {
+        expect(e.isPermanent, isTrue);
+        expect(e.code, SyncFailureCode.invalidArgument);
+        expect(e.toString(), isNot(contains(_token)));
+      }
+    });
+
+    test('success:false with 200 is terminal (ambiguous outcome)', () async {
+      final w = _writer(
+        poster: (_) async => http.Response(jsonEncode({'success': false}), 200),
+      );
+      await expectLater(
+        w.writeEntry(entry: _entry(), path: 'p', payload: _payload),
+        throwsA(
+          isA<SyncFailure>().having(
+            (e) => e.code,
+            'code',
+            SyncFailureCode.invalidArgument,
+          ),
+        ),
+      );
+    });
+  });
+
+  group('stable keys across installations', () {
+    test('key ignores the SQLite row id', () async {
+      http.BaseRequest? seen;
+      final w = _writer(
+        poster: (req) async {
+          seen = req;
+          final sent =
+              jsonDecode((req as http.Request).body) as Map<String, dynamic>;
+          return _ok(key: sent['idempotencyKey'] as String);
+        },
+      );
+      // Same logical operation, fresh database with a different row id.
+      await w.writeEntry(entry: _entry(id: 1), path: 'p', payload: _payload);
+      final body =
+          jsonDecode((seen! as http.Request).body) as Map<String, dynamic>;
+      expect(body['idempotencyKey'], 'uid-1:fill_up:fill-1:create');
+    });
+
+    test('different UIDs never share a key', () async {
+      Future<String> sendKey(String owner) async {
+        http.BaseRequest? seen;
+        final w = _writer(
+          poster: (req) async {
+            seen = req;
+            final sent =
+                jsonDecode((req as http.Request).body) as Map<String, dynamic>;
+            return _ok(key: sent['idempotencyKey'] as String);
+          },
+        );
+        final e = SyncQueueEntryRow(
+          id: 7,
+          ownerUid: owner,
+          entityType: 'fill_up',
+          entityId: 'fill-1',
+          parentPath: 'users/$owner/bikes/bike-1',
+          operation: 'create',
+          syncStatus: 'pending',
+          retryCount: 0,
+          createdAt: DateTime(2026, 9, 1),
+        );
+        await w.writeEntry(entry: e, path: 'p', payload: _payload);
+        return (jsonDecode((seen! as http.Request).body)
+                as Map<String, dynamic>)['idempotencyKey']
+            as String;
+      }
+
+      final a = await sendKey('uid-1');
+      final b = await sendKey('uid-2');
+      expect(a, isNot(b));
+    });
+
+    test(
+      'metrics: identical retry shares a key, new counters get a new key',
+      () async {
+        Future<String> sendKey(Map<String, dynamic> payload) async {
+          http.BaseRequest? seen;
+          final w = _writer(
+            poster: (req) async {
+              seen = req;
+              final sent =
+                  jsonDecode((req as http.Request).body)
+                      as Map<String, dynamic>;
+              return _ok(key: sent['idempotencyKey'] as String);
+            },
+          );
+          final metrics = SyncQueueEntryRow(
+            id: 9,
+            ownerUid: 'uid-1',
+            entityType: 'rider_metrics',
+            entityId: 'uid-1',
+            parentPath: 'users/uid-1',
+            operation: 'create',
+            syncStatus: 'pending',
+            retryCount: 0,
+            createdAt: DateTime(2026, 9, 1),
+          );
+          await w.writeEntry(entry: metrics, path: 'p', payload: payload);
+          return (jsonDecode((seen! as http.Request).body)
+                  as Map<String, dynamic>)['idempotencyKey']
+              as String;
+        }
+
+        final k1 = await sendKey({'fillUpsLogged': 3, 'servicesLogged': 1});
+        final k2 = await sendKey({'fillUpsLogged': 3, 'servicesLogged': 1});
+        final k3 = await sendKey({'fillUpsLogged': 4, 'servicesLogged': 1});
+        // Same logical state retried: deduplicates (verified replay).
+        expect(k2, k1);
+        // New counter state: a new logical operation, writes through.
+        expect(k3, isNot(k1));
+        for (final k in [k1, k2, k3]) {
+          expect(k, startsWith('uid-1:rider_metrics:uid-1:create:'));
+        }
+      },
+    );
   });
 }
 

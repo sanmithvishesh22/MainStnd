@@ -7,7 +7,7 @@
 // The commit is atomic: a duplicate can never create a second entity,
 // and an entity is never written without its idempotency guard.
 
-import { fieldsObject, type ValidEnvelope, type FirestoreValue } from './validate.js';
+import { envelopeFingerprint, fieldsObject, type ValidEnvelope, type FirestoreValue } from './validate.js';
 
 export type FetchImpl = typeof fetch;
 
@@ -32,6 +32,20 @@ export class FirestoreError extends Error {
     super(message);
     this.name = 'FirestoreError';
   }
+}
+
+/** Stored idempotency record: the winner's authoritative timestamp plus
+ *  the full logical-operation identity needed to verify a replay. Records
+ *  written before fingerprinting carry nulls for the newer fields (legacy
+ *  integer-key path); new keys always store all fields. */
+export interface IdempotencyRecord {
+  updatedAt: string;
+  uid: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  operation: string | null;
+  entityPath: string | null;
+  fingerprint: string | null;
 }
 
 function b64url(data: Uint8Array | string): string {
@@ -113,12 +127,14 @@ export class FirestoreClient {
               uid: { stringValue: uid },
               entityType: { stringValue: env.entityType },
               entityId: { stringValue: env.entityId },
+              operation: { stringValue: env.operation },
               entityPath: { stringValue: env.docPath },
+              fingerprint: { stringValue: envelopeFingerprint(env) },
               success: { booleanValue: true },
             },
           },
           updateMask: {
-            fieldPaths: ['uid', 'entityType', 'entityId', 'entityPath', 'success', 'updatedAt'],
+            fieldPaths: ['uid', 'entityType', 'entityId', 'operation', 'entityPath', 'fingerprint', 'success', 'updatedAt'],
           },
           updateTransforms: [
             { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
@@ -147,7 +163,7 @@ export class FirestoreClient {
   }
 
   /** Reads the stored idempotency record. Null when never written. */
-  async readIdempotency(key: string, deadlineMs = 10_000): Promise<string | null> {
+  async readIdempotency(key: string, deadlineMs = 10_000): Promise<IdempotencyRecord | null> {
     const res = await this.fetchImpl(`${this.base}/syncOps/${key}`, {
       headers: await this.headers(),
       signal: AbortSignal.timeout(deadlineMs),
@@ -161,7 +177,19 @@ export class FirestoreClient {
     if (typeof ts !== 'string' || !ts) {
       throw new FirestoreError('INTERNAL', 'idempotency record corrupt', 500);
     }
-    return ts;
+    const str = (name: string): string | null => {
+      const v = doc.fields?.[name]?.stringValue;
+      return typeof v === 'string' ? v : null;
+    };
+    return {
+      updatedAt: ts,
+      uid: str('uid'),
+      entityType: str('entityType'),
+      entityId: str('entityId'),
+      operation: str('operation'),
+      entityPath: str('entityPath'),
+      fingerprint: str('fingerprint'),
+    };
   }
 
   private async rest(
