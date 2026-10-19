@@ -256,10 +256,35 @@ class FillUpRepository {
   /// not assigned.
   ///
   /// Read-only like [readAllByTimestamp]; no mutex.
+  ///
+  /// Oldest-first: the mileage calculator input. History UI must use
+  /// [readByBikeNewestFirst] instead.
   Future<List<FillUp>> readByBike(String bikeId) async {
     final rows = await (_db.select(_db.fillUps)
           ..where((t) => t.bikeId.equals(bikeId))
           ..orderBy([(t) => OrderingTerm.asc(t.timestamp)]))
+        .get();
+    return rows.map(_toDomain).toList();
+  }
+
+  /// Local fill-ups for one bike, newest first — for history UI. Same table
+  /// and filter as [readByBike]; ordering only differs (mirrors the
+  /// ServiceRecord readByBike/watchByBike split).
+  ///
+  /// Primary key is the event [FillUp.timestamp] descending (never
+  /// insertion order or `updatedAt`). Equal timestamps break deterministically
+  /// by stable id descending, consistent with the pull cursor's
+  /// (timestamp, docId) tie-break. SQLite sorts NULL timestamps last in
+  /// descending order, so undated rows never jump above valid recent records.
+  /// Read-only; no mutex. Fuel maths and monthly summaries are
+  /// order-independent, so only display order changes.
+  Future<List<FillUp>> readByBikeNewestFirst(String bikeId) async {
+    final rows = await (_db.select(_db.fillUps)
+          ..where((t) => t.bikeId.equals(bikeId))
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.timestamp),
+            (t) => OrderingTerm.desc(t.id),
+          ]))
         .get();
     return rows.map(_toDomain).toList();
   }

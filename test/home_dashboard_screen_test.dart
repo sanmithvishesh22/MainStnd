@@ -102,6 +102,12 @@ Future<void> _pumpDashboard(
 }
 
 /// Seeds two bikes with distinct fill-up records: A × 2, B × 1.
+///
+/// Dated September 2026 on purpose: these seeds sit OUTSIDE the current
+/// calendar month, so the dashboard's month card starts at zero (see the
+/// "saved fill-up refreshes the mounted dashboard" test). Use
+/// [_seedCurrentMonthFillUps] when the history screen's rows matter — it
+/// shows the current month only.
 Future<void> _seedFillUps(AppDatabase db) async {
   final repo = FillUpRepository(db);
   Future<void> add(String id, String bike, DateTime at, int odo) =>
@@ -119,6 +125,29 @@ Future<void> _seedFillUps(AppDatabase db) async {
   await add('fa-1', 'A', DateTime(2026, 9, 1), 10000);
   await add('fa-2', 'A', DateTime(2026, 9, 2), 10500);
   await add('fb-1', 'B', DateTime(2026, 9, 3), 40000);
+}
+
+/// The same two bikes (A × 2, B × 1), dated inside the current calendar
+/// month: the Fill-up History screen shows that month only, so its rows
+/// need current-month records to exist.
+Future<void> _seedCurrentMonthFillUps(AppDatabase db) async {
+  final repo = FillUpRepository(db);
+  final now = DateTime.now();
+  Future<void> add(String id, String bike, DateTime at, int odo) =>
+      repo.create(
+        fillUp: FillUp(
+          id: id,
+          timestamp: at,
+          litres: 10.0,
+          odometerKm: odo,
+          isFullTank: true,
+        ),
+        bikeId: bike,
+        ownerUid: 'uid-1',
+      );
+  await add('fa-1', 'A', DateTime(now.year, now.month, 1), 10000);
+  await add('fa-2', 'A', DateTime(now.year, now.month, 2), 10500);
+  await add('fb-1', 'B', DateTime(now.year, now.month, 3), 40000);
 }
 
 void main() {
@@ -318,7 +347,8 @@ void main() {
   testWidgets('fuel summary opens history for the displayed bike only', (
     tester,
   ) async {
-    await tester.runAsync(() => _seedFillUps(db));
+    // Current-month records: the history screen shows that month only.
+    await tester.runAsync(() => _seedCurrentMonthFillUps(db));
     await _pumpDashboard(
       tester,
       bikes: [_bike('A'), _bike('B')],
@@ -340,7 +370,8 @@ void main() {
   });
 
   testWidgets('switching default changes the history target', (tester) async {
-    await tester.runAsync(() => _seedFillUps(db));
+    // Current-month records: the history screen shows that month only.
+    await tester.runAsync(() => _seedCurrentMonthFillUps(db));
     await _pumpDashboard(
       tester,
       bikes: [_bike('A'), _bike('B')],

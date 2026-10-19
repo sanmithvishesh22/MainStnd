@@ -2,15 +2,17 @@
 // (same navy gradients, blue-grey edges, and amber accents as the New
 // Fill-up screen).
 //
-// Shows ALL fill-ups belonging ONLY to [bikeId], read through the existing
-// per-bike query ([FillUpRepository.readByBike], timestamp ascending — the
-// same ordering convention as every other fill-up read path). The active
-// bike is resolved by the caller (dashboard); this screen never selects,
-// switches, or queries across bikes.
+// Reads the existing per-bike query
+// ([FillUpRepository.readByBikeNewestFirst], event timestamp descending with
+// stable id tie-break) and shows the CURRENT CALENDAR MONTH of it only:
+// the first instant of the month inclusive to the first instant of the next
+// month exclusive, in local time. The active bike is resolved by the caller
+// (dashboard); this screen never selects, switches, or queries across bikes.
 //
-// The monthly summary is computed live from the same records shown below:
-// current calendar month (local time), litres summed, costs summed with
-// nulls skipped. No new providers, no new queries, no invented values.
+// The monthly summary is computed live from the same filtered records shown
+// below — the same collection, the same window — so litres and cost always
+// match the rows on screen. No new providers, no new queries, no invented
+// values.
 
 import 'dart:math' as math;
 
@@ -19,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bikes/bike_repository.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../domain/fuel_period.dart';
 import '../../domain/models/fill_up.dart';
 import '../providers/fuel_providers.dart';
 import 'fill_up_entry_screen.dart';
@@ -101,7 +104,7 @@ class _FillUpHistoryScreenState extends ConsumerState<FillUpHistoryScreen> {
   @override
   void initState() {
     super.initState();
-    _future = ref.read(fillUpRepositoryProvider).readByBike(widget.bikeId);
+    _future = ref.read(fillUpRepositoryProvider).readByBikeNewestFirst(widget.bikeId);
   }
 
   /// Display label for the shown bike, or null when the bikes list was not
@@ -137,7 +140,7 @@ class _FillUpHistoryScreenState extends ConsumerState<FillUpHistoryScreen> {
     if (!mounted) return;
     if (saved == true) {
       setState(() {
-        _future = ref.read(fillUpRepositoryProvider).readByBike(widget.bikeId);
+        _future = ref.read(fillUpRepositoryProvider).readByBikeNewestFirst(widget.bikeId);
       });
     }
   }
@@ -261,40 +264,75 @@ class _FuelBackdrop extends StatelessWidget {
   }
 }
 
-/// Records in the current calendar month (local time, matching the
-/// displayed dates): from the 1st inclusive to next month exclusive.
+/// Start of the local calendar month that contains [at] (inclusive).
+///
+/// Normalized to local time first, so a UTC "now" still resolves to the
+/// rider's own month. `DateTime` normalizes an out-of-range month, so
+/// December rolls into January of the next year on its own.
+DateTime monthStart(DateTime at) {
+  final local = at.toLocal();
+  return DateTime(local.year, local.month, 1);
+}
+
+/// Start of the local calendar month AFTER the one containing [at]
+/// (exclusive upper bound of that month).
+///
+/// December → January of the next year; January → February of the same
+/// year. The pair [monthStart]/[nextMonthStart] is the calendar window
+/// every month-scoped read uses: start inclusive, next month exclusive.
+DateTime nextMonthStart(DateTime at) {
+  final local = at.toLocal();
+  return DateTime(local.year, local.month + 1, 1);
+}
+
+/// Fill-ups whose recorded date falls inside the current calendar month
+/// (local time), newest first.
+///
+/// The window is the calendar month, never a rolling window: from the
+/// first instant of the month (inclusive) to the first instant of the
+/// next month (exclusive). A record from the previous month, the same
+/// month of the previous year, or the next month is never included.
+///
+/// Ordering is by event timestamp descending, with the id descending as
+/// the tie-break for equal timestamps — the same deterministic order the
+/// per-bike query uses ([FillUpRepository.readByBikeNewestFirst]), so the
+/// visible list keeps that order no matter how the input was assembled.
 List<FillUp> thisMonthFillUps(List<FillUp> all, {DateTime? now}) {
   final at = now ?? DateTime.now();
-  return all.where((f) {
-    final local = f.timestamp.toLocal();
-    return local.year == at.year && local.month == at.month;
-  }).toList();
+  final start = monthStart(at);
+  final end = nextMonthStart(at);
+  final month = <FillUp>[
+    for (final fillUp in all)
+      if (!_isBefore(fillUp.timestamp, start) && _isBefore(fillUp.timestamp, end))
+        fillUp,
+  ];
+  month.sort(compareFillUpsNewestFirst);
+  return month;
 }
+
+/// True when [timestamp] is strictly before [boundary] in local time.
+bool _isBefore(DateTime timestamp, DateTime boundary) =>
+    timestamp.toLocal().isBefore(boundary);
 
 /// Current-calendar-month totals over [fillUps]: litres always sum
 /// (required field); costs skip nulls, and [cost] is null when no record
 /// in range has one — never a fabricated zero.
+///
+/// Aggregates exactly the records the history list shows: the same
+/// [thisMonthFillUps] window, so the card can never disagree with the
+/// rows beneath it. The summing itself is [fuelTotals] — the one
+/// aggregation path the dashboard, this screen, and the bike detail
+/// Fuel tab all share.
 ({double litres, double? cost}) monthFuelSummary(
   List<FillUp> fillUps, {
   DateTime? now,
-}) {
-  var litres = 0.0;
-  var cost = 0.0;
-  var hasCost = false;
-  for (final f in thisMonthFillUps(fillUps, now: now)) {
-    litres += f.litres;
-    final recorded = f.costInr;
-    if (recorded != null) {
-      cost += recorded.toDouble();
-      hasCost = true;
-    }
-  }
-  return (litres: litres, cost: hasCost ? cost : null);
-}
+}) => fuelTotals(thisMonthFillUps(fillUps, now: now));
 
 /// Loaded content: subtitle, current-month summary, optional bike label,
-/// then the chronological rows (or the matching empty state). Pure layout
-/// over the snapshot records — the summary always matches the list.
+/// then the newest-first rows of the CURRENT CALENDAR MONTH (or the
+/// matching empty state). Pure layout over the snapshot records — the
+/// summary and the rows are computed from one and the same filtered
+/// collection, so they can never disagree.
 class _HistoryBody extends StatelessWidget {
   const _HistoryBody({required this.fillUps, required this.bikeLabel});
 
@@ -303,9 +341,11 @@ class _HistoryBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final month = thisMonthFillUps(fillUps);
-    final totals = monthFuelSummary(fillUps);
+    // One "now" for both the window and the totals: the card and the rows
+    // always describe the same month, even across a midnight boundary.
     final now = DateTime.now();
+    final month = thisMonthFillUps(fillUps, now: now);
+    final totals = monthFuelSummary(fillUps, now: now);
 
     return ListView(
       // Top clearance matches the compact AppBar overlaying the body;
@@ -342,7 +382,7 @@ class _HistoryBody extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
-          for (final fillUp in fillUps) _HistoryRow(fillUp: fillUp),
+          for (final fillUp in month) FillUpHistoryRow(fillUp: fillUp),
         ],
       ],
     );
@@ -355,16 +395,29 @@ class _HistoryBody extends StatelessWidget {
 class MonthSummaryCard extends StatelessWidget {
   const MonthSummaryCard({
     super.key,
-    required this.monthName,
+    this.monthName,
     required this.litres,
     required this.cost,
+    this.periodLabel,
     this.compact = false,
     this.onTap,
     this.mileageValue,
     this.mileageUnit,
-  });
+  }) : assert(
+          monthName != null || periodLabel != null,
+          'The card needs a month name or a period label for its heading.',
+        );
 
-  final String monthName;
+  /// Calendar month shown in the heading ('THIS MONTH · OCTOBER').
+  /// Null when [periodLabel] carries the heading instead.
+  final String? monthName;
+
+  /// Heading for a non-calendar period ('LAST 3 MONTHS'). When set it
+  /// replaces the default 'THIS MONTH · MONTH-NAME' heading — the bike
+  /// detail Fuel tab filters on a rolling window, so its heading must
+  /// name that window and not the calendar month.
+  final String? periodLabel;
+
   final double litres;
   final double? cost;
 
@@ -431,7 +484,7 @@ class MonthSummaryCard extends StatelessWidget {
                           alignment: Alignment.centerLeft,
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            'THIS MONTH · $monthName',
+                            periodLabel ?? 'THIS MONTH · $monthName',
                             maxLines: 1,
                             style: const TextStyle(
                               fontSize: 13,
@@ -739,11 +792,14 @@ class _EmptyCard extends StatelessWidget {
   }
 }
 
-/// One chronological history row. Keeps the established display contracts:
+/// One newest-first history row. Keeps the established display contracts:
 /// local `d/m/yyyy` date, `X.XX L @ Y km` detail line, `Full tank` /
-/// `Partial` marker — all from the real record, in read order.
-class _HistoryRow extends StatelessWidget {
-  const _HistoryRow({required this.fillUp});
+/// `Partial` marker — all from the real record, in newest-first order.
+///
+/// Shared with the bike detail Fuel tab, so both surfaces render a
+/// fill-up the same way.
+class FillUpHistoryRow extends StatelessWidget {
+  const FillUpHistoryRow({super.key, required this.fillUp});
 
   final FillUp fillUp;
 
@@ -872,6 +928,12 @@ class _HistoryRow extends StatelessWidget {
 /// never inferred): full amber for full-tank, bottom-half amber over muted
 /// for partial — same silhouette via a bottom-anchored half-height clip, so
 /// the fill reads bottom-to-top on every row.
+///
+/// The [Stack] itself is bottom-anchored: without
+/// `alignment: Alignment.bottomCenter` the clipped amber box (half height)
+/// docks to the Stack's top-left and the pump's bottom-half glyph renders
+/// at the top. Both the Stack and the inner [Align] must use
+/// [Alignment.bottomCenter] so the liquid level rises from the bottom.
 class _FuelTypeIcon extends StatelessWidget {
   const _FuelTypeIcon({required this.isFullTank});
 
@@ -879,19 +941,70 @@ class _FuelTypeIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const size = 26.0;
-    const full = Icon(Icons.local_gas_station, color: _accent, size: size);
-    if (isFullTank) return full;
-    return const SizedBox(
+    return FuelPumpFillIcon(fillFraction: fuelPumpFillFraction(isFullTank));
+  }
+}
+
+/// Existing discrete level mapping, preserved: the app stores only
+/// [FillUp.isFullTank] (bool), so a saved full-tank maps to a full fill
+/// (`1.0`) and a saved partial maps to a half fill (`0.5`). No new
+/// percentage is computed from litres/odometer; this only documents the
+/// bool-to-fraction contract the icon renders.
+@visibleForTesting
+double fuelPumpFillFraction(bool isFullTank) => isFullTank ? 1.0 : 0.5;
+
+/// Clamps a normalized fill fraction to the renderable range without
+/// mutating persisted data. Values below 0 show no liquid, above 1 show
+/// a full tank.
+@visibleForTesting
+double clampFuelFillFraction(double fraction) =>
+    fraction.clamp(0.0, 1.0).toDouble();
+
+/// Fuel-pump icon with a bottom-up liquid level.
+///
+/// Renders the same `Icons.local_gas_station` silhouette twice: a muted
+/// base and an amber overlay clipped to the bottom `fillFraction` of the
+/// icon bounds. Because the overlay is the same glyph (not a rectangle
+/// fill), the yellow never leaks outside the pump outline, nozzle, hose,
+/// or circular container — the 52px circle, icon size (26px), colors,
+/// and placement are owned by the caller and untouched here.
+///
+/// Mapping (fraction `p` in 0..1, clamped):
+/// * `p = 0`: no amber visible.
+/// * `p = 0.25/0.5/0.75`: bottom quarter/half/three-quarters amber with
+///   a horizontal top edge.
+/// * `p = 1`: fully amber.
+@visibleForTesting
+class FuelPumpFillIcon extends StatelessWidget {
+  const FuelPumpFillIcon({super.key, required this.fillFraction, this.size = 26.0});
+
+  /// Normalized liquid level in the range 0..1 (clamped at build time).
+  final double fillFraction;
+
+  /// Icon edge length. Defaults to the history row's 26px pump glyph.
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = clampFuelFillFraction(fillFraction);
+    final full = Icon(Icons.local_gas_station, color: _accent, size: size);
+    final muted = Icon(Icons.local_gas_station, color: _muted, size: size);
+    if (p <= 0.0) return muted;
+    if (p >= 1.0) return full;
+    return SizedBox(
       width: size,
       height: size,
       child: Stack(
+        // Anchors the half-height clipped overlay to the bottom of the
+        // 26x26 icon bounds so the liquid level rises bottom-up. The
+        // default Stack alignment (topStart) would dock it at the top.
+        alignment: Alignment.bottomCenter,
         children: [
-          Icon(Icons.local_gas_station, color: _muted, size: size),
+          muted,
           ClipRect(
             child: Align(
               alignment: Alignment.bottomCenter,
-              heightFactor: 0.5,
+              heightFactor: p,
               child: full,
             ),
           ),

@@ -23,6 +23,155 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## 2026-10-19 — Sanmith (with OpenCode) — Bike detail Fuel tab: rolling-period filter (uncommitted, unpushed)
+
+**Branch:** main
+
+**Did:**
+- The bike detail screen's **Fuel tab** is no longer a placeholder: it
+  shows the bike's fill-ups over a selectable rolling period --
+  `1 Month` (default), `3 Months`, `6 Months`, `1 Year`, `All Time` --
+  with a dropdown on the tab and the existing Fuel summary card above the
+  rows. The tab opens on `1 Month` every time, and leaving and coming
+  back to it starts over on `1 Month` (no filter storage anywhere).
+- New `lib/features/fuel/domain/fuel_period.dart`: the period enum with
+  its option and heading labels, the calendar arithmetic
+  (`subtractCalendarMonths` / `subtractCalendarYears`), the cutoffs, the
+  filter (`fillUpsInPeriod`) and the totals (`fuelTotals`). Cutoffs are
+  CALENDAR arithmetic, not day counts: 31 March minus one month is
+  28 (or 29) February, 29 February minus one year is 28 February, and
+  the time of day is preserved. A limited window is [cutoff, now]: the
+  cutoff instant is in, anything strictly older is out, future-dated
+  records are out. `now` is injected everywhere, so the tests are
+  deterministic.
+- Ordering is explicit and shared: event timestamp descending with id
+  descending as the tie-break -- the same order
+  `FillUpRepository.readByBikeNewestFirst` returns, so the list is
+  newest-first for every filter.
+- Reuse, not duplication: the tab renders the SAME `MonthSummaryCard`
+  the dashboard and the Fill-up History screen use (it gained an
+  optional `periodLabel` so the heading can read `LAST MONTH` /
+  `LAST 3 MONTHS` / `LAST 6 MONTHS` / `LAST YEAR` / `ALL TIME` instead
+  of the calendar-month heading; the default heading is unchanged), the
+  SAME row widget (`_HistoryRow` is now the shared `FillUpHistoryRow`),
+  the SAME repository read, and the SAME aggregation (`monthFuelSummary`
+  now delegates to the shared `fuelTotals`). One card, one aggregation,
+  one ordering, one row design.
+- Architecture: the maintenance feature must not import the fuel feature
+  (Rules.md Section 8), so the tab arrives through a new
+  `fuelTabBuilder` seam -- the same shape as the T-401 `ridesTabBuilder`
+  -- wired in the composition root (`main.dart`) and threaded through
+  `HomeDashboardScreen` and `BikeListScreen`. Without a builder the tab
+  keeps its truthful placeholder.
+- The dashboard Fuel Summary card and the Fill-up History screen are
+  UNCHANGED: they stay on the current CALENDAR month. Only the bike
+  detail Fuel tab filters on a rolling window.
+- Tests: new `fuel_period_test.dart` (18 unit tests: 31 March ->
+  February, leap years, year-boundary subtraction, time of day
+  preserved, per-period cutoffs, the cutoff instant included, future
+  records excluded, All Time, newest-first with the id tie-break,
+  order-independence, totals) and `fuel_tab_test.dart` (9 widget tests:
+  opens on 1 Month with the rolling month only, summary totals match the
+  rows, all five dropdown options, 3 Months and All Time widen the
+  window and the totals, newest-first for every filter, the empty
+  period shows the empty state and zero totals, a record that arrives
+  later is filtered and ordered correctly, leaving and reopening
+  restarts on 1 Month). Three seam tests in the bike detail screen test
+  file (injected content, placeholder without a builder, the other tabs
+  untouched). Full `flutter test` **1165/1165 passed** (1119 + 30
+  new); `flutter analyze` clean.
+
+**Left in this state:**
+- Uncommitted, unpushed per instructions. Mine: `fuel_period.dart` (new),
+  `fuel_tab.dart` (new), `fill_up_history_screen.dart` (shared totals,
+  shared comparator, `MonthSummaryCard.periodLabel`, the row promoted to
+  `FillUpHistoryRow`), `bike_detail_screen.dart` (the seam),
+  `bike_list_screen.dart` and `home_dashboard_screen.dart` (the seam
+  plumbing), `main.dart` (the wiring), the two new test files, the bike
+  detail test file, plus this entry. Pre-existing uncommitted work in
+  the same files preserved. No Firestore/rules/config changes, no sync
+  or persistence changes, no app version change.
+- Commit scope: this commit carries the Fuel tab feature and the
+  shared fuel history work only. The separate Service & Warranty tab
+  work and the in-flight core/maintenance/reminders chunk
+  (initialOdometer, serviceType, clearRiderData, sync) are NOT in it
+  and stay uncommitted in the working tree.
+
+**Firebase console changes made this session:**
+- None.
+
+**Next person should:**
+- Review, commit, and push normally.
+- Confirm on-device: the Fuel tab opens on 1 Month, the dropdown
+  switches the window and the totals together, and the dashboard card
+  and Fill-up History still show the calendar month.
+
+## 2026-10-19 — Sanmith (with OpenCode) — Fill-up History scoped to the current calendar month (uncommitted, unpushed)
+
+**Branch:** main
+
+**Did:**
+- Fill-up History now shows ONLY the current calendar month. The screen
+  already read the whole per-bike history
+  (`FillUpRepository.readByBikeNewestFirst`) and already computed the
+  summary card from `thisMonthFillUps`, but the ROWS were rendered from
+  the unfiltered list — so the card said "this month" while the list
+  showed everything. The rows now come from the same filtered collection
+  as the card, so litres and cost can never disagree with the rows.
+- `thisMonthFillUps` rewritten to use explicit calendar boundaries:
+  `monthStart` (first instant of the month, inclusive) to
+  `nextMonthStart` (first instant of the next month, exclusive), in local
+  time. `DateTime` normalizes month 12 → 13, so December rolls into
+  January of the next year and January into February of the same year
+  with no special case. Not a rolling window: 25 Sep is excluded on
+  19 Oct even though it is inside 30 days.
+- Ordering is explicit now: event timestamp descending with id
+  descending as the tie-break for equal timestamps — the same
+  deterministic order the per-bike query uses, so the list keeps it no
+  matter how the input was assembled. The screen computes ONE `now` and
+  passes it to both the filter and the totals, so a midnight rollover
+  cannot split the card from the rows.
+- UI untouched: app bar, backdrop, summary card, empty states, fill-up
+  rows, pump icon, and FAB are all exactly as they were. The
+  "No fill-ups this month yet." empty state already existed and now
+  becomes reachable. Navigation is unchanged — the dashboard card still
+  opens Fill-up History for the displayed bike, and the dashboard's own
+  card already used the same `monthFuelSummary`, so the two agree.
+- Tests: new `fill_up_history_month_filter_test.dart` (16 tests: unit
+  group with an explicit `now` for the calendar window — previous/next
+  month, previous year, not-a-rolling-window, start-inclusive and
+  next-month-exclusive boundaries, December→January and January→
+  February year rolls, newest-first with the id tie-break, summary
+  totals; widget group for the screen — other months' rows hidden,
+  newest-first order, totals matching the filtered rows, the month
+  empty state, the no-records empty state, and a record added later in
+  the month showing on the next open). Seeds in the three existing
+  fuel/dashboard test files were moved to the running month (they were
+  pinned to Sep/Oct 2026 and silently fell out of the month window);
+  the dashboard test keeps its September seeds for the "summary starts
+  at zero" case and gained a current-month seeder for the history
+  navigation cases. Full `flutter test` **1165/1165 passed** (1119 + 16
+  new); `flutter analyze` clean.
+
+**Left in this state:**
+- Uncommitted, unpushed per instructions. Mine:
+  `fill_up_history_screen.dart` (filter, sort, row source),
+  `fill_up_history_month_filter_test.dart` (new), the three fuel test
+  files and `home_dashboard_screen_test.dart` (seed dates only), plus
+  this entry. Pre-existing uncommitted work in the same files (the
+  newest-first query switch, the `FuelPumpFillIcon` refactor) preserved.
+  No Firestore/rules/Firebase-config changes, no sync or odometer
+  changes.
+
+**Firebase console changes made this session:**
+- None.
+
+**Next person should:**
+- Review, commit, and push normally.
+- Confirm on-device: the history list matches the dashboard's month
+  card, and that a month rollover empties the list and the card
+  together.
+
 ## Template for new entries
 
 ```

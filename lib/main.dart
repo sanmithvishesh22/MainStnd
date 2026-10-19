@@ -19,6 +19,7 @@ import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/username_screen.dart';
 import 'features/auth/presentation/screens/verify_email_screen.dart';
 import 'features/fuel/presentation/providers/fuel_providers.dart';
+import 'features/fuel/presentation/screens/fuel_tab.dart';
 import 'features/reminders/data/boot_entry.dart';
 import 'features/reminders/domain/desired_reminder.dart';
 import 'features/reminders/presentation/providers/reminder_providers.dart';
@@ -1369,6 +1370,9 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
         // the composition root may construct across features.
         ridesTabBuilder: (bikeId) =>
             RideRecordingPanel(bikeId: bikeId, uid: uid),
+        // The Fuel tab content, for the same reason: the bike detail
+        // screen never imports the fuel feature.
+        fuelTabBuilder: (bikeId) => FuelTab(bikeId: bikeId),
         // T-315: purchase-date saves re-evaluate reminder schedules.
         onPurchaseDateSaved: () => reconcileRemindersFor(ref, uid),
         // T-315: settings saves from the header re-evaluate schedules.

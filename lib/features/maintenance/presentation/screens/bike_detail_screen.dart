@@ -1,10 +1,11 @@
 // Bike detail -- the four-tab view opened when a bike is selected from the list.
 //
 // Service reuses the existing reminder chain (nextServiceReminderProvider).
-// Warranty and Fuel are truthful placeholders -- no fake data. The Rides
-// tab content is injected by the composition root (T-401 Slice 4): this
-// feature must never import the rides feature (Rules.md Section 8), so
-// the tab arrives as a builder and defaults to a placeholder.
+// Warranty is a truthful placeholder -- no fake data. The Rides (T-401
+// Slice 4) and Fuel tab contents are injected by the composition root:
+// this feature must never import the rides or the fuel feature (Rules.md
+// Section 8), so both tabs arrive as builders and default to a
+// placeholder.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +30,7 @@ class BikeDetailScreen extends ConsumerWidget {
     required this.bikeName,
     this.onPurchaseDateSaved,
     this.ridesTabBuilder,
+    this.fuelTabBuilder,
   });
 
   final String uid;
@@ -43,6 +45,13 @@ class BikeDetailScreen extends ConsumerWidget {
   /// the composition root (the only place allowed to construct across
   /// features). Null keeps the historical placeholder.
   final Widget Function(String bikeId)? ridesTabBuilder;
+
+  /// Builds the Fuel tab content for [bikeId]. Wired by the composition
+  /// root (the only place allowed to construct across features) -- the
+  /// same shape as the rides seam, because this feature must never
+  /// import the fuel feature (Rules.md Section 8). Null keeps the
+  /// historical placeholder.
+  final Widget Function(String bikeId)? fuelTabBuilder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -105,7 +114,8 @@ class BikeDetailScreen extends ConsumerWidget {
             const _PlaceholderTab(feature: 'Warranty'),
             ridesTabBuilder?.call(bikeId) ??
                 const _PlaceholderTab(feature: 'Rides'),
-            const _PlaceholderTab(feature: 'Fuel'),
+            fuelTabBuilder?.call(bikeId) ??
+                const _PlaceholderTab(feature: 'Fuel'),
           ],
         ),
       ),

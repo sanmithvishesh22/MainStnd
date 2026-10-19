@@ -26,6 +26,7 @@ class BikeListScreen extends ConsumerWidget {
     required this.updateDefaultBikeId,
     this.onPurchaseDateSaved,
     this.ridesTabBuilder,
+    this.fuelTabBuilder,
   });
 
   final String uid;
@@ -40,6 +41,11 @@ class BikeListScreen extends ConsumerWidget {
   /// T-401 hook: builds the Rides tab content per bike. Wired by the
   /// composition root through to BikeDetailScreen.
   final Widget Function(String bikeId)? ridesTabBuilder;
+
+  /// Builds the Fuel tab content per bike. Wired by the composition root
+  /// through to BikeDetailScreen, for the same reason as
+  /// [ridesTabBuilder].
+  final Widget Function(String bikeId)? fuelTabBuilder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -57,6 +63,7 @@ class BikeListScreen extends ConsumerWidget {
         updateDefaultBikeId: updateDefaultBikeId,
         onPurchaseDateSaved: onPurchaseDateSaved,
         ridesTabBuilder: ridesTabBuilder,
+        fuelTabBuilder: fuelTabBuilder,
       );
     }
 
@@ -84,6 +91,7 @@ class _BikeCard extends ConsumerWidget {
     required this.updateDefaultBikeId,
     this.onPurchaseDateSaved,
     this.ridesTabBuilder,
+    this.fuelTabBuilder,
   });
 
   final String uid;
@@ -92,6 +100,7 @@ class _BikeCard extends ConsumerWidget {
   final Future<void> Function(String bikeId) updateDefaultBikeId;
   final Future<void> Function()? onPurchaseDateSaved;
   final Widget Function(String bikeId)? ridesTabBuilder;
+  final Widget Function(String bikeId)? fuelTabBuilder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -129,6 +138,7 @@ class _BikeCard extends ConsumerWidget {
               bikeName: displayText,
               onPurchaseDateSaved: onPurchaseDateSaved,
               ridesTabBuilder: ridesTabBuilder,
+              fuelTabBuilder: fuelTabBuilder,
             ),
           ),
         ),

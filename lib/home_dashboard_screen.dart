@@ -19,8 +19,9 @@
 //   * bike selection stays in showBikeSelector (tap "View all bikes");
 //     sold bikes stay unselectable via availableBikes; browsing the
 //     carousel never writes defaultBikeId.
-//   * T-401 Rides tab (ridesTabBuilder) and T-315 purchase-date hook
-//     (onPurchaseDateSaved) are threaded to every BikeDetailScreen push.
+//   * T-401 Rides tab (ridesTabBuilder), the Fuel tab (fuelTabBuilder)
+//     and the T-315 purchase-date hook (onPurchaseDateSaved) are threaded
+//     to every BikeDetailScreen push.
 //   * the Fill-ups stat opens FillUpHistoryScreen for the displayed bike.
 //   * the next-service card reads the sealed ServiceStatus API.
 
@@ -57,6 +58,7 @@ class HomeDashboardScreen extends ConsumerStatefulWidget {
     required this.signOutRefusal,
     required this.onSignOut,
     this.ridesTabBuilder,
+    this.fuelTabBuilder,
     this.onPurchaseDateSaved,
     this.onReminderSaved,
   });
@@ -73,6 +75,11 @@ class HomeDashboardScreen extends ConsumerStatefulWidget {
   /// composition root (the only place allowed to construct across
   /// features). Null keeps the historical placeholder.
   final Widget Function(String bikeId)? ridesTabBuilder;
+
+  /// Builds the Fuel tab content for [bikeId]. Wired by the composition
+  /// root, for the same reason as [ridesTabBuilder]. Null keeps the
+  /// historical placeholder.
+  final Widget Function(String bikeId)? fuelTabBuilder;
 
   /// T-315 seam: fired after a purchase date is saved. Wired by the
   /// composition root through BikeDetailScreen.
@@ -160,6 +167,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
           bikeName: bikeName,
           onPurchaseDateSaved: widget.onPurchaseDateSaved,
           ridesTabBuilder: widget.ridesTabBuilder,
+          fuelTabBuilder: widget.fuelTabBuilder,
         ),
       ),
     );

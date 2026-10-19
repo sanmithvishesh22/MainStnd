@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/core/bikes/bike_repository.dart';
 import 'package:mainstnd/features/maintenance/domain/models/service_interval_rule.dart';
 import 'package:mainstnd/features/maintenance/domain/models/service_record.dart';
+import 'package:mainstnd/features/maintenance/domain/models/vehicle_document.dart';
 import 'package:mainstnd/features/maintenance/domain/models/warranty_rule.dart';
 import 'package:mainstnd/features/maintenance/domain/reminder_calculator.dart';
 import 'package:mainstnd/features/maintenance/domain/warranty_status.dart';
@@ -118,6 +119,7 @@ void main() {
     ),
     List<ServiceRecord> records = const [],
     ServiceIntervalRule? costRule,
+    Widget Function(String bikeId)? fuelTabBuilder,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -136,6 +138,9 @@ void main() {
           serviceRecordsStreamProvider(
             (uid: _uid, bikeId: _bikeId),
           ).overrideWith((ref) => Stream.value(records)),
+          documentsStreamProvider(
+            (uid: _uid, bikeId: _bikeId),
+          ).overrideWith((ref) => Stream.value(const <VehicleDocument>[])),
           warrantyStatusProvider(
             (uid: _uid, bikeId: _bikeId),
           ).overrideWith((ref) async => warranty),
@@ -156,10 +161,11 @@ void main() {
         ],
         child: MaterialApp(
           theme: ThemeData(splashFactory: NoSplash.splashFactory),
-          home: const BikeDetailScreen(
+          home: BikeDetailScreen(
             uid: _uid,
             bikeId: _bikeId,
             bikeName: 'Test Bike',
+            fuelTabBuilder: fuelTabBuilder,
           ),
         ),
       ),
@@ -541,5 +547,53 @@ void main() {
     await check(true);
     expect(find.textContaining('Tier: premium'), findsNWidgets(2));
     expect(find.text('    Your recorded cost: ₹1200.0'), findsOneWidget);
+  });
+
+  group('Fuel tab seam', () {
+    testWidgets('the Fuel tab shows the injected tab content', (
+      tester,
+    ) async {
+      await pumpDetail(
+        tester,
+        fuelTabBuilder: (bikeId) => Text('FUEL-CONTENT-$bikeId'),
+      );
+
+      await tester.tap(find.text('Fuel'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('FUEL-CONTENT-$_bikeId'), findsOneWidget);
+    });
+
+    testWidgets('without a builder the Fuel tab keeps its placeholder', (
+      tester,
+    ) async {
+      await pumpDetail(tester);
+
+      await tester.tap(find.text('Fuel'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Fuel\nComing soon.'), findsOneWidget);
+    });
+
+    testWidgets('the other tabs are untouched by the Fuel seam', (
+      tester,
+    ) async {
+      await pumpDetail(
+        tester,
+        fuelTabBuilder: (bikeId) => const Text('FUEL-CONTENT'),
+      );
+
+      // Service keeps its content.
+      expect(find.text('Log service'), findsOneWidget);
+
+      // Document and Rides still open their own content.
+      await tester.tap(find.text('Document'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add document'), findsOneWidget);
+
+      await tester.tap(find.text('Rides'));
+      await tester.pumpAndSettle();
+      expect(find.text('Rides\nComing soon.'), findsOneWidget);
+    });
   });
 }
