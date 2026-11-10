@@ -23,6 +23,9 @@ import 'package:mainstnd/features/maintenance/domain/reminder_calculator.dart';
 import 'package:mainstnd/features/maintenance/domain/warranty_status.dart';
 import 'package:mainstnd/features/maintenance/presentation/providers/maintenance_providers.dart';
 import 'package:mainstnd/features/maintenance/presentation/screens/bike_detail_screen.dart';
+import 'package:mainstnd/features/rides/data/ride_repository.dart';
+import 'package:mainstnd/features/rides/presentation/providers/ride_providers.dart';
+import 'package:mainstnd/features/rides/presentation/screens/rides_history_screen.dart';
 import 'package:mainstnd/home_dashboard_screen.dart';
 
 Bike _bike(String id, [BikeStatus status = BikeStatus.active]) => Bike(
@@ -49,8 +52,8 @@ Future<void> _pumpDashboard(
   required String? defaultBikeId,
   required Future<void> Function(String bikeId) onSelect,
   required AppDatabase db,
-  Widget Function(String bikeId)? ridesTabBuilder,
   Future<void> Function()? onPurchaseDateSaved,
+  Widget Function(String bikeId)? ridesTabBuilder,
 }) {
   return tester.pumpWidget(
     ProviderScope(
@@ -81,6 +84,7 @@ Future<void> _pumpDashboard(
             ),
           ),
         ),
+        rideRepositoryProvider.overrideWithValue(RideRepository(db)),
       ],
       child: MaterialApp(
         home: Scaffold(
@@ -92,8 +96,12 @@ Future<void> _pumpDashboard(
             signingOut: false,
             signOutRefusal: null,
             onSignOut: () {},
-            ridesTabBuilder: ridesTabBuilder,
             onPurchaseDateSaved: onPurchaseDateSaved,
+            ridesTabBuilder: ridesTabBuilder ??
+                (bikeId) => RidesHistoryScreen(
+                      bikeId: bikeId,
+                      uid: 'uid-1',
+                    ),
           ),
         ),
       ),
@@ -297,7 +305,7 @@ void main() {
     expect(find.text('Name-vehicle-B'), findsWidgets);
   });
 
-  testWidgets('carousel page opens Bike Details with both seams', (
+  testWidgets('carousel page opens Bike Details with fuel seam', (
     tester,
   ) async {
     final bikeB = _bike('B');
@@ -307,7 +315,6 @@ void main() {
       defaultBikeId: 'B',
       onSelect: (_) async {},
       db: db,
-      ridesTabBuilder: (_) => const Text('RIDE-CONTENT'),
       onPurchaseDateSaved: () async {},
     );
     await _settle(tester);
@@ -319,11 +326,10 @@ void main() {
     // Purchase-date management (T-315 seam surface) is intact.
     expect(find.textContaining('Purchased:'), findsOneWidget);
 
-    // The Rides tab renders the composition-root content: select the tab,
-    // then the T-401 seam output appears.
+    // The Rides tab renders the history screen (no recording controls).
     await tester.tap(find.text('Rides').first);
     await _settle(tester);
-    expect(find.text('RIDE-CONTENT'), findsOneWidget);
+    expect(find.text('No Recorded Ride Yet'), findsOneWidget);
   });
 
   testWidgets('summary card shows fuel and mileage metrics', (tester) async {
@@ -495,7 +501,7 @@ void main() {
     expect(find.text('9.50 L'), findsOneWidget);
   });
 
-  testWidgets('BikeDetailScreen keeps both seams when pumped directly', (
+  testWidgets('BikeDetailScreen shows history screen and purchase seam', (
     tester,
   ) async {
     var purchaseSaved = false;
@@ -522,6 +528,7 @@ void main() {
               ),
             ),
           ),
+          rideRepositoryProvider.overrideWithValue(RideRepository(db)),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -530,7 +537,10 @@ void main() {
               bikeId: 'B',
               bikeName: 'Name-vehicle-B',
               onPurchaseDateSaved: () async => purchaseSaved = true,
-              ridesTabBuilder: (_) => const Text('RIDE-CONTENT'),
+              ridesTabBuilder: (bikeId) => RidesHistoryScreen(
+                bikeId: bikeId,
+                uid: 'uid-1',
+              ),
             ),
           ),
         ),
@@ -543,7 +553,7 @@ void main() {
 
     await tester.tap(find.text('Rides').first);
     await _settle(tester);
-    expect(find.text('RIDE-CONTENT'), findsOneWidget);
+    expect(find.text('No Recorded Ride Yet'), findsOneWidget);
     expect(purchaseSaved, isFalse);
   });
 

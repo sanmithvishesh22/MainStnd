@@ -44,8 +44,17 @@ import 'features/maintenance/presentation/screens/add_bike_screen.dart';
 import 'features/maintenance/presentation/screens/bike_detail_screen.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
 import 'features/reminders/presentation/screens/reminder_settings_screen.dart';
+import 'features/rides/data/battery_exemption.dart';
+import 'features/rides/data/ride_recorder.dart';
+import 'features/rides/data/ride_repository.dart';
+import 'features/rides/domain/models/ride.dart';
+import 'features/rides/presentation/providers/ride_providers.dart';
 
 const _muted = Color(0xFF9AA3AB);
+
+/// Home ride-control colours (locked by the Home start-ride contract).
+const _rideIdleColor = Color(0xFFAD0000);
+const _rideRecordingColor = Color(0xFF54EB75);
 
 class HomeDashboardScreen extends ConsumerStatefulWidget {
   const HomeDashboardScreen({
@@ -278,6 +287,14 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
                           _ServiceCard(
                             uid: widget.uid,
                             bikeId: displayed.bikeId,
+                          ),
+                          SizedBox(height: gap * 0.8),
+                          // Recording is rider-wide, but this control always
+                          // starts the persisted default bike — never the
+                          // bike currently being browsed in the carousel.
+                          _RideControl(
+                            bikeId: widget.defaultBikeId,
+                            uid: widget.uid,
                           ),
                         ],
                         const Spacer(),
@@ -1085,7 +1102,7 @@ class _FuelDrivenState extends ConsumerState<_FuelDriven> {
                     ),
                     SizedBox(width: 10),
                     Text(
-'Loading fuel data…',
+                      'Loading fuel data…',
                       style: TextStyle(color: _muted, fontSize: 13),
                     ),
                   ],
@@ -1181,7 +1198,7 @@ class _ClusterRow extends StatelessWidget {
       litres: monthLitres,
       cost: monthCost,
       compact: true,
-              mileageValue: mileageValue == '--' || mileageValue == '…'
+      mileageValue: mileageValue == '--' || mileageValue == '…'
           ? null
           : mileageValue,
       mileageUnit: mileageUnit.isEmpty ? null : mileageUnit,
@@ -1227,7 +1244,7 @@ class _ServiceCard extends ConsumerWidget {
                   ),
                   SizedBox(width: 8),
                   Text(
-'Checking service…',
+                    'Checking service…',
                     style: TextStyle(fontSize: 13, color: _muted),
                   ),
                 ],
@@ -1278,10 +1295,19 @@ class _ServiceCard extends ConsumerWidget {
                       ),
                     ),
                     Text(
-'${reminder.scheduleEntry.serviceLabel} • ${reminder.urgency.name}',
+                      '${reminder.scheduleEntry.serviceLabel} • ${reminder.urgency.name}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12, color: Colors.white),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _serviceClassificationDisplay(
+                        reminder.scheduleEntry.serviceType,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: _muted),
                     ),
                     if (reminder.kmRemaining != null ||
                         reminder.daysRemaining != null)
@@ -1291,7 +1317,7 @@ class _ServiceCard extends ConsumerWidget {
                             '${reminder.kmRemaining} km left',
                           if (reminder.daysRemaining != null)
                             '${reminder.daysRemaining} days left',
-].join(' • '),
+                        ].join(' • '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 12, color: _muted),
@@ -1303,6 +1329,410 @@ class _ServiceCard extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Home ride control: Start Ride / Ride Running.
+///
+/// Recording state is never stored here. It is derived per build from
+/// [activeRideProvider] and [recordingServiceRunningProvider], the same
+/// database-backed providers the Rides panel uses. The only local state
+/// is [_busy], which prevents concurrent taps; it never decides whether
+/// a ride is recording.
+///
+/// The button always starts [bikeId] (the persisted default bike), never
+/// the bike currently displayed in the carousel.
+class _RideControl extends ConsumerStatefulWidget {
+  const _RideControl({required this.bikeId, required this.uid});
+
+  final String? bikeId;
+
+  /// The signed-in rider's uid, threaded down from the composition root
+  /// (T-111 shape): finalization enqueues the T-403 ride push scoped to
+  /// this owner.
+  final String uid;
+
+  @override
+  ConsumerState<_RideControl> createState() => _RideControlState();
+}
+
+class _RideControlState extends ConsumerState<_RideControl> {
+  bool _busy = false;
+
+  /// First tap: re-read the OS exemption and, when absent, explain it
+  /// without starting anything. Every tap repeats this check — returning
+  /// from Android Settings is never treated as proof of exemption.
+  Future<void> _onStart() async {
+    if (_busy) return;
+
+    final bikeId = widget.bikeId;
+    if (bikeId == null) {
+      _showMessage('Set an active bike before starting a ride.');
+      return;
+    }
+
+    setState(() => _busy = true);
+    try {
+      final bool granted = await _readExemptionGranted();
+      if (!mounted) return;
+      if (!granted) {
+        await _showExemptionDialog();
+        return;
+      }
+      await _startRecording(bikeId);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<bool> _readExemptionGranted() async {
+    // autoDispose: invalidate first so a settings round-trip is always
+    // re-checked against the live OS state, never a cached answer.
+    ref.invalidate(batteryExemptionGrantedProvider);
+    try {
+      return await ref.read(batteryExemptionGrantedProvider.future);
+    } catch (_) {
+      // Unreadable reads as unprotected, matching the probe contract.
+      return false;
+    }
+  }
+
+  Future<void> _showExemptionDialog() {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text(batteryExemptionTitle),
+        content: const Text(batteryExemptionBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.of(dialogContext).pop();
+              await _openBatterySettings();
+            },
+            child: const Text(batteryExemptionAction),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openBatterySettings() async {
+    // Best-effort at both layers: the production probe swallows, and this
+    // catch keeps a failing test/alternate probe from breaking the screen.
+    try {
+      await ref.read(batteryExemptionProbeProvider).openExemptionSettings();
+    } catch (_) {
+      _showMessage(
+        'Could not open battery settings. Open Android Settings and allow '
+        'MainStnd to run without battery optimization.',
+      );
+    }
+  }
+
+  Future<void> _startRecording(String bikeId) async {
+    try {
+      await ref.read(rideRecorderProvider).startRecording(bikeId: bikeId);
+      if (!mounted) return;
+      _refreshRideState();
+      // Re-read the authoritative state before claiming success. The UI
+      // still derives its colour from the same providers below.
+      final active = await ref.read(activeRideProvider.future);
+      final running = await ref.read(recordingServiceRunningProvider.future);
+      if (!mounted) return;
+      if (active?.bikeId == bikeId && running) {
+        _showMessage('Ride recording started.');
+      } else {
+        _showMessage(
+          'Ride saved, but the recording service is not running. '
+          'Open Rides to check this ride.',
+        );
+      }
+    } on PrerequisiteFailure catch (e) {
+      if (!mounted) return;
+      _refreshRideState();
+      _showMessage(e.detail);
+    } on RideAlreadyRecordingException {
+      if (!mounted) return;
+      _refreshRideState();
+      _showMessage('A ride is already recording.');
+    } on RecordingServiceException {
+      if (!mounted) return;
+      _refreshRideState();
+      _showMessage(
+        'Recording service could not start. Open Rides to stop or retry '
+        'the saved ride.',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _refreshRideState();
+      _showMessage('Could not start recording. Please try again.');
+    }
+  }
+
+  /// State B/C: the running state is now tappable. A second tap while a
+  /// stop is in flight is swallowed by [_busy] — the same guard that
+  /// already prevents concurrent starts — and the button is disabled
+  /// until the stop resolves, so no second finalization can race.
+  Future<void> _onStop(Ride active) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _stopRecording(active);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// R2 — empty-ride stop protection. A ride with no persisted points
+  /// finalizes to a trackless record, so Stop asks first. Cancelling
+  /// leaves the recording untouched; proceeding calls the unchanged
+  /// [_stopRecording], preserving repository and sync semantics exactly.
+  ///
+  /// The watched snapshot can lag the database between persisted-fix
+  /// invalidations, so the decision re-reads the row: a point that
+  /// landed after the last rebuild must never trigger the dialog.
+  Future<void> _maybeStop(Ride active) async {
+    final Ride? fresh =
+        await ref.read(rideRepositoryProvider).getRide(active.id);
+    if (!mounted) return;
+    if ((fresh?.pointCount ?? 0) > 0) {
+      await _onStop(active);
+      return;
+    }
+    final bool proceed =
+        await showDialog<bool>(
+          context: context,
+          builder:
+              (_) => AlertDialog(
+                title: const Text('Stop Ride?'),
+                content: const Text(
+                  'Are you sure you want to stop recording this ride?',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('Continue Riding'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Stop Ride'),
+                  ),
+                ],
+              ),
+        ) ??
+        false;
+    if (!mounted || !proceed) return;
+    await _onStop(active);
+  }
+
+  /// State C/D: invoke the existing stop op, then re-derive the truth
+  /// from the providers. The recorder's stop already best-effort stops
+  /// the foreground service and the repository's stopRide owns the
+  /// T-403 finalization, so this handler never writes state itself.
+  Future<void> _stopRecording(Ride active) async {
+    try {
+      await ref
+          .read(rideRecorderProvider)
+          .stopRecording(active.id, ownerUid: widget.uid);
+      if (!mounted) return;
+      _refreshRideState();
+      // Re-read the authoritative state before claiming success. The UI
+      // still derives its colour from the same providers below.
+      final fresh = await ref.read(activeRideProvider.future);
+      final running = await ref.read(recordingServiceRunningProvider.future);
+      if (!mounted) return;
+      if (fresh == null && !running) {
+        _showMessage('Ride recording stopped.');
+      } else {
+        _showMessage(
+          'Ride saved, but the recording service is still running. '
+          'Open Rides to stop or retry this ride.',
+        );
+      }
+    } on RideNotFoundException catch (_) {
+      // The ride was already gone (e.g. finalized on another screen).
+      // Treat it as a successful stop: the recording is no longer
+      // active, so the button must return to red rather than claim a
+      // failure that left the ride recording.
+      if (!mounted) return;
+      _refreshRideState();
+      _showMessage('Ride recording stopped.');
+    } on RideNotRecordableException catch (e) {
+      if (!mounted) return;
+      _refreshRideState();
+      _showMessage(
+        'Could not stop recording: the ride is already '
+        '${e.status}. Open Rides to check this ride.',
+      );
+    } catch (_) {
+      // State D: no silent finalize claim. Re-derive the truth and say
+      // so; the ride stays recording and the button stays green so the
+      // rider can retry. Data is never discarded.
+      if (!mounted) return;
+      _refreshRideState();
+      _showMessage('Could not stop recording. Please try again.');
+    }
+  }
+
+  void _refreshRideState() {
+    ref.invalidate(activeRideProvider);
+    ref.invalidate(recordingServiceRunningProvider);
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeAsync = ref.watch(activeRideProvider);
+    return activeAsync.when(
+      loading: () => _button(
+        label: 'Checking ride…',
+        background: _rideIdleColor,
+        foreground: Colors.white,
+        enabled: false,
+      ),
+      error: (_, _) => _button(
+        label: 'Ride unavailable',
+        background: _rideIdleColor,
+        foreground: Colors.white,
+        enabled: false,
+        helper: 'Could not load recording state. Open Rides to retry.',
+      ),
+      data: (active) {
+        if (active == null) {
+          return _button(
+            label: 'Start Ride',
+            background: _rideIdleColor,
+            foreground: Colors.white,
+            enabled: widget.bikeId != null,
+            helper: widget.bikeId == null
+                ? 'Set an active bike to start a ride.'
+                : null,
+          );
+        }
+        if (active.bikeId != widget.bikeId) {
+          return _button(
+            label: 'Another bike is recording',
+            background: _rideIdleColor,
+            foreground: Colors.white,
+            enabled: false,
+            helper:
+                'A ride is already recording on another bike. '
+                'Only one ride records at a time.',
+          );
+        }
+
+        // Same bike is active: green only when the foreground service is
+        // also proven running. Loading/error never claims healthy recording.
+        final serviceAsync = ref.watch(recordingServiceRunningProvider);
+        return serviceAsync.when(
+          loading: () => _button(
+            label: 'Checking ride…',
+            background: _rideIdleColor,
+            foreground: Colors.white,
+            enabled: false,
+            helper: 'Checking the recording service…',
+          ),
+          error: (_, _) => _button(
+            label: 'Ride needs attention',
+            background: _rideIdleColor,
+            foreground: Colors.white,
+            enabled: false,
+            helper:
+                'Could not check the recording service. '
+                'Open Rides to check this ride.',
+          ),
+          data: (running) {
+            if (running) {
+              // State B: tappable. The green button opens the stop
+              // confirmation; while a stop is in flight the button is
+              // disabled and shows a spinner, so no second stop can
+              // race the first and no second start can slip through.
+              return _button(
+                label: 'Ride Running',
+                background: _rideRecordingColor,
+                foreground: Colors.black,
+                enabled: true,
+                busy: _busy,
+                onPressed: () => _maybeStop(active),
+              );
+            }
+            return _button(
+              label: 'Ride not running',
+              background: _rideIdleColor,
+              foreground: Colors.white,
+              enabled: false,
+              helper:
+                  'The recording service is not running. '
+                  'Open Rides to stop or restart this ride.',
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _button({
+    required String label,
+    required Color background,
+    required Color foreground,
+    required bool enabled,
+    String? helper,
+    VoidCallback? onPressed,
+    bool busy = false,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ElevatedButton(
+          onPressed: enabled && !busy ? (onPressed ?? _onStart) : null,
+          style: ButtonStyle(
+            backgroundColor: WidgetStatePropertyAll(background),
+            foregroundColor: WidgetStatePropertyAll(foreground),
+            minimumSize: const WidgetStatePropertyAll(Size.fromHeight(48)),
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            ),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            ),
+            elevation: const WidgetStatePropertyAll(0),
+            textStyle: const WidgetStatePropertyAll(
+              TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+          ),
+          child: busy && enabled
+              ? SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: foreground,
+                  ),
+                )
+              : Text(label),
+        ),
+        if (helper != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              helper,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 11, color: _muted),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1413,7 +1843,7 @@ class _ActionMenuState extends State<_ActionMenu> {
 
   @override
   Widget build(BuildContext context) {
-// While the overlay is open its own sharp × covers this slot; keep a
+    // While the overlay is open its own sharp × covers this slot; keep a
     // same-size placeholder so layout never shifts and semantics stay
     // singular (one close action, inside the overlay).
     if (_open) return const SizedBox(width: 56, height: 56);
@@ -1681,5 +2111,20 @@ class _DashboardBikeTile extends ConsumerWidget {
         },
       ),
     );
+  }
+}
+
+/// Displays the brand-supplied service classification for a schedule entry.
+///
+/// `free` → "Free", `paid` → "Paid", null/unknown → "Not classified".
+/// Never invents Free or Paid for a missing or invalid configured type.
+String _serviceClassificationDisplay(String? serviceType) {
+  switch (serviceType) {
+    case 'free':
+      return 'Free';
+    case 'paid':
+      return 'Paid';
+    default:
+      return 'Not classified';
   }
 }

@@ -5,14 +5,23 @@
 // so the status provider is overridden directly while the bike stream
 // and (for tap tests) the bike repository are faked. No Firestore, no
 // network.
+//
+// The tab strip is covered too: the Service and Warranty tabs are one
+// "Service & Warranty" tab, and every other tab must still open its own
+// content.
 
 // ignore_for_file: subtype_of_sealed_class
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mainstnd/core/bikes/bike_repository.dart';
+import 'package:mainstnd/core/database/app_database.dart';
+import 'package:mainstnd/core/database/database_provider.dart';
+import 'package:mainstnd/core/theme/app_theme.dart';
 import 'package:mainstnd/features/maintenance/domain/models/service_interval_rule.dart';
 import 'package:mainstnd/features/maintenance/domain/models/service_record.dart';
 import 'package:mainstnd/features/maintenance/domain/models/vehicle_document.dart';
@@ -21,6 +30,8 @@ import 'package:mainstnd/features/maintenance/domain/reminder_calculator.dart';
 import 'package:mainstnd/features/maintenance/domain/warranty_status.dart';
 import 'package:mainstnd/features/maintenance/presentation/providers/maintenance_providers.dart';
 import 'package:mainstnd/features/maintenance/presentation/screens/bike_detail_screen.dart';
+import 'package:mainstnd/features/rides/data/ride_repository.dart';
+import 'package:mainstnd/features/rides/presentation/providers/ride_providers.dart';
 
 const _uid = 'uid-1';
 const _bikeId = 'bike-1';
@@ -32,13 +43,17 @@ Bike _bike({DateTime? purchaseDate}) => Bike(
   purchaseDate: purchaseDate,
 );
 
-ServiceReminder _reminder({required bool fromHistory}) => ServiceReminder(
-  scheduleEntry: const ServiceScheduleEntry(
+ServiceReminder _reminder({
+  required bool fromHistory,
+  String? serviceType,
+}) => ServiceReminder(
+  scheduleEntry: ServiceScheduleEntry(
     serviceNumber: 1,
     serviceLabel: '1st Service',
     intervalKm: 5000,
     intervalDays: 180,
     maintenanceItems: [],
+    serviceType: serviceType,
   ),
   urgency: ReminderUrgency.upToDate,
   triggerReason: TriggerReason.none,
@@ -119,11 +134,15 @@ void main() {
     ),
     List<ServiceRecord> records = const [],
     ServiceIntervalRule? costRule,
+    Widget Function(String bikeId)? ridesTabBuilder,
     Widget Function(String bikeId)? fuelTabBuilder,
   }) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(() => db.close());
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appDatabaseProvider.overrideWithValue(db),
           bikeStreamProvider(
             (uid: _uid, bikeId: _bikeId),
           ).overrideWith(
@@ -158,6 +177,7 @@ void main() {
               ),
             ),
           ),
+          rideRepositoryProvider.overrideWithValue(RideRepository(db)),
         ],
         child: MaterialApp(
           theme: ThemeData(splashFactory: NoSplash.splashFactory),
@@ -165,6 +185,7 @@ void main() {
             uid: _uid,
             bikeId: _bikeId,
             bikeName: 'Test Bike',
+            ridesTabBuilder: ridesTabBuilder,
             fuelTabBuilder: fuelTabBuilder,
           ),
         ),
@@ -209,6 +230,41 @@ void main() {
 
     expect(find.textContaining('Service status unknown'), findsOneWidget);
     expect(find.textContaining('Estimated schedule'), findsNothing);
+  });
+
+  testWidgets('configured free service is shown as Free', (tester) async {
+    await pumpDetail(
+      tester,
+      status: ServiceKnown(_reminder(fromHistory: false, serviceType: 'free')),
+    );
+
+    expect(find.text('Free'), findsOneWidget);
+    expect(find.text('Paid'), findsNothing);
+    expect(find.text('Not classified'), findsNothing);
+  });
+
+  testWidgets('configured paid service is shown as Paid', (tester) async {
+    await pumpDetail(
+      tester,
+      status: ServiceKnown(_reminder(fromHistory: false, serviceType: 'paid')),
+    );
+
+    expect(find.text('Paid'), findsOneWidget);
+    expect(find.text('Free'), findsNothing);
+    expect(find.text('Not classified'), findsNothing);
+  });
+
+  testWidgets('missing classification is shown as Not classified', (
+    tester,
+  ) async {
+    await pumpDetail(
+      tester,
+      status: ServiceKnown(_reminder(fromHistory: false)),
+    );
+
+    expect(find.text('Not classified'), findsOneWidget);
+    expect(find.text('Free'), findsNothing);
+    expect(find.text('Paid'), findsNothing);
   });
 
   testWidgets('purchase row shows the current date', (tester) async {
@@ -549,6 +605,112 @@ void main() {
     expect(find.text('    Your recorded cost: ₹1200.0'), findsOneWidget);
   });
 
+  group('combined Service & Warranty tab', () {
+    testWidgets('replaces the separate Service and Warranty tabs', (
+      tester,
+    ) async {
+      await pumpDetail(tester);
+
+      final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+      expect(
+        tabBar.tabs.map((tab) => (tab as Tab).text),
+        ['Service & Warranty', 'Document', 'Rides', 'Fuel'],
+      );
+
+      // The old standalone labels are gone from the strip. The
+      // "Warranty" heading inside the tab is a section, not a tab.
+      expect(
+        find.descendant(
+          of: find.byType(TabBar),
+          matching: find.text('Service'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(TabBar),
+          matching: find.text('Warranty'),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('keeps the Service and Warranty sections inside the tab', (
+      tester,
+    ) async {
+      await pumpDetail(
+        tester,
+        status: ServiceKnown(_reminder(fromHistory: false)),
+        warranty: makeWarranty(WarrantyCoverage.within),
+      );
+
+      // Service section: log action, schedule, history.
+      expect(find.text('Log service'), findsOneWidget);
+      expect(find.text('Service'), findsOneWidget);
+      expect(find.text('1st Service'), findsOneWidget);
+      expect(find.text('Service history'), findsOneWidget);
+
+      // Warranty section: its own heading and its own verdict.
+      expect(find.text('Warranty'), findsOneWidget);
+      expect(find.text('Within warranty period'), findsOneWidget);
+    });
+
+    testWidgets('the remaining tabs still open their own content', (
+      tester,
+    ) async {
+      await pumpDetail(tester);
+
+      await tester.tap(find.text('Document'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add document'), findsOneWidget);
+
+      await tester.tap(find.text('Rides'));
+      await tester.pumpAndSettle();
+      expect(find.text('Rides\nComing soon.'), findsOneWidget);
+
+      await tester.tap(find.text('Fuel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fuel\nComing soon.'), findsOneWidget);
+    });
+
+    testWidgets('the combined label is rendered in full', (tester) async {
+      await pumpDetail(tester);
+
+      final label = find.text('Service & Warranty');
+      expect(label, findsOneWidget);
+
+      final text = tester.widget<Text>(label);
+      expect(text.overflow, isNot(TextOverflow.ellipsis));
+      expect(text.maxLines, isNull);
+
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: label, matching: find.byType(RichText)),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+    });
+
+    testWidgets('the tab strip still fits the horizontal bar', (
+      tester,
+    ) async {
+      await pumpDetail(tester);
+
+      final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+      // MainStnd's tab design: amber indicator, white selected label.
+      expect(tabBar.indicatorColor, AppColors.amber);
+      expect(tabBar.labelColor, Colors.white);
+      expect(tabBar.labelStyle?.fontSize, 14);
+      expect(tabBar.labelStyle?.fontWeight, FontWeight.w600);
+
+      // All four labels fit the strip without horizontal scrolling.
+      final strip = tester.state<ScrollableState>(
+        find
+            .descendant(of: find.byType(TabBar), matching: find.byType(Scrollable))
+            .first,
+      );
+      expect(strip.position.maxScrollExtent, 0);
+    });
+  });
+
   group('Fuel tab seam', () {
     testWidgets('the Fuel tab shows the injected tab content', (
       tester,
@@ -583,10 +745,10 @@ void main() {
         fuelTabBuilder: (bikeId) => const Text('FUEL-CONTENT'),
       );
 
-      // Service keeps its content.
+      // Service & Warranty keeps its content.
       expect(find.text('Log service'), findsOneWidget);
 
-      // Document and Rides still open their own content.
+      // Document opens its content; Rides shows history screen.
       await tester.tap(find.text('Document'));
       await tester.pumpAndSettle();
       expect(find.text('Add document'), findsOneWidget);
@@ -594,6 +756,54 @@ void main() {
       await tester.tap(find.text('Rides'));
       await tester.pumpAndSettle();
       expect(find.text('Rides\nComing soon.'), findsOneWidget);
+    });
+  });
+
+  group('Rides tab seam', () {
+    testWidgets('the Rides tab shows the injected tab content', (
+      tester,
+    ) async {
+      await pumpDetail(
+        tester,
+        ridesTabBuilder: (bikeId) => Text('RIDES-CONTENT-$bikeId'),
+      );
+
+      await tester.tap(find.text('Rides'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('RIDES-CONTENT-$_bikeId'), findsOneWidget);
+    });
+
+    testWidgets('without a builder the Rides tab keeps its placeholder', (
+      tester,
+    ) async {
+      await pumpDetail(tester);
+
+      await tester.tap(find.text('Rides'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rides\nComing soon.'), findsOneWidget);
+    });
+
+    testWidgets('the other tabs are untouched by the Rides seam', (
+      tester,
+    ) async {
+      await pumpDetail(
+        tester,
+        ridesTabBuilder: (bikeId) => const Text('RIDES-CONTENT'),
+      );
+
+      // Service & Warranty keeps its content.
+      expect(find.text('Log service'), findsOneWidget);
+
+      // Document opens its content; Fuel keeps its placeholder.
+      await tester.tap(find.text('Document'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add document'), findsOneWidget);
+
+      await tester.tap(find.text('Fuel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fuel\nComing soon.'), findsOneWidget);
     });
   });
 }

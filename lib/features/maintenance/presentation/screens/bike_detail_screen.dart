@@ -1,11 +1,14 @@
 // Bike detail -- the four-tab view opened when a bike is selected from the list.
 //
-// Service reuses the existing reminder chain (nextServiceReminderProvider).
-// Warranty is a truthful placeholder -- no fake data. The Rides (T-401
-// Slice 4) and Fuel tab contents are injected by the composition root:
-// this feature must never import the rides or the fuel feature (Rules.md
-// Section 8), so both tabs arrive as builders and default to a
-// placeholder.
+// The "Service & Warranty" tab reuses the existing reminder chain
+// (nextServiceReminderProvider) and carries the warranty section as its
+// own distinct block -- both live in one tab now, so a rider sees the
+// service schedule and the coverage verdict side by side.
+//
+// The Rides (T-401 Slice 4) and Fuel tab contents are injected by the
+// composition root: this feature must never import the rides or the
+// fuel feature (Rules.md Section 8), so both tabs arrive as builders
+// and default to a truthful placeholder.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,7 +50,7 @@ class BikeDetailScreen extends ConsumerWidget {
   final Widget Function(String bikeId)? ridesTabBuilder;
 
   /// Builds the Fuel tab content for [bikeId]. Wired by the composition
-  /// root (the only place allowed to construct across features) -- the
+  /// root (the only place allowed to construct across features) — the
   /// same shape as the rides seam, because this feature must never
   /// import the fuel feature (Rules.md Section 8). Null keeps the
   /// historical placeholder.
@@ -61,7 +64,7 @@ class BikeDetailScreen extends ConsumerWidget {
     final isActive = bikeAsync.valueOrNull?.status == BikeStatus.active;
 
     return DefaultTabController(
-      length: 5,
+      length: 4,
       child: Scaffold(
         backgroundColor: AppColors.loginBackground,
         appBar: AppBar(
@@ -91,13 +94,16 @@ class BikeDetailScreen extends ConsumerWidget {
             unselectedLabelColor: Color(0xFF9AA3AB),
             indicatorColor: AppColors.amber,
             indicatorWeight: 3,
-            labelPadding: EdgeInsets.symmetric(horizontal: 16),
+            // Slightly tighter than the default 16 so the longer
+            // "Service & Warranty" label still fits the strip on a
+            // narrow phone without scrolling; the label is never
+            // truncated.
+            labelPadding: EdgeInsets.symmetric(horizontal: 12),
             dividerColor: Colors.transparent,
             labelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             tabs: [
-              Tab(text: 'Service'),
+              Tab(text: 'Service & Warranty'),
               Tab(text: 'Document'),
-              Tab(text: 'Warranty'),
               Tab(text: 'Rides'),
               Tab(text: 'Fuel'),
             ],
@@ -105,13 +111,12 @@ class BikeDetailScreen extends ConsumerWidget {
         ),
         body: TabBarView(
           children: [
-            _ServiceTab(
+            _ServiceAndWarrantyTab(
               uid: uid,
               bikeId: bikeId,
               onPurchaseDateSaved: onPurchaseDateSaved,
             ),
             _DocumentsTab(uid: uid, bikeId: bikeId),
-            const _PlaceholderTab(feature: 'Warranty'),
             ridesTabBuilder?.call(bikeId) ??
                 const _PlaceholderTab(feature: 'Rides'),
             fuelTabBuilder?.call(bikeId) ??
@@ -166,9 +171,12 @@ class BikeDetailScreen extends ConsumerWidget {
   }
 }
 
-/// Service tab -- reuses the existing nextServiceReminderProvider chain.
-class _ServiceTab extends ConsumerWidget {
-  const _ServiceTab({
+/// Service & Warranty tab -- reuses the existing nextServiceReminderProvider
+/// chain and carries the warranty section as a distinct block inside the
+/// same tab. The two sections share no state: each keeps its own provider
+/// and its own business logic.
+class _ServiceAndWarrantyTab extends ConsumerWidget {
+  const _ServiceAndWarrantyTab({
     required this.uid,
     required this.bikeId,
     this.onPurchaseDateSaved,
@@ -226,6 +234,8 @@ class _ServiceTab extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const _SectionTitle('Service'),
+                  const SizedBox(height: 8),
                   statusAsync.when(
                     loading: () =>
                         const Center(child: CircularProgressIndicator()),
@@ -318,6 +328,16 @@ class _ServiceTab extends ConsumerWidget {
                               color: Colors.white,
                             ),
                           ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _serviceClassificationDisplay(
+                              reminder.scheduleEntry.serviceType,
+                            ),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF9AA3AB),
+                            ),
+                          ),
                           const SizedBox(height: 8),
                           Text(
                             'Service #${reminder.scheduleEntry.serviceNumber}',
@@ -382,14 +402,7 @@ class _ServiceTab extends ConsumerWidget {
                   const Divider(height: 24, color: Colors.white12),
                   _CostSection(uid: uid, bikeId: bikeId),
                   const Divider(height: 24, color: Colors.white12),
-                  Text(
-                    'Service history',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
+                  const _SectionTitle('Service history'),
                   recordsAsync.when(
                     loading: () => const Padding(
                       padding: EdgeInsets.only(top: 8),
@@ -434,6 +447,27 @@ class _ServiceTab extends ConsumerWidget {
   }
 }
 
+/// Section heading used across the detail tabs. One shared style so the
+/// combined "Service & Warranty" tab reads as a sequence of clearly
+/// separated sections instead of a single undifferentiated block.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      title,
+      style: const TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: Colors.white,
+      ),
+    );
+  }
+}
+
 /// Warranty section (T-308) — coverage verdict, limiting dimension,
 /// missed-service risk statement, and the rule's own disclaimer.
 ///
@@ -455,14 +489,7 @@ class _WarrantySection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Warranty',
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
-        ),
+        const _SectionTitle('Warranty'),
         warrantyAsync.when(
           loading: () => const Padding(
             padding: EdgeInsets.only(top: 8),
@@ -539,14 +566,7 @@ class _CostSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Costs',
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
-        ),
+        const _SectionTitle('Costs'),
         if (vehicleId == null)
           const Padding(
             padding: EdgeInsets.only(top: 4),
@@ -946,5 +966,20 @@ class _PlaceholderTab extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Displays the brand-supplied service classification for a schedule entry.
+///
+/// `free` → "Free", `paid` → "Paid", null/unknown → "Not classified".
+/// Never invents Free or Paid for a missing or invalid configured type.
+String _serviceClassificationDisplay(String? serviceType) {
+  switch (serviceType) {
+    case 'free':
+      return 'Free';
+    case 'paid':
+      return 'Paid';
+    default:
+      return 'Not classified';
   }
 }

@@ -43,7 +43,7 @@ import 'core/theme/app_theme.dart';
 import 'features/maintenance/presentation/screens/maintenance_debug_screen.dart';
 import 'features/rides/data/ride_task_handler.dart';
 import 'features/rides/presentation/providers/ride_providers.dart';
-import 'features/rides/presentation/screens/ride_recording_panel.dart';
+import 'features/rides/presentation/screens/rides_history_screen.dart';
 import 'home_dashboard_screen.dart';
 
 Future<void> main() async {
@@ -80,21 +80,24 @@ Future<void> main() async {
         (ref) => FillUpRepository(
           ref.watch(appDatabaseProvider),
           onSyncEnqueued: ref.read(syncTriggerProvider).requestDrain,
-          onFillUpCommitted: ({
-            required ownerUid,
-            required bikeId,
-            required odometerKm,
-          }) async {
-            try {
-              await ref.read(bikeRepositoryProvider).updateCurrentOdometer(
-                uid: ownerUid,
-                bikeId: bikeId,
-                odometerKm: odometerKm,
-              );
-            } catch (e) {
-              debugPrint('odometer sync skipped for $bikeId: $e');
-            }
-          },
+          onFillUpCommitted:
+              ({
+                required ownerUid,
+                required bikeId,
+                required odometerKm,
+              }) async {
+                try {
+                  await ref
+                      .read(bikeRepositoryProvider)
+                      .updateCurrentOdometer(
+                        uid: ownerUid,
+                        bikeId: bikeId,
+                        odometerKm: odometerKm,
+                      );
+                } catch (e) {
+                  debugPrint('odometer sync skipped for $bikeId: $e');
+                }
+              },
         ),
       ),
     ],
@@ -245,8 +248,10 @@ class _AuthGate extends ConsumerWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text("We couldn't check your verification status. "
-                        'Please try again.'),
+                    const Text(
+                      "We couldn't check your verification status. "
+                      'Please try again.',
+                    ),
                     const SizedBox(height: 12),
                     ElevatedButton(
                       onPressed: () =>
@@ -298,8 +303,10 @@ class _AuthGate extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text("We couldn't load your profile. "
-                  'Please try again.'),
+              const Text(
+                "We couldn't load your profile. "
+                'Please try again.',
+              ),
               const SizedBox(height: 12),
               ElevatedButton(
                 onPressed: () => ref.invalidate(usernameProvider(uid)),
@@ -338,8 +345,9 @@ Future<void> reconcileRemindersFor(WidgetRef ref, String uid) async {
     final bikes = ref.read(bikesStreamProvider(uid)).valueOrNull;
     if (bikes == null || bikes.isEmpty) return;
     final db = ref.read(appDatabaseProvider);
-    final settings =
-        await ref.read(reminderSettingsRepositoryProvider).load(uid);
+    final settings = await ref
+        .read(reminderSettingsRepositoryProvider)
+        .load(uid);
     final now = DateTime.now();
     final desired = <DesiredReminder>[];
 
@@ -355,19 +363,16 @@ Future<void> reconcileRemindersFor(WidgetRef ref, String uid) async {
     for (final bike in bikes) {
       try {
         if (settings.serviceEnabled) {
-          final status = await ref
-              .read(
-                nextServiceReminderProvider(
-                  (uid: uid, bikeId: bike.bikeId),
-                ).future,
-              );
+          final status = await ref.read(
+            nextServiceReminderProvider((uid: uid, bikeId: bike.bikeId)).future,
+          );
           final reminder = status is ServiceKnown ? status.reminder : null;
           if (reminder != null) {
             final bikeLabel =
                 await ref.read(
-                      vehicleDisplayNameProvider(bike.vehicleId).future,
-                    ) ??
-                    'your bike';
+                  vehicleDisplayNameProvider(bike.vehicleId).future,
+                ) ??
+                'your bike';
             final item = buildServiceDesired(
               uid: uid,
               bikeId: bike.bikeId,
@@ -380,6 +385,7 @@ Future<void> reconcileRemindersFor(WidgetRef ref, String uid) async {
               isEstimated: !reminder.anchor.fromHistory,
               leadDays: settings.serviceLeadDays,
               now: now,
+              serviceType: reminder.scheduleEntry.serviceType,
             );
             if (item != null) desired.add(item);
           }
@@ -387,10 +393,9 @@ Future<void> reconcileRemindersFor(WidgetRef ref, String uid) async {
         final insuranceOn = settings.insuranceEnabled;
         final pucOn = settings.pucEnabled;
         if (insuranceOn || pucOn) {
-          final docs = await ref
-              .read(
-                documentsStreamProvider((uid: uid, bikeId: bike.bikeId)).future,
-              );
+          final docs = await ref.read(
+            documentsStreamProvider((uid: uid, bikeId: bike.bikeId)).future,
+          );
           for (final doc in docs) {
             final isInsurance = doc.type == DocumentType.insurance;
             if (isInsurance && !insuranceOn) continue;
@@ -510,8 +515,7 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
         .watchAll(uid)
         .first
         .then((bikes) => bikes.map((b) => b.bikeId).toList());
-    String? currentUid() =>
-        ref.read(authRepositoryProvider).currentUser?.uid;
+    String? currentUid() => ref.read(authRepositoryProvider).currentUser?.uid;
     _pullCoordinator = FillUpPullCoordinator(
       db: db,
       pullPage: firestoreFillUpPage,
@@ -722,7 +726,7 @@ class _SignedInHomeState extends ConsumerState<_SignedInHome>
       // held until signOut completes (or throws).
       final guard = SignOutGuard(
         dirtyRiderData: () => db.dirtyRiderData(widget.uid),
-        clearRiderData: db.clearRiderData,
+        clearRiderData: () => db.clearRiderData(ownerUid: widget.uid),
         signOut: auth.signOut,
       );
       final result = await db.runRiderWrite(guard.call);
@@ -1368,8 +1372,10 @@ class _BikeListHomeState extends ConsumerState<_BikeListHome> {
         onSignOut: widget.onSignOut,
         // T-401: the Rides tab content. Built here because only
         // the composition root may construct across features.
-        ridesTabBuilder: (bikeId) =>
-            RideRecordingPanel(bikeId: bikeId, uid: uid),
+        ridesTabBuilder: (bikeId) => RidesHistoryScreen(
+          bikeId: bikeId,
+          uid: uid,
+        ),
         // The Fuel tab content, for the same reason: the bike detail
         // screen never imports the fuel feature.
         fuelTabBuilder: (bikeId) => FuelTab(bikeId: bikeId),

@@ -59,6 +59,15 @@ final interruptedRidesProvider =
       return ref.watch(rideRepositoryProvider).getInterruptedRides();
     });
 
+/// Finalized rides for a bike (history), newest first. autoDispose so
+/// the UI re-derives from the database after any finalization.
+final finalizedRidesProvider = FutureProvider.autoDispose.family<List<Ride>, String>((
+  ref,
+  bikeId,
+) {
+  return ref.watch(rideRepositoryProvider).getFinalizedRides(bikeId);
+});
+
 /// Battery-exemption platform probe (T-407). Overridable in tests;
 /// production reads the OS state through the vendored plugin.
 final batteryExemptionProbeProvider = Provider<BatteryExemptionProbe>((ref) {

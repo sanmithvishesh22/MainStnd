@@ -306,6 +306,19 @@ class RideRepository {
     return rows.map(_toRide).toList();
   }
 
+  /// All finalized rides for [bikeId], newest first (most recent on top).
+  /// Empty when the bike has no completed rides.
+  Future<List<Ride>> getFinalizedRides(String bikeId) async {
+    if (bikeId.trim().isEmpty) {
+      throw ArgumentError.value(bikeId, 'bikeId', 'Must not be blank.');
+    }
+    final rows = await (_db.select(_db.rides)
+          ..where((t) => t.bikeId.equals(bikeId) & t.status.equals(rideStatusFinalized))
+          ..orderBy([(t) => OrderingTerm.desc(t.endedAt)]))
+        .get();
+    return rows.map(_toRide).toList();
+  }
+
   /// Killed-session recovery scan (T-402): every ride still marked
   /// recording is an orphan — a clean stop always finalizes — so move
   /// them all to interrupted and return what moved. Idempotent: with
