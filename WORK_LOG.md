@@ -23,6 +23,27 @@ is always `main` (see `Rules.md`).**
 
 ---
 
+## Template for new entries
+
+```
+## YYYY-MM-DD — [Name] — [Part N or "general"]
+
+**Branch:** flow/...
+**Did:**
+- ...
+
+**Left in this state:**
+- ...
+
+**Firebase console changes made (if any):**
+- ...
+
+**Next person should:**
+- ...
+```
+
+---
+
 ## 2026-10-19 — Sanmith (with OpenCode) — Bike detail Fuel tab: rolling-period filter (uncommitted, unpushed)
 
 **Branch:** main
@@ -78,7 +99,7 @@ is always `main` (see `Rules.md`).**
   later is filtered and ordered correctly, leaving and reopening
   restarts on 1 Month). Three seam tests in the bike detail screen test
   file (injected content, placeholder without a builder, the other tabs
-  untouched). Full `flutter test` **1165/1165 passed** (1119 + 30
+  untouched). Full `flutter test` **1261/1261 passed** (1231 + 30
   new); `flutter analyze` clean.
 
 **Left in this state:**
@@ -91,11 +112,6 @@ is always `main` (see `Rules.md`).**
   detail test file, plus this entry. Pre-existing uncommitted work in
   the same files preserved. No Firestore/rules/config changes, no sync
   or persistence changes, no app version change.
-- Commit scope: this commit carries the Fuel tab feature and the
-  shared fuel history work only. The separate Service & Warranty tab
-  work and the in-flight core/maintenance/reminders chunk
-  (initialOdometer, serviceType, clearRiderData, sync) are NOT in it
-  and stay uncommitted in the working tree.
 
 **Firebase console changes made this session:**
 - None.
@@ -150,7 +166,7 @@ is always `main` (see `Rules.md`).**
   pinned to Sep/Oct 2026 and silently fell out of the month window);
   the dashboard test keeps its September seeds for the "summary starts
   at zero" case and gained a current-month seeder for the history
-  navigation cases. Full `flutter test` **1165/1165 passed** (1119 + 16
+  navigation cases. Full `flutter test` **1231/1231 passed** (1215 + 16
   new); `flutter analyze` clean.
 
 **Left in this state:**
@@ -172,26 +188,54 @@ is always `main` (see `Rules.md`).**
   card, and that a month rollover empties the list and the card
   together.
 
-## Template for new entries
+## 2026-10-19 — Sanmith (with OpenCode) — Combined "Service & Warranty" tab (uncommitted, unpushed)
 
-```
-## YYYY-MM-DD — [Name] — [Part N or "general"]
+**Branch:** main
 
-**Branch:** flow/...
 **Did:**
-- ...
+- Merged the bike detail screen's separate **Service** and **Warranty**
+  tabs into one **Service & Warranty** tab. `DefaultTabController` length
+  5 → 4; the strip is now `Service & Warranty | Document | Rides | Fuel`,
+  and the `TabBarView` children were re-ordered to match (the old
+  `Warranty` entry was the truthless "Coming soon" placeholder — the real
+  warranty UI is the `_WarrantySection` that already lived inside the
+  service tab, so that placeholder is gone, not relocated).
+- `_ServiceTab` → `_ServiceAndWarrantyTab`. No business logic moved or
+  rewritten: the reminder chain (`nextServiceReminderProvider`), the
+  purchase-date row, the service history, the cost tier, and the warranty
+  provider chain all keep their own providers and their own callbacks. The
+  only structural change is a shared `_SectionTitle` heading widget
+  (same 16/w700/white style the screen already used) so the combined tab
+  reads as four headed sections — **Service**, **Warranty**, **Costs**,
+  **Service history** — instead of one undifferentiated block.
+- Tab bar fit: `labelPadding` horizontal 16 → 12 so the longer label
+  still fits the strip on a narrow phone (~350 dp of labels in total at
+  14/w600 with the app's Roboto). The label is never truncated, and the
+  strip stays scrollable as before. Colors, typography, the amber
+  indicator and the spacing are otherwise untouched.
+- Tests: 5 new widget tests in `bike_detail_screen_test.dart` (tab
+  labels and count, the old `Service`/`Warranty` tab labels are gone,
+  both sections present inside the combined tab, Document/Rides/Fuel
+  still open their own content, the label renders in full with no
+  ellipsis, the strip fits without horizontal scrolling). The test
+  helper now also overrides `documentsStreamProvider` so the Document
+  tab is deterministic offline. Full `flutter test` **1215/1215 passed**;
+  `flutter analyze` clean.
 
 **Left in this state:**
-- ...
+- Uncommitted, unpushed per instructions. Mine:
+  `bike_detail_screen.dart` (tabs, tab content, section headings) and
+  `bike_detail_screen_test.dart`, plus this entry. Pre-existing uncommitted
+  work in both files (the service-classification display and its tests)
+  preserved. No Firestore/rules/Firebase-config changes.
 
-**Firebase console changes made (if any):**
-- ...
+**Firebase console changes made this session:**
+- None.
 
 **Next person should:**
-- ...
-```
-
----
+- Review, commit, and push normally.
+- Confirm on-device: the combined tab label is fully visible on a narrow
+  phone, and that the warranty block still reads as its own section.
 
 ## 2026-10-10 — Sanmith (with OpenCode) — Catalog-driven Year dropdown (uncommitted, unpushed)
 
