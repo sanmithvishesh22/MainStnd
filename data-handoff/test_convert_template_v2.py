@@ -36,7 +36,7 @@ HEADERS = {
         "verificationStatus*", "sourceUrl*", "sourceTitle*", "sourceType*", "sourceVersion*",
         "sourceDate*", "sourcePage", "lastVerified*", "costTier*",
     ],
-    "ServiceSchedule": ["vehicleId*", "serviceNumber*", "serviceLabel*", "intervalKm", "intervalDays"],
+    "ServiceSchedule": ["vehicleId*", "serviceNumber*", "serviceLabel*", "serviceType*", "intervalKm", "intervalDays"],
     "MaintenanceItems": [
         "vehicleId*", "serviceNumber*", "item*", "action*", "priority*", "notes", "itemType",
     ],
@@ -45,7 +45,7 @@ HEADERS = {
         "sourceDate*", "sourcePages", "lastVerified*",
     ],
     "WarrantyRules": [
-        "brand*", "warrantyPeriodMonths", "warrantyPeriodKm", "paidServiceWindowDays",
+        "brand*", "category", "warrantyPeriodMonths", "warrantyPeriodKm", "paidServiceWindowDays",
         "disclaimerNote*", "sourceUrl*", "sourceTitle*", "sourceType*", "sourceVersion*",
         "sourceDate*", "sourcePages", "lastVerified*",
     ],
@@ -55,10 +55,10 @@ HEADERS = {
 # Column-A-only prose, the shape every legend block in the real template has.
 LEGEND = {
     "Vehicles": ["vehicleId: YOU choose this — becomes the document ID", "costTier: see ControlledValues"],
-    "ServiceSchedule": ["vehicleId: must match the Vehicles sheet", "intervalKm / intervalDays: at least one"],
+    "ServiceSchedule": ["vehicleId: must match the Vehicles sheet", "intervalKm / intervalDays: at least one", "serviceType: free or paid, per service from the manual"],
     "MaintenanceItems": ["vehicleId + serviceNumber: must match ServiceSchedule", "itemType: replace/adjust only"],
     "ServiceRulesSource": ["One row per vehicleId", "sourcePages: page range if applicable"],
-    "WarrantyRules": ["One row per brand — not per vehicle", "warrantyPeriodKm: blank if unknown"],
+    "WarrantyRules": ["One row per brand + category, blank category is brand-wide", "warrantyPeriodKm: blank if unknown"],
     "WarrantyConditions": ["brand: must match WarrantyRules", "One row per condition"],
 }
 
@@ -106,9 +106,11 @@ def vehicle(vid, brand, tier="economy", **over):
 
 
 def schedule(vid, snum=1, **over):
+    # serviceType default is arbitrary test scaffolding (real coverage below
+    # always passes explicit values); the converter itself has no default.
     row = {
         "vehicleId*": vid, "serviceNumber*": snum, "serviceLabel*": f"Service {snum}",
-        "intervalKm": 1000 * snum, "intervalDays": 90 * snum,
+        "serviceType*": "paid", "intervalKm": 1000 * snum, "intervalDays": 90 * snum,
     }
     return _apply(row, over)
 
@@ -127,7 +129,7 @@ def rules_source(vid, **over):
 
 def warranty(brand, **over):
     row = {
-        "brand*": brand, "warrantyPeriodMonths": 36, "warrantyPeriodKm": 36000,
+        "brand*": brand, "category": None, "warrantyPeriodMonths": 36, "warrantyPeriodKm": 36000,
         "paidServiceWindowDays": 90, "disclaimerNote*": "Verify terms with your dealer.",
         "sourcePages": "3-4", **SOURCE,
     }
@@ -237,7 +239,7 @@ def test_filled_workbook_converts_and_legend_prose_is_ignored():
 def test_data_below_the_separator_is_not_truncated():
     """D1: the old reader stopped at the first blank row, so a second vehicle
     pasted below the separator and the legend vanished with no warning."""
-    with converted(above=one_vehicle(), below=one_vehicle("tvs_jupiter_110", "Honda")) as r:
+    with converted(above=one_vehicle(), below=one_vehicle("tvs_jupiter_110", "TVS")) as r:
         assert r.code == 0, r.output
         assert sorted(d["id"] for d in r.docs("vehicles")) == ["honda_activa_110", "tvs_jupiter_110"]
         assert len(r.docs("serviceIntervalRules")) == 2
@@ -249,7 +251,7 @@ def test_malformed_row_below_the_separator_fails_with_the_true_excel_row():
     below = {"ServiceSchedule": [schedule("honda_activa_110", serviceNumber="two")]}
     with converted(above=one_vehicle(), below=below) as r:
         true_row = r.rows["ServiceSchedule"]["below"][0]
-        assert true_row == 8, r.rows            # header, 2 examples, 1 data, blank, 2 legend
+        assert true_row == 9, r.rows            # header, 2 examples, 1 data, blank, 3 legend
         assert r.code != 0, r.output
         assert f"ServiceSchedule row {true_row}, column 'serviceNumber'" in r.output, r.output
         assert "ServiceSchedule row 5" not in r.output, "reported a post-filter index, not the Excel row"
@@ -321,6 +323,179 @@ def test_zero_output_rows_is_an_error():
         assert r.code != 0, r.output
         assert "zero output rows" in r.output, r.output
         assert not r.wrote_output(), "empty JSON files were written"
+
+
+def test_service_type_is_carried_through_unchanged_for_each_brand():
+    """serviceType is brand data, never derived from serviceNumber: an
+    inverted paid/free/paid/free pattern and an all-paid pattern must both
+    survive conversion exactly, independently of each other."""
+    data = one_vehicle("honda_activa_110", "Honda")
+    data["ServiceSchedule"] = [
+        schedule("honda_activa_110", 1, serviceType="paid"),
+        schedule("honda_activa_110", 2, serviceType="free"),
+        schedule("honda_activa_110", 3, serviceType="paid"),
+        schedule("honda_activa_110", 4, serviceType="free"),
+    ]
+    data["MaintenanceItems"] = [
+        item("honda_activa_110", 1), item("honda_activa_110", 2),
+        item("honda_activa_110", 3), item("honda_activa_110", 4),
+    ]
+    other = one_vehicle("tvs_jupiter_110", "TVS")
+    other["ServiceSchedule"] = [
+        schedule("tvs_jupiter_110", 1, serviceType="paid"),
+        schedule("tvs_jupiter_110", 2, serviceType="paid"),
+        schedule("tvs_jupiter_110", 3, serviceType="paid"),
+    ]
+    other["MaintenanceItems"] = [
+        item("tvs_jupiter_110", 1), item("tvs_jupiter_110", 2), item("tvs_jupiter_110", 3),
+    ]
+    merged = {}
+    for key in data:
+        merged[key] = data[key] + other.get(key, [])
+    with converted(above=merged) as r:
+        assert r.code == 0, r.output
+        by_id = {d["id"]: d for d in r.docs("serviceIntervalRules")}
+        honda = {s["serviceNumber"]: s["serviceType"] for s in by_id["honda_activa_110"]["serviceSchedule"]}
+        assert honda == {1: "paid", 2: "free", 3: "paid", 4: "free"}, honda
+        tvs = {s["serviceNumber"]: s["serviceType"] for s in by_id["tvs_jupiter_110"]["serviceSchedule"]}
+        assert tvs == {1: "paid", 2: "paid", 3: "paid"}, tvs
+
+
+def test_service_type_blank_is_rejected_not_defaulted():
+    """No silent default: a blank serviceType fails the run and names the
+    row, instead of being invented from the service number."""
+    data = one_vehicle()
+    data["ServiceSchedule"] = [schedule("honda_activa_110", 1, serviceType=None)]
+    with converted(above=data) as r:
+        row = r.rows["ServiceSchedule"]["above"][0]
+        assert r.code != 0, r.output
+        assert f"ServiceSchedule row {row}" in r.output, r.output
+        assert "'serviceType' is required" in r.output, r.output
+        assert not r.wrote_output()
+
+
+def test_service_type_vocabulary_is_exact():
+    """Only free/paid (stripped, lower case) are accepted; anything else is
+    rejected rather than corrected or mapped from the service number."""
+    for value in ("free", "paid", " paid "):
+        data = one_vehicle()
+        data["ServiceSchedule"] = [schedule("honda_activa_110", 1, serviceType=value)]
+        with converted(above=data) as r:
+            assert r.code == 0, f"{value!r} rejected\n{r.output}"
+            entry = r.docs("serviceIntervalRules")[0]["serviceSchedule"][0]
+            assert entry["serviceType"] == value.strip(), entry
+    for value in ("Free", "PAID", "half", "gratis", "free/paid"):
+        data = one_vehicle()
+        data["ServiceSchedule"] = [schedule("honda_activa_110", 1, serviceType=value)]
+        with converted(above=data) as r:
+            assert r.code != 0, f"{value!r} was accepted\n{r.output}"
+            assert "column 'serviceType'" in r.output, r.output
+            assert not r.wrote_output()
+
+
+def test_service_schedule_entry_key_order():
+    """The generated entry carries serviceType between serviceLabel and
+    intervalKm, per the required structure."""
+    with converted(above=one_vehicle()) as r:
+        assert r.code == 0, r.output
+        entry = r.docs("serviceIntervalRules")[0]["serviceSchedule"][0]
+        assert list(entry.keys()) == [
+            "serviceNumber", "serviceLabel", "serviceType",
+            "intervalKm", "intervalDays", "maintenanceItems",
+        ], list(entry.keys())
+
+
+def test_warranty_blank_category_is_a_valid_brand_wide_rule():
+    """A blank category is a general brand-wide warranty, not a validation
+    failure: it converts with category null under the plain brand-slug id."""
+    with converted(above=one_vehicle()) as r:
+        assert r.code == 0, r.output
+        docs = r.docs("warrantyRules")
+        assert len(docs) == 1, docs
+        assert docs[0]["id"] == "honda", docs
+        assert docs[0]["brand"] == "Honda", docs
+        assert docs[0]["category"] is None, docs
+
+
+def test_warranty_same_brand_motorcycle_plus_scooter_is_valid():
+    """Uniqueness is brand + category: one brand may carry a motorcycle rule
+    and a scooter rule, each under its own document id."""
+    data = one_vehicle("hero_moto_a", "Hero MotoCorp")
+    data["WarrantyRules"] = [
+        warranty("Hero MotoCorp", category="motorcycle"),
+        warranty("Hero MotoCorp", category="scooter"),
+    ]
+    data["WarrantyConditions"] = [condition("Hero MotoCorp")]
+    with converted(above=data) as r:
+        assert r.code == 0, r.output
+        docs = r.docs("warrantyRules")
+        by_id = {d["id"]: d for d in docs}
+        assert set(by_id) == {"hero_motocorp__motorcycle", "hero_motocorp__scooter"}, by_id
+        assert by_id["hero_motocorp__motorcycle"]["category"] == "motorcycle"
+        assert by_id["hero_motocorp__scooter"]["category"] == "scooter"
+        assert by_id["hero_motocorp__motorcycle"]["brand"] == "Hero MotoCorp"
+
+
+def test_warranty_same_brand_plus_same_category_twice_is_rejected():
+    """Duplicate brand + category combinations fail the run and name the
+    row, instead of one document silently overwriting the other."""
+    data = one_vehicle("hero_moto_a", "Hero MotoCorp")
+    data["WarrantyRules"] = [
+        warranty("Hero MotoCorp", category="motorcycle"),
+        warranty("Hero MotoCorp", category="motorcycle"),
+    ]
+    data["WarrantyConditions"] = [condition("Hero MotoCorp")]
+    with converted(above=data) as r:
+        row = r.rows["WarrantyRules"]["above"][1]
+        assert r.code != 0, r.output
+        assert f"WarrantyRules row {row}" in r.output, r.output
+        assert "duplicate warranty rule" in r.output, r.output
+        assert not r.wrote_output()
+
+
+def test_warranty_same_brand_blank_twice_is_rejected():
+    """Two brand-wide (blank category) rules for one brand are duplicates."""
+    data = one_vehicle("hero_moto_a", "Hero MotoCorp")
+    data["WarrantyRules"] = [
+        warranty("Hero MotoCorp"),
+        warranty("Hero MotoCorp"),
+    ]
+    data["WarrantyConditions"] = [condition("Hero MotoCorp")]
+    with converted(above=data) as r:
+        assert r.code != 0, r.output
+        assert "duplicate brand-wide warranty rule" in r.output, r.output
+        assert not r.wrote_output()
+
+
+def test_warranty_different_brands_same_category_are_valid():
+    """The category does not leak across brands: Hero + motorcycle and
+    Honda + motorcycle coexist."""
+    data = one_vehicle("hero_moto_a", "Hero MotoCorp")
+    data["WarrantyRules"] = [warranty("Hero MotoCorp", category="motorcycle")]
+    data["WarrantyConditions"] = [condition("Hero MotoCorp")]
+    other = one_vehicle("honda_activa_110", "Honda")
+    other["WarrantyRules"] = [warranty("Honda", category="motorcycle")]
+    other["WarrantyConditions"] = [condition("Honda")]
+    merged = {}
+    for key in data:
+        merged[key] = data[key] + other.get(key, [])
+    with converted(above=merged) as r:
+        assert r.code == 0, r.output
+        by_id = {d["id"]: d for d in r.docs("warrantyRules")}
+        assert set(by_id) == {"hero_motocorp__motorcycle", "honda__motorcycle"}, by_id
+
+
+def test_warranty_category_is_preserved_verbatim_not_inferred():
+    """A supplied category survives conversion exactly (stripped, not
+    corrected, not derived from warrantyPeriodKm or anything else)."""
+    data = one_vehicle("hero_moto_a", "Hero MotoCorp")
+    data["WarrantyRules"] = [warranty("Hero MotoCorp", category="  commuter ")]
+    data["WarrantyConditions"] = [condition("Hero MotoCorp")]
+    with converted(above=data) as r:
+        assert r.code == 0, r.output
+        docs = r.docs("warrantyRules")
+        assert docs[0]["category"] == "commuter", docs
+        assert docs[0]["id"] == "hero_motocorp__commuter", docs
 
 
 def test_brand_cross_check_uses_the_document_id():

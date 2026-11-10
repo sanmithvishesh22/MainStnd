@@ -41,6 +41,14 @@ rather than as its own Firestore collection:
   Firestore or sourced through this spreadsheet. This kit only
   collects the *classification* (which tier, which item type) — the
   real cost figures are a separate task.
+- **`serviceType`** — required column on the **ServiceSchedule** sheet.
+  One per service: `free` or `paid`, exactly as spelled. It is brand
+  data, not a rule: each service's type comes from that brand's
+  owner's manual and varies freely by brand and service (one brand may
+  run free/free/paid/paid while another runs paid/paid/paid), so the
+  converter preserves whatever the sheet says and never derives
+  anything from `serviceNumber`. A blank or misspelled value fails
+  the run instead of being defaulted or corrected.
 
 If you're looking at an older copy of this kit (v2.0, no `costTier`/
 `itemType` columns), it's stale — use this one.
@@ -72,7 +80,8 @@ spelled consistently.
 1. Send the `.xlsx` to your teammate.
 2. They fill in rows across the sheets, following the Instructions tab
 order (Vehicles first, since everything else links back to it) —
-including `costTier` per vehicle and `itemType` on replace/adjust rows.
+including `costTier` per vehicle, `itemType` on replace/adjust rows,
+and `serviceType` per service.
 3. You run:
 ```bash
 pip install openpyxl --break-system-packages   # if not already installed
@@ -107,6 +116,28 @@ producing an orphaned record
 clear error, not silently written as `null`
 - (v2.1) A `replace` row missing `itemType`, and an `inspect` row with
 a stray `itemType` value — both confirmed to error out correctly
+- `serviceType` carry-through, including an inverted
+paid/free/paid/free pattern alongside an all-paid brand that must
+each survive unchanged (covered by `test_convert_template_v2.py`),
+plus blank-value rejection and exact-vocabulary checks
+- Warranty `category` handling: blank brand-wide rules, one brand with
+motorcycle + scooter rules, duplicate brand + category rejection, and
+same-category rules under different brands (covered by
+`test_convert_template_v2.py`)
+
+## WarrantyRules category (brand-wide vs category-specific)
+
+- `category` is an optional column on the **WarrantyRules** sheet.
+- A populated `category` means the rule applies to that vehicle
+category; a blank `category` means a general brand-wide warranty.
+- One brand may carry several rules as long as their categories
+differ (e.g. Hero MotoCorp + motorcycle and Hero MotoCorp + scooter
+are distinct rules); uniqueness is enforced on brand + category, so
+two blank-category rows or two same-category rows for one brand fail
+the run instead of overwriting each other.
+- `category` is source data supplied by the workbook: it is preserved
+exactly as written and is never inferred from `warrantyPeriodKm` or
+any other field.
 
 ## What it still doesn't catch
 

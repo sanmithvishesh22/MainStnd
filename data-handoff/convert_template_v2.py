@@ -74,6 +74,15 @@ DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # wrong tier silently changes every cost estimate the app shows.
 COST_TIERS = ("economy", "mid-range", "premium")
 
+# The controlled service-type vocabulary (ControlledValues sheet). Brand data,
+# not a rule: each service's type comes from that brand's owner's manual and
+# varies freely by brand and service (free/free/paid/paid for one brand,
+# paid/paid/paid for another), so the converter preserves whatever the sheet
+# says and never derives anything from serviceNumber. Compared exactly like
+# COST_TIERS: blanks and misspellings fail the run rather than being
+# defaulted or corrected.
+SERVICE_TYPES = ("free", "paid")
+
 
 def is_blank(v):
     return v is None or (isinstance(v, str) and v.strip() == "")
@@ -125,6 +134,20 @@ def brand_doc_id(brand):
     app actually looks up by, not the display `brand` field beside it.
     """
     return str(brand).strip().lower().replace(" ", "_")
+
+
+def warranty_doc_id(brand, category):
+    """The warrantyRules/{docId} for one brand + category rule.
+
+    A blank category is the general brand-wide rule and keeps the historical
+    brand-slug id, so existing documents are untouched. A categorized rule
+    appends the category slug, keeping every brand + category document
+    distinct without touching the display `brand` field.
+    """
+    slug = brand_doc_id(brand)
+    if category is None:
+        return slug
+    return f"{slug}__{brand_doc_id(category)}"
 
 
 def read_sheet_rows(ws):
@@ -352,6 +375,21 @@ def convert_service_interval_rules(schedule_ws, items_ws, source_ws, cost_tiers,
         snum_val = parse_int(snum, "serviceNumber", label, errors)
         if snum_val is None:
             continue
+        # serviceType is brand data, validated before the key is claimed: a
+        # bad value fails this row, and its items then report as orphaned
+        # (cascading errors, same accepted trade-off as a bad costTier) —
+        # never a silent default, never inferred from serviceNumber.
+        service_type = row.get("serviceType*")
+        if is_blank(service_type):
+            errors.append(f"{label}: 'serviceType' is required")
+            continue
+        service_type_val = str(service_type).strip()
+        if service_type_val not in SERVICE_TYPES:
+            errors.append(
+                f"{label}, column 'serviceType': {service_type_val!r} is not a valid service type "
+                f"(expected exactly one of: {', '.join(SERVICE_TYPES)} — lower case, spelled as shown)"
+            )
+            continue
         # Claimed as soon as the key is known, so a schedule row that fails a
         # later check does not also make its items look orphaned.
         scheduled_keys.add((vid, snum_val))
@@ -363,6 +401,7 @@ def convert_service_interval_rules(schedule_ws, items_ws, source_ws, cost_tiers,
         schedule_by_vehicle[vid].append({
             "serviceNumber": snum_val,
             "serviceLabel": str(label_txt).strip(),
+            "serviceType": service_type_val,
             "intervalKm": parse_optional_int(interval_km, "intervalKm", label, errors),
             "intervalDays": parse_optional_int(interval_days, "intervalDays", label, errors),
             "maintenanceItems": items_by_service.get((vid, snum_val), []),
@@ -466,6 +505,7 @@ def convert_warranty_rules(rules_ws, conditions_ws, errors):
         })
 
     out = []
+    seen_brand_category = set()
     for i, row in read_sheet_rows(rules_ws):
         label = f"WarrantyRules row {i}"
         brand = row.get("brand*")
@@ -475,6 +515,30 @@ def convert_warranty_rules(rules_ws, conditions_ws, errors):
             errors.append(f"{label}: brand is required")
             continue
         brand = str(brand).strip()
+
+        # category is source data, never inferred: blank means a general
+        # brand-wide rule, a value scopes the rule to that category. Only
+        # stripped, never validated against a vocabulary or derived from
+        # any other field.
+        raw_category = row.get("category")
+        category = None if is_blank(raw_category) else str(raw_category).strip()
+        # Identity is brand + category: the same brand may carry one rule
+        # per category plus at most one brand-wide rule. Normalized
+        # lower-case so case variants cannot create shadow duplicates.
+        identity = (brand_doc_id(brand), category.lower() if category is not None else None)
+        if identity in seen_brand_category:
+            if category is None:
+                errors.append(
+                    f"{label}: duplicate brand-wide warranty rule for brand '{brand}' — "
+                    f"only one blank-category rule per brand"
+                )
+            else:
+                errors.append(
+                    f"{label}: duplicate warranty rule for brand '{brand}' + category '{category}' — "
+                    f"only one rule per brand + category"
+                )
+            continue
+        seen_brand_category.add(identity)
 
         disclaimer = row.get("disclaimerNote*")
         if is_blank(disclaimer):
@@ -500,8 +564,9 @@ def convert_warranty_rules(rules_ws, conditions_ws, errors):
         source_pages = row.get("sourcePages")
 
         out.append({
-            "id": brand_doc_id(brand),
+            "id": warranty_doc_id(brand, category),
             "brand": brand,
+            "category": category,
             "warrantyPeriodMonths": parse_optional_int(months, "warrantyPeriodMonths", label, errors),
             "warrantyPeriodKm": parse_optional_int(km, "warrantyPeriodKm", label, errors),
             "paidServiceWindowDays": parse_optional_int(paid_window, "paidServiceWindowDays", label, errors),
@@ -557,7 +622,10 @@ def main():
     # stored under the slug, so that is the only value a lookup can miss on.
     known_brand_ids = {brand_doc_id(v["brand"]) for v in vehicles}
     for doc in warranty_rules:
-        if known_brand_ids and doc["id"] not in known_brand_ids:
+        # Compared on the brand slug derived from the display `brand` field,
+        # not the document id: a categorized rule's id carries a category
+        # suffix, so only the brand half can match a Vehicles row.
+        if known_brand_ids and brand_doc_id(doc["brand"]) not in known_brand_ids:
             errors.append(
                 f"warrantyRules document id '{doc['id']}' (brand '{doc['brand']}') has no matching "
                 f"vehicle in the Vehicles sheet — double check the spelling matches exactly"
