@@ -190,7 +190,7 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen>
       // rider-write acquisition. Never a silent destroy.
       final guard = SignOutGuard(
         dirtyRiderData: () => db.dirtyRiderData(widget.uid),
-        clearRiderData: db.clearRiderData,
+        clearRiderData: () => db.clearRiderData(ownerUid: widget.uid),
         signOut: auth.signOut,
       );
       final result = await db.runRiderWrite(guard.call);

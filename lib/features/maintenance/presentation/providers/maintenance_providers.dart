@@ -222,7 +222,11 @@ final nextServiceReminderProvider =
       final records = await ref.watch(serviceRecordsStreamProvider(key).future);
 
       final calculator = ref.watch(reminderCalculatorProvider);
-      final entry = calculator.nextDueEntry(rule: rule, records: records);
+      final entry = calculator.nextDueEntry(
+        rule: rule,
+        records: records,
+        initialOdometerKm: bike.initialOdometer,
+      );
       if (entry == null) return const ServiceKnown(null);
 
       return ServiceKnown(
@@ -231,6 +235,7 @@ final nextServiceReminderProvider =
           records: records,
           purchaseDate: bike.purchaseDate,
           currentOdometerKm: bike.currentOdometer,
+          initialOdometerKm: bike.initialOdometer,
         ),
       );
     });

@@ -89,8 +89,43 @@ void main() {
     expect(await repo.failedCount('uid-1').first, 1);
 
     // clearRiderData assumes the caller holds the rider-write mutex.
-    await db.runRiderWrite(() => db.clearRiderData());
+    await db.runRiderWrite(() => db.clearRiderData(ownerUid: 'uid-1'));
 
     expect(await repo.failedCount('uid-1').first, 0);
+  });
+
+  group('orphanedPendingCount', () {
+    test('counts only other-owner pending rows', () async {
+      await insertEntry(ownerUid: 'uid-2', syncStatus: 'pending');
+      await insertEntry(
+          ownerUid: 'uid-2', syncStatus: 'pending', entityType: 'ride');
+      // Own pending rows are the drain's own business, not orphans.
+      await insertEntry(ownerUid: 'uid-1', syncStatus: 'pending');
+      // Terminal rows belong to failedCount's contract, never here.
+      await insertEntry(ownerUid: 'uid-2', syncStatus: 'failed');
+
+      expect(await repo.orphanedPendingCount('uid-1').first, 2);
+      // uid-1's own pending row is uid-2's orphan in turn.
+      expect(await repo.orphanedPendingCount('uid-2').first, 1);
+    });
+
+    test('is zero when every pending row is mine', () async {
+      await insertEntry(ownerUid: 'uid-1', syncStatus: 'pending');
+
+      expect(await repo.orphanedPendingCount('uid-1').first, 0);
+    });
+
+    test('re-emits when an orphaned row is recorded', () async {
+      final emissions = <int>[];
+      final sub = repo.orphanedPendingCount('uid-1').listen(emissions.add);
+
+      await pumpEventQueue();
+      await insertEntry(ownerUid: 'uid-2', syncStatus: 'pending');
+      await pumpEventQueue();
+
+      await sub.cancel();
+      expect(emissions.first, 0);
+      expect(emissions.last, 1);
+    });
   });
 }

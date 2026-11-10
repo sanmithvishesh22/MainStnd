@@ -405,12 +405,15 @@ void main() {
       expect(result?.serviceNumber, 3);
     });
 
-    test('returns null once every scheduled service is completed', () {
+    test('continues past the last stored service with the final interval', () {
+      // Schedule continuation: completing stored service 3 derives
+      // service 4 from the 3000-to-6000 step (6000 - 3000 = 3000).
       final result = calculator.nextDueEntry(
         rule: rule,
         records: [record(odometerKm: 6000, serviceNumber: 3)],
       );
-      expect(result, isNull);
+      expect(result?.serviceNumber, 4);
+      expect(result?.intervalKm, 3000);
     });
 
     test('returns null for an empty schedule', () {

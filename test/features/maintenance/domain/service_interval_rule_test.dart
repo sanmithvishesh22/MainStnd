@@ -21,18 +21,21 @@ Map<String, dynamic> ruleMap(
     'sourceTitle': "KTM 390 Duke Owner's Manual",
   },
   Object? lastVerified = '2026-08-17',
+  List<dynamic>? serviceSchedule,
 }) => <String, dynamic>{
   'costTier': costTier,
   'source': source,
   'lastVerified': lastVerified,
-  'serviceSchedule': const <dynamic>[
-    <String, dynamic>{
-      'serviceNumber': 1,
-      'serviceLabel': '1st Free Service',
-      'intervalKm': 500,
-      'maintenanceItems': <dynamic>[],
-    },
-  ],
+  'serviceSchedule':
+      serviceSchedule ??
+      const <dynamic>[
+        <String, dynamic>{
+          'serviceNumber': 1,
+          'serviceLabel': '1st Free Service',
+          'intervalKm': 500,
+          'maintenanceItems': <dynamic>[],
+        },
+      ],
 };
 
 void main() {
@@ -181,5 +184,76 @@ void main() {
     }
 
     expect((thrown as MalformedReferenceDataFailure).field, 'costTier');
+  });
+
+  group('serviceType parsing', () {
+    Map<String, dynamic> scheduleWithType(String? type) {
+      final map = <String, dynamic>{
+        'serviceNumber': 1,
+        'serviceLabel': '1st Service',
+        'intervalKm': 500,
+      };
+      if (type != null) map['serviceType'] = type;
+      return map;
+    }
+
+    test('configured free entry retains free', () {
+      final rule = ServiceIntervalRule.fromMap(
+        vehicleId,
+        ruleMap('premium', serviceSchedule: <dynamic>[scheduleWithType('free')]),
+      );
+      expect(rule.serviceSchedule.single.serviceType, 'free');
+    });
+
+    test('configured paid entry retains paid', () {
+      final rule = ServiceIntervalRule.fromMap(
+        vehicleId,
+        ruleMap('premium', serviceSchedule: <dynamic>[scheduleWithType('paid')]),
+      );
+      expect(rule.serviceSchedule.single.serviceType, 'paid');
+    });
+
+    test('missing serviceType is uncertain null, never defaulted', () {
+      final rule = ServiceIntervalRule.fromMap(
+        vehicleId,
+        ruleMap('premium', serviceSchedule: <dynamic>[scheduleWithType(null)]),
+      );
+      expect(rule.serviceSchedule.single.serviceType, isNull);
+    });
+
+    test('blank serviceType is uncertain null, never defaulted', () {
+      final rule = ServiceIntervalRule.fromMap(
+        vehicleId,
+        ruleMap('premium', serviceSchedule: <dynamic>[scheduleWithType('')]),
+      );
+      expect(rule.serviceSchedule.single.serviceType, isNull);
+    });
+
+    test('invalid serviceType is uncertain null, never defaulted', () {
+      final rule = ServiceIntervalRule.fromMap(
+        vehicleId,
+        ruleMap(
+          'premium',
+          serviceSchedule: <dynamic>[scheduleWithType('foo')],
+        ),
+      );
+      expect(rule.serviceSchedule.single.serviceType, isNull);
+    });
+
+    test('classifications survive the parse unchanged', () {
+      final rule = ServiceIntervalRule.fromMap(
+        vehicleId,
+        ruleMap(
+          'premium',
+          serviceSchedule: <dynamic>[
+            scheduleWithType('free'),
+            scheduleWithType('paid'),
+            scheduleWithType(null),
+          ],
+        ),
+      );
+      final types = rule.serviceSchedule.map((e) => e.serviceType).toList();
+      expect(types, <String?>['free', 'paid', null]);
+    });
   });
 }

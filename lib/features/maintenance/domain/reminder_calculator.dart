@@ -38,13 +38,18 @@ class StatusAnchor {
   /// record's date, or the purchase date).
   final DateTime date;
 
-  /// The odometer anchoring distance arithmetic (latest relevant
-  /// record's reading, or 0 for a purchase anchor — purchase odometer
-  /// is not collected).
+  /// The odometer this anchor records: the latest relevant record's
+  /// reading when [fromHistory]; otherwise the bike's initial odometer
+  /// (0 for bikes created before the field was collected). On the
+  /// no-history path the distance arithmetic itself is 0-based —
+  /// configured triggers are absolute vehicle-life positions (T-307
+  /// D8) — so this value is the recorded baseline, not an offset.
   final int odometerKm;
 
   /// True when anchored on a real service record, false when anchored
-  /// on the purchase date with no history behind it.
+  /// on the purchase date with no history behind it. An
+  /// initial-odometer baseline is still an estimate (no history), so
+  /// it reads false here.
   final bool fromHistory;
 }
 
@@ -106,9 +111,27 @@ class ServiceUnknown extends ServiceStatus {
 /// provider if that's ever useful (e.g. a background notification
 /// check).
 ///
-/// Intervals are RELATIVE: a service comes due at anchor + interval,
-/// where the anchor is the latest relevant service (date and odometer)
-/// or, with no history, the purchase date and odometer zero.
+/// With qualifying history, intervals are RELATIVE: a service comes due
+/// at anchor + interval, where the anchor is the latest relevant service
+/// record (date and odometer). With no history the frame is POSITIONAL
+/// (T-307 D8): the trigger applies at its configured point on the
+/// vehicle-life line.
+///
+/// Stored schedule triggers are CUMULATIVE thresholds from km 0 / day 0
+/// (see ServiceScheduleEntry). With no qualifying history: when the bike
+/// records an initial odometer, triggers at or behind it are skipped
+/// for selection ([nextDueEntry]) and the first trigger strictly ahead
+/// is evaluated at its own position ([computeStatus], base 0); a bike
+/// with no recorded baseline keeps the legacy fallback (first trigger
+/// from km 0). With qualifying history the T-307 anchor rules apply
+/// unchanged.
+///
+/// When the completed count runs past the last stored service, the next
+/// occurrence is DERIVED from the interval between the last two
+/// configured triggers and continues indefinitely (see
+/// [recurringTriggerInterval] and [nextDueEntry]). Derived occurrences
+/// are reminder-only: they never create service-history records. In the
+/// D8 baseline path they carry continued positions instead of steps.
 class ReminderCalculator {
   const ReminderCalculator();
 
@@ -148,11 +171,47 @@ class ReminderCalculator {
   /// something like warranty compliance without acknowledging the
   /// assumption. Dates never decide POSITION here; they decide the
   /// ANCHOR (see [anchorFor]).
+  ///
+  /// **Beyond the stored schedule:** when the next number runs past
+  /// the last stored service, the occurrence is derived from the
+  /// recurring interval between the last two configured triggers
+  /// (see [recurringTriggerInterval]) and continues indefinitely —
+  /// one derived entry per number, so completing a derived service
+  /// (by recording it with that number) advances to the next derived
+  /// one. Returns null only when no interval can be derived: an
+  /// empty schedule, a single-entry schedule, or equal / missing /
+  /// invalid / non-monotonic final triggers. Gaps *inside* the
+  /// schedule still return null (nothing invented for a missing
+  /// configured service).
+  ///
+  /// **No history, recorded baseline (T-307 D8):** when [records] is
+  /// empty and [initialOdometerKm] is a recorded initial odometer, the
+  /// next service is chosen POSITIONALLY instead: configured triggers at
+  /// or behind the baseline are skipped for selection only and the
+  /// earliest trigger strictly ahead of it is next. When every
+  /// configured trigger is behind the baseline, the D7 recurrence
+  /// continues from the last configured trigger in whole steps until an
+  /// occurrence's km position clears the baseline; nothing is derived
+  /// when no reliable interval exists. Skipped entries are never mutated
+  /// or treated as completed, and configured entries are returned as the
+  /// stored schedule objects themselves.
   ServiceScheduleEntry? nextDueEntry({
     required ServiceIntervalRule rule,
     required List<ServiceRecord> records,
+    int? initialOdometerKm,
   }) {
     if (rule.serviceSchedule.isEmpty) return null;
+
+    // T-307 D8 (option C): no qualifying history + a recorded baseline
+    // selects positionally. A non-empty records list always supplies the
+    // D2/D3 anchor for the count-selected entry, so history never takes
+    // this branch.
+    if (records.isEmpty && initialOdometerKm != null) {
+      return _nextDueAfterBaseline(
+        rule: rule,
+        initialOdometerKm: initialOdometerKm,
+      );
+    }
 
     final explicitNumbers = records
         .map((r) => r.serviceNumber)
@@ -170,10 +229,147 @@ class ReminderCalculator {
     for (final entry in rule.serviceSchedule) {
       if (entry.serviceNumber == nextNumber) return entry;
     }
-    // No schedule entry for nextNumber — either every scheduled
-    // service is done, or the schedule has a gap. Either way, there's
-    // nothing to remind about from this data.
-    return null;
+    // No stored entry for nextNumber. A gap inside the schedule means
+    // a missing configured service — still nothing to remind about.
+    final lastStored = rule.serviceSchedule.last;
+    if (nextNumber <= lastStored.serviceNumber) return null;
+    // Past the end: derive from the last two CONFIGURED triggers.
+    // Fewer than two stored entries means no interval exists.
+    if (rule.serviceSchedule.length < 2) return null;
+    final recurring = recurringTriggerInterval(
+      schedule: rule.serviceSchedule,
+    );
+    if (recurring == null) return null;
+    // Derived occurrences continue the schedule past its last configured
+    // entry. Per T-307 D7 they are classified `paid` — a continuation past
+    // the explicitly configured free-service schedule — carry the neutral
+    // label `Service N`, empty maintenance items, and never claim `free`.
+    // They are reminder-only and never become service-history records.
+    return ServiceScheduleEntry(
+      serviceNumber: nextNumber,
+      serviceLabel: 'Service $nextNumber',
+      intervalKm: recurring.km,
+      intervalDays: recurring.days,
+      maintenanceItems: const [],
+      serviceType: 'paid',
+    );
+  }
+
+  /// T-307 D8 selection for a bike with no qualifying history and a
+  /// recorded initial odometer: the earliest configured trigger strictly
+  /// ahead of the baseline, else the first recurrence-continued
+  /// occurrence strictly ahead of it.
+  ///
+  /// Never mutates the stored schedule — configured entries are returned
+  /// as they are stored, with their own label, classification and
+  /// maintenance items. An entry with no km trigger has no position to
+  /// compare and is never skipped. The continuation follows D7's
+  /// derived-occurrence contract (`paid`, `Service N`, no items, no
+  /// history) with the last configured trigger standing in for the
+  /// absent previous service: whole recurring steps until the km
+  /// position clears the baseline, and the day position advanced by the
+  /// same number of day steps. Returns null when nothing reliable can be
+  /// derived (single-entry or empty schedule; no usable final pair).
+  ServiceScheduleEntry? _nextDueAfterBaseline({
+    required ServiceIntervalRule rule,
+    required int initialOdometerKm,
+  }) {
+    for (final entry in rule.serviceSchedule) {
+      final km = entry.intervalKm;
+      if (km == null || km > initialOdometerKm) return entry;
+    }
+
+    // Every configured trigger is at or behind the baseline (so the last
+    // entry has a km trigger). Continue the schedule per D7.
+    if (rule.serviceSchedule.length < 2) return null;
+    final recurring = recurringTriggerInterval(
+      schedule: rule.serviceSchedule,
+    );
+    if (recurring == null) return null;
+
+    final last = rule.serviceSchedule.last;
+    // Reaching here means no entry was km-less (each would have been
+    // returned above), so the last entry's km trigger is present.
+    final lastKm = last.intervalKm!;
+    final recurringKm = recurring.km;
+    final recurringDays = recurring.days;
+
+    // The km dimension drives the skip; a km-less continuation cannot be
+    // behind the odometer, so it is used as-is (one step).
+    var steps = 1;
+    if (recurringKm != null) {
+      while (lastKm + steps * recurringKm <= initialOdometerKm) {
+        steps++;
+      }
+    }
+    final number = last.serviceNumber + steps;
+    return ServiceScheduleEntry(
+      serviceNumber: number,
+      serviceLabel: 'Service $number',
+      intervalKm: recurringKm == null ? null : lastKm + steps * recurringKm,
+      intervalDays: recurringDays == null
+          ? null
+          : last.intervalDays! + steps * recurringDays,
+      maintenanceItems: const [],
+      serviceType: 'paid',
+    );
+  }
+
+  /// Recurring interval between the last two CONFIGURED schedule
+  /// triggers, used to continue reminders past the stored schedule.
+  ///
+  /// Stored triggers are cumulative thresholds from km 0 / day 0, so
+  /// the recurring step is last-minus-previous per dimension — the
+  /// actual final difference, never an assumed constant. Each
+  /// dimension is derived independently: a dimension whose final pair
+  /// is missing, equal, or non-monotonic yields null for that
+  /// dimension only (the other dimension still continues). Returns
+  /// null altogether when neither dimension yields an interval, or
+  /// when the schedule holds fewer than two entries.
+  ///
+  /// Set [cumulative] to false only for increment-styled data (each
+  /// stored value already a per-service step): the recurring interval
+  /// is then the last configured increment, not a subtraction. No
+  /// stored schedule in the current dataset uses that shape (seed,
+  /// model docs, and converter output are all cumulative thresholds),
+  /// so production always uses the default; the branch exists so the
+  /// relative rule is implemented rather than assumed away.
+  ({int? km, int? days})? recurringTriggerInterval({
+    required List<ServiceScheduleEntry> schedule,
+    bool cumulative = true,
+  }) {
+    if (schedule.length < 2) return null;
+    final previous = schedule[schedule.length - 2];
+    final last = schedule[schedule.length - 1];
+
+    int? km;
+    int? days;
+    if (cumulative) {
+      km = _cumulativeStep(previous.intervalKm, last.intervalKm);
+      days = _cumulativeStep(previous.intervalDays, last.intervalDays);
+    } else {
+      km = _positiveOrNull(last.intervalKm);
+      days = _positiveOrNull(last.intervalDays);
+    }
+    if (km == null && days == null) return null;
+    return (km: km, days: days);
+  }
+
+  /// One cumulative step: last-minus-previous, or null when the pair
+  /// cannot safely produce an interval (missing, non-positive,
+  /// equal, or non-monotonic final triggers).
+  int? _cumulativeStep(int? previous, int? last) {
+    if (previous == null || last == null) return null;
+    if (previous < 0 || last <= 0) return null;
+    final step = last - previous;
+    if (step <= 0) return null;
+    return step;
+  }
+
+  /// A directly usable increment, or null when missing/non-positive.
+  int? _positiveOrNull(int? value) {
+    if (value == null || value <= 0) return null;
+    return value;
   }
 
   /// Finds the arithmetic anchor for [entry]: the latest relevant
@@ -185,13 +381,21 @@ class ReminderCalculator {
   /// Back-dated rows participate by date like any other row: an older
   /// date simply loses the latest comparison instead of erroring.
   ///
-  /// Falls back to the purchase date (odometer zero — purchase odometer
-  /// is not collected) when no relevant record exists, and to null
-  /// when there is neither history nor purchase date.
+  /// Falls back to the purchase date (odometer: the bike's initial
+  /// odometer when known, else zero for bikes predating that capture)
+  /// when no relevant record exists, and to null when there is
+  /// neither history nor purchase date.
+  ///
+  /// History always wins when it qualifies: a relevant record takes
+  /// precedence over the initial-odometer baseline, and a trigger
+  /// sitting below the initial odometer never counts as completed —
+  /// only a real record anchors. Under T-307 D8 such a trigger is
+  /// instead skipped for selection (see [nextDueEntry]).
   StatusAnchor? anchorFor({
     required ServiceScheduleEntry entry,
     required List<ServiceRecord> records,
     required DateTime? purchaseDate,
+    int? initialOdometerKm,
   }) {
     ServiceRecord? latest;
     for (final record in records) {
@@ -212,7 +416,7 @@ class ReminderCalculator {
     if (purchaseDate != null) {
       return StatusAnchor(
         date: purchaseDate,
-        odometerKm: 0,
+        odometerKm: initialOdometerKm ?? 0,
         fromHistory: false,
       );
     }
@@ -222,31 +426,49 @@ class ReminderCalculator {
   /// Computes the reminder for [entry] given the bike's current state.
   ///
   /// Anchors on the latest relevant service record by date, or on the
-  /// purchase date with no history ([anchorFor]). Returns null when no
-  /// anchor exists at all. Overdue magnitudes are clamped to one
-  /// interval of their own trigger (T-307 new-rule guard, applied
-  /// universally — see below).
+  /// purchase date (with the initial-odometer baseline) with no
+  /// history ([anchorFor]). Returns null when no anchor exists at
+  /// all. Overdue magnitudes are clamped to one interval of their own
+  /// trigger (T-307 new-rule guard, applied universally — see below).
+  ///
+  /// Distance arithmetic (T-307 D8): history-anchored entries keep the
+  /// D2 form, `(anchor odometer + interval) − current`; with no
+  /// qualifying history the base is km 0 — configured triggers are
+  /// absolute vehicle-life positions, and [entry] is expected to come
+  /// from [nextDueEntry]'s baseline selection. Date arithmetic is
+  /// unchanged: anchor date + the entry's own day threshold.
   ///
   /// [currentOdometerKm] describes the bike "now" — this method doesn't
   /// fetch anything, it's pure arithmetic against what's passed in.
+  /// [initialOdometerKm] is the creation-time reading; it is recorded
+  /// on the anchor when no qualifying history exists (and drives
+  /// selection in [nextDueEntry]). It never overrides a history anchor
+  /// and is never mistaken for the latest odometer.
   ServiceReminder? computeStatus({
     required ServiceScheduleEntry entry,
     required List<ServiceRecord> records,
     required DateTime? purchaseDate,
     required int currentOdometerKm,
+    int? initialOdometerKm,
     DateTime? now,
   }) {
     final anchor = anchorFor(
       entry: entry,
       records: records,
       purchaseDate: purchaseDate,
+      initialOdometerKm: initialOdometerKm,
     );
     if (anchor == null) return null;
     final today = now ?? DateTime.now();
 
+    // T-307 D8: the history path measures from the anchor reading; the
+    // no-history path evaluates triggers at their absolute positions
+    // (base km 0), with the initial odometer used for selection only.
+    final int distanceBaseKm = anchor.fromHistory ? anchor.odometerKm : 0;
+
     int? kmRemaining = entry.intervalKm == null
         ? null
-        : (anchor.odometerKm + entry.intervalKm!) - currentOdometerKm;
+        : (distanceBaseKm + entry.intervalKm!) - currentOdometerKm;
 
     int? daysRemaining;
     if (entry.intervalDays == null) {
@@ -306,6 +528,7 @@ class ReminderCalculator {
     required ServiceScheduleEntry entry,
     required DateTime purchaseDate,
     required int currentOdometerKm,
+    int? initialOdometerKm,
     DateTime? now,
   }) {
     return computeStatus(
@@ -313,6 +536,7 @@ class ReminderCalculator {
       records: const [],
       purchaseDate: purchaseDate,
       currentOdometerKm: currentOdometerKm,
+      initialOdometerKm: initialOdometerKm,
       now: now,
     );
   }

@@ -18,6 +18,7 @@ import 'package:mainstnd/features/maintenance/domain/models/service_record.dart'
 import 'package:mainstnd/features/maintenance/domain/reminder_calculator.dart';
 import 'package:mainstnd/features/maintenance/domain/warranty_status.dart';
 import 'package:mainstnd/features/maintenance/presentation/providers/maintenance_providers.dart';
+import 'package:mainstnd/features/reminders/domain/desired_reminder.dart';
 
 const _key = (uid: 'uid-1', bikeId: 'bike-1');
 
@@ -363,6 +364,218 @@ void main() {
       expect(reminder, isNotNull);
       expect(reminder!.anchor.fromHistory, isTrue);
       expect(reminder.anchor.date, DateTime(2026, 2, 1));
+    });
+  });
+
+  group('T-307 D8 baseline trigger selection through the provider', () {
+    // Regression for the reported dashboard state: a bike added at
+    // 12,500 km with the mid-life schedule showed the first service as
+    // overdue. The dashboard card, the bike-detail Service tab and the
+    // notification reconciler all read this provider's reminder, so
+    // these assertions are the consumer-agreement seam: the provider must
+    // pass bike.initialOdometer into selection, the trigger ahead of the
+    // baseline must be chosen, and nothing may read overdue from an
+    // earlier service's elapsed date window.
+    Future<void> seedMidLifeRule() {
+      return db.into(db.serviceIntervalRules).insert(
+        ServiceIntervalRulesCompanion.insert(
+          vehicleId: 'test_vehicle',
+          costTier: 'premium',
+          serviceSchedule: const <dynamic>[
+            <String, dynamic>{
+              'serviceNumber': 1,
+              'serviceLabel': '1st_free_service',
+              'intervalKm': 500,
+              'intervalDays': 30,
+              'maintenanceItems': <dynamic>[],
+              'serviceType': 'free',
+            },
+            <String, dynamic>{
+              'serviceNumber': 2,
+              'serviceLabel': '2nd_free_service',
+              'intervalKm': 5000,
+              'intervalDays': 180,
+              'maintenanceItems': <dynamic>[],
+              'serviceType': 'free',
+            },
+            <String, dynamic>{
+              'serviceNumber': 3,
+              'serviceLabel': '3rd_free_service',
+              'intervalKm': 10000,
+              'intervalDays': 300,
+              'maintenanceItems': <dynamic>[],
+              'serviceType': 'free',
+            },
+            <String, dynamic>{
+              'serviceNumber': 4,
+              'serviceLabel': '4th_paid_service',
+              'intervalKm': 15000,
+              'intervalDays': 450,
+              'maintenanceItems': <dynamic>[
+                <String, dynamic>{
+                  'item': 'Engine oil',
+                  'action': 'replace',
+                  'priority': 'required',
+                },
+              ],
+              'serviceType': 'paid',
+            },
+          ],
+          source: const <String, dynamic>{'sourceTitle': 't'},
+          lastVerified: '2026-08-17',
+        ),
+      );
+    }
+
+    Future<void> seedFirstServiceRule() {
+      return db.into(db.serviceIntervalRules).insert(
+        ServiceIntervalRulesCompanion.insert(
+          vehicleId: 'test_vehicle',
+          costTier: 'premium',
+          serviceSchedule: const <dynamic>[
+            <String, dynamic>{
+              'serviceNumber': 1,
+              'serviceLabel': '1st_free_service',
+              'intervalKm': 500,
+              'intervalDays': 30,
+              'maintenanceItems': <dynamic>[],
+            },
+          ],
+          source: const <String, dynamic>{'sourceTitle': 't'},
+          lastVerified: '2026-08-17',
+        ),
+      );
+    }
+
+    ProviderContainer containerFor(Bike bike) {
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          bikeStreamProvider(
+            _key,
+          ).overrideWith((ref) => Stream.value(bike)),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    test('the trigger ahead of the baseline is selected and evaluated at its own position', () async {
+      await seedMidLifeRule();
+      // Purchase date 90 days back, relative to now so the test never
+      // ages out: the 1st service's 30-day window elapsed long ago.
+      final purchase = DateTime.now().subtract(const Duration(days: 90));
+      final bike = Bike(
+        bikeId: 'bike-1',
+        vehicleId: 'test_vehicle',
+        currentOdometer: 12500,
+        initialOdometer: 12500,
+        purchaseDate: purchase,
+      );
+
+      final status = await containerFor(bike).read(
+        nextServiceReminderProvider(_key).future,
+      );
+
+      final reminder = (status as ServiceKnown).reminder;
+      expect(reminder, isNotNull);
+      expect(reminder!.scheduleEntry.serviceNumber, 4);
+      // Its own label, classification and checklist, unchanged.
+      expect(reminder.scheduleEntry.serviceLabel, '4th_paid_service');
+      expect(reminder.scheduleEntry.serviceType, 'paid');
+      expect(reminder.scheduleEntry.maintenanceItems, hasLength(1));
+      // Evaluated at its own position: 15,000 − 12,500.
+      expect(reminder.kmRemaining, 2500);
+      // Its own 450-day window is ~360 days out (one-day floor slack) —
+      // not overdue from the 1st service's elapsed 30-day window.
+      expect(reminder.daysRemaining, inInclusiveRange(359, 360));
+      expect(reminder.urgency, ReminderUrgency.upToDate);
+      expect(reminder.triggerReason, TriggerReason.none);
+      expect(reminder.anchor.fromHistory, isFalse);
+      expect(reminder.anchor.odometerKm, 12500);
+    });
+
+    test('a single-entry schedule behind the baseline yields no reminder', () async {
+      await seedFirstServiceRule();
+      final bike = Bike(
+        bikeId: 'bike-1',
+        vehicleId: 'test_vehicle',
+        currentOdometer: 12500,
+        initialOdometer: 12500,
+        purchaseDate: DateTime.now().subtract(const Duration(days: 10)),
+      );
+
+      final status = await containerFor(bike).read(
+        nextServiceReminderProvider(_key).future,
+      );
+
+      // Every configured trigger is behind the baseline and no interval
+      // is derivable: evaluated, nothing further — never an invented one.
+      expect(status, isA<ServiceKnown>());
+      expect((status as ServiceKnown).reminder, isNull);
+    });
+
+    test('a legacy bike without the baseline keeps the pre-baseline path', () async {
+      await seedFirstServiceRule();
+      final bike = Bike(
+        bikeId: 'bike-1',
+        vehicleId: 'test_vehicle',
+        currentOdometer: 100,
+        purchaseDate: DateTime.now().subtract(const Duration(days: 10)),
+      );
+
+      final status = await containerFor(bike).read(
+        nextServiceReminderProvider(_key).future,
+      );
+
+      final reminder = (status as ServiceKnown).reminder;
+      expect(reminder, isNotNull);
+      expect(reminder!.scheduleEntry.serviceNumber, 1);
+      // The legacy 0-km anchor, exactly as before the field existed.
+      expect(reminder.anchor.odometerKm, 0);
+      expect(reminder.anchor.fromHistory, isFalse);
+      expect(reminder.kmRemaining, 400);
+      expect(reminder.daysRemaining, inInclusiveRange(19, 20));
+    });
+
+    test('the notification path consumes the same selected service', () async {
+      await seedMidLifeRule();
+      final bike = Bike(
+        bikeId: 'bike-1',
+        vehicleId: 'test_vehicle',
+        currentOdometer: 12500,
+        initialOdometer: 12500,
+        purchaseDate: DateTime.now().subtract(const Duration(days: 90)),
+      );
+
+      final status = await containerFor(bike).read(
+        nextServiceReminderProvider(_key).future,
+      );
+      final reminder = (status as ServiceKnown).reminder!;
+
+      // main.dart composes the desired notification from exactly these
+      // reminder fields; the copy must name the SELECTED service.
+      final desired = buildServiceDesired(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        bikeLabel: 'Test Bike',
+        serviceNumber: reminder.scheduleEntry.serviceNumber,
+        serviceLabel: reminder.scheduleEntry.serviceLabel,
+        kmRemaining: reminder.kmRemaining,
+        daysRemaining: reminder.daysRemaining,
+        isOverdue: reminder.urgency == ReminderUrgency.overdue,
+        isEstimated: !reminder.anchor.fromHistory,
+        leadDays: 7,
+        now: DateTime.now(),
+        serviceType: reminder.scheduleEntry.serviceType,
+      );
+
+      expect(desired, isNotNull);
+      expect(desired!.id, 'svc:uid-1:bike-1:4');
+      expect(desired.category, ReminderCategory.service);
+      expect(desired.title, 'Service due');
+      expect(desired.body, contains('4th_paid_service (Paid)'));
+      expect(desired.body, startsWith('Estimated '));
     });
   });
 

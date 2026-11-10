@@ -173,7 +173,7 @@ void main() {
       signOutCalls = 0;
       guard = SignOutGuard(
         dirtyRiderData: () => db.dirtyRiderData(uid),
-        clearRiderData: db.clearRiderData,
+        clearRiderData: () => db.clearRiderData(ownerUid: uid),
         signOut: () async => signOutCalls++,
       );
     });

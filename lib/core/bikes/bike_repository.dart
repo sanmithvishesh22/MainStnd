@@ -26,6 +26,7 @@ class Bike {
     required this.bikeId,
     required this.vehicleId,
     required this.currentOdometer,
+    this.initialOdometer,
     this.registrationNumber,
     this.createdAt,
     this.purchaseDate,
@@ -41,6 +42,17 @@ class Bike {
 
   /// Odometer reading in km at time of creation (or latest update).
   final int currentOdometer;
+
+  /// Odometer reading in km captured when the bike was added. Immutable
+  /// after creation (enforced by firestore.rules): later
+  /// [currentOdometer] updates never touch it. Null on bikes created
+  /// before this field existed — those keep the legacy 0-km fallback in
+  /// reminder arithmetic. With no qualifying service history the
+  /// reminder engine uses this as the baseline for trigger selection
+  /// (T-307 D8): configured triggers at or behind it are skipped and the
+  /// first trigger strictly ahead is evaluated at its own position —
+  /// the schedule is never shifted relative to the baseline.
+  final int? initialOdometer;
 
   /// Registration plate number, e.g. "KA02LN1123".
   final String? registrationNumber;
@@ -83,6 +95,7 @@ class Bike {
       bikeId: doc.id,
       vehicleId: data['vehicleId'] as String,
       currentOdometer: (data['currentOdometer'] as num).toInt(),
+      initialOdometer: (data['initialOdometer'] as num?)?.toInt(),
       registrationNumber: data['registrationNumber'] as String?,
       createdAt: asDateTime(data['createdAt']),
       purchaseDate: asDateTime(data['purchaseDate']),
@@ -168,6 +181,11 @@ class BikeRepository {
   /// Uses `collection.doc()` for id generation then `ref.set()` -- never
   /// `.add()` -- so the bikeId is known before the write and can be used
   /// for the defaultBikeId update that follows.
+  ///
+  /// The creation-time odometer is written twice: as `currentOdometer`
+  /// (which later fill-ups advance monotonically) and as
+  /// `initialOdometer` (which never changes again and anchors the
+  /// service schedule when no service history exists yet).
   Future<String> create({
     required String uid,
     required String vehicleId,
@@ -178,6 +196,7 @@ class BikeRepository {
     await ref.set({
       'vehicleId': vehicleId,
       'currentOdometer': currentOdometer,
+      'initialOdometer': currentOdometer,
       'registrationNumber': registrationNumber,
       'createdAt': FieldValue.serverTimestamp(),
       // New bikes are always active (T-304 D6).

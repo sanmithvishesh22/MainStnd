@@ -96,6 +96,22 @@ void main() {
   });
 
   test(
+    'legacy success clears the flag and removes the queue row together',
+    () async {
+      // Device-observed divergence guard: a cleared flag beside a surviving
+      // queue entry must never result from one success, so both effects are
+      // asserted in the same test (the implementation commits them in one
+      // transaction).
+      await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+      await processor.processPending('uid-1');
+
+      final fillUps = await db.select(db.fillUps).get();
+      expect(fillUps.single.pendingSync, isFalse);
+      expect(await db.select(db.syncQueueEntries).get(), isEmpty);
+    },
+  );
+
+  test(
     'an unclassified push error is RETRYABLE: entry stays pending, retryCount++',
     () async {
       // Semantic change (T-203 D4): before T-203 any thrown Exception marked the
@@ -574,6 +590,32 @@ void main() {
       expect(row.authoritativeUpdatedAt, isNull);
       expect(row.pendingSync, isTrue);
     });
+
+    test(
+      'HTTP 503 stays retryable with backoff and never clears the flag',
+      () async {
+        // Device-observed shape (vivo retry-10 row): the worker answers
+        // 503, the entry must stay pending with a bumped retry count, the
+        // entity flag must stay set, and no authoritative timestamp may be
+        // stored — a later eligible pass, not this one, decides.
+        await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');
+        final p = SyncQueueProcessor(
+          db,
+          stubWriter(),
+          backendWriter: backend((_) async => http.Response('', 503)),
+        );
+        await p.processPending('uid-1');
+
+        final entries = await db.select(db.syncQueueEntries).get();
+        final fillEntry = entries.firstWhere((e) => e.entityType == 'fill_up');
+        expect(fillEntry.syncStatus, 'pending');
+        expect(fillEntry.retryCount, 1);
+        expect(fillEntry.lastAttemptedAt, isNotNull);
+        final row = (await db.select(db.fillUps).get()).single;
+        expect(row.pendingSync, isTrue);
+        expect(row.authoritativeUpdatedAt, isNull);
+      },
+    );
 
     test('backend terminal failure moves the row to failed', () async {
       await seedFillUp(ownerUid: 'uid-1', bikeId: 'bike-1');

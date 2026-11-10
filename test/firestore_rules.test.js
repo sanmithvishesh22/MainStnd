@@ -32,6 +32,7 @@ const validBike = {
   vehicleId: 'test_vehicle',
   purchaseDate: new Date('2026-08-01T00:00:00Z'),
   currentOdometer: 1000,
+  initialOdometer: 1000,
   registrationNumber: null,
   photoUrl: null,
   createdAt: new Date('2026-08-01T00:00:00Z'),
@@ -270,6 +271,89 @@ describe('Bike validation', () => {
         doc(db, bikePath),
         {
           vehicleId: 'different_vehicle',
+        },
+      ),
+    );
+  });
+
+  it('denies bike creation without initialOdometer', async () => {
+    const db = dbFor(OWNER_UID);
+
+    const data = { ...validBike };
+    delete data.initialOdometer;
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/no-initial-odo`),
+        data,
+      ),
+    );
+  });
+
+  it('denies negative initialOdometer on bike creation', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      setDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/negative-initial-odo`),
+        {
+          ...validBike,
+          initialOdometer: -1,
+        },
+      ),
+    );
+  });
+
+  it('denies changing initialOdometer after creation', async () => {
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      updateDoc(
+        doc(db, bikePath),
+        {
+          initialOdometer: 500,
+        },
+      ),
+    );
+  });
+
+  it('legacy bike without initialOdometer still accepts odometer updates', async () => {
+    // Bikes created before the field existed carry no value and must
+    // not gain one here; they keep working with the legacy baseline.
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      const data = { ...validBike };
+      delete data.initialOdometer;
+      await setDoc(doc(db, `/users/${OWNER_UID}/bikes/legacy-bike`), data);
+    });
+
+    const db = dbFor(OWNER_UID);
+
+    await assertSucceeds(
+      updateDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/legacy-bike`),
+        {
+          currentOdometer: 1200,
+        },
+      ),
+    );
+  });
+
+  it('denies backfilling initialOdometer onto a legacy bike', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      const data = { ...validBike };
+      delete data.initialOdometer;
+      await setDoc(doc(db, `/users/${OWNER_UID}/bikes/legacy-bike-2`), data);
+    });
+
+    const db = dbFor(OWNER_UID);
+
+    await assertFails(
+      updateDoc(
+        doc(db, `/users/${OWNER_UID}/bikes/legacy-bike-2`),
+        {
+          initialOdometer: 1000,
         },
       ),
     );
@@ -678,7 +762,8 @@ describe('Server-authoritative collections', () => {
 });
 
 describe('Add Bike D18 field set', () => {
-  // D18: Add Bike writes exactly vehicleId + currentOdometer +
+  // D18: Add Bike writes vehicleId + currentOdometer + initialOdometer
+  // (creation baseline, equal to the entered reading) +
   // registrationNumber + createdAt. purchaseDate and photoUrl are NOT
   // collected. T-304 Slice 4 adds status: 'active' (D6). The rules use
   // hasOnly() so this subset must be accepted.
@@ -686,12 +771,13 @@ describe('Add Bike D18 field set', () => {
   const d18Bike = {
     vehicleId: 'test_vehicle',
     currentOdometer: 0,
+    initialOdometer: 0,
     registrationNumber: 'KA02LN1123',
     createdAt: new Date('2026-09-07T00:00:00Z'),
     status: 'active',
   };
 
-  it('accepts the 4-field D18 shape on create', async () => {
+  it('accepts the D18 shape on create', async () => {
     const db = dbFor(OWNER_UID);
 
     await assertSucceeds(

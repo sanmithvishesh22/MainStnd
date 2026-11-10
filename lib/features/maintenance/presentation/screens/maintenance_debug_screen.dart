@@ -153,6 +153,13 @@ class _ReminderResult extends ConsumerWidget {
                   reminder.scheduleEntry.serviceLabel,
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
+                const SizedBox(height: 4),
+                Text(
+                  _serviceClassificationDisplay(
+                    reminder.scheduleEntry.serviceType,
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 const SizedBox(height: 8),
                 Text('Service #${reminder.scheduleEntry.serviceNumber}'),
                 Text('Urgency: ${reminder.urgency.name}'),
@@ -455,5 +462,20 @@ class _OutcomeCard extends StatelessWidget {
         .map((DisplacementGroup g) => '${g.representative} cc ${g.values}')
         .join(' | ');
     return offerDontKnow ? '$shown | "I don\'t know"' : shown;
+  }
+}
+
+/// Displays the brand-supplied service classification for a schedule entry.
+///
+/// `free` → "Free", `paid` → "Paid", null/unknown → "Not classified".
+/// Never invents Free or Paid for a missing or invalid configured type.
+String _serviceClassificationDisplay(String? serviceType) {
+  switch (serviceType) {
+    case 'free':
+      return 'Free';
+    case 'paid':
+      return 'Paid';
+    default:
+      return 'Not classified';
   }
 }

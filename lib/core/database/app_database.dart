@@ -1086,23 +1086,96 @@ class AppDatabase extends _$AppDatabase {
   /// Reference tables (Vehicles, ServiceIntervalRules, WarrantyRules) are NOT
   /// touched.
   ///
+  /// Wipes the signing-out rider's local data, preserving everything that
+  /// must survive them.
+  ///
+  /// [ownerUid] scopes the wipe to the session being closed. Order matters:
+  /// the session's own queue rows go first, so entity tables below can tell
+  /// referenced survivors apart from wipeable rows:
+  /// - queue, metrics, and watermark rows of OTHER riders survive untouched
+  ///   (orphan preservation: their drains run under their own session, and
+  ///   deleting them here would silently discard unbacked-up records);
+  /// - entity rows referenced by ANY surviving queue entry survive with
+  ///   them, so a preserved entry never dangles over a deleted row;
+  /// - everything else wipes exactly as before (the sign-out guard only
+  ///   reaches this method when the session's own data is clean, and
+  ///   reference tables were never rider data).
+  ///
   /// When a future ticket adds a new rider-owned table it must also add a
   /// delete call here -- this method is the canonical list of rider data.
-  Future<void> clearRiderData() => transaction(() async {
-    await delete(unresolvedBikeCaptures).go();
-    await delete(fillUps).go();
-    await delete(serviceRecords).go();
-    await delete(riderDocuments).go();
-    await delete(ridePoints).go();
-    await delete(rides).go();
-    await delete(syncQueueEntries).go();
-    await delete(riderMetrics).go();
-    await delete(syncWatermarks).go();
-    await delete(syncConflicts).go();
-    await delete(reminderSettings).go();
-    await delete(reminderScheduled).go();
-    await delete(reminderDeliveries).go();
-  });
+  /// If that table carries an owner, scope by [ownerUid]; if it is
+  /// queue-referenced like the entity tables below, exclude surviving
+  /// references the same way.
+  Future<void> clearRiderData({required String ownerUid}) =>
+      transaction(() async {
+        await (delete(syncQueueEntries)
+              ..where((t) => t.ownerUid.equals(ownerUid)))
+            .go();
+        await (delete(riderMetrics)
+              ..where((t) => t.ownerUid.equals(ownerUid)))
+            .go();
+        await (delete(syncWatermarks)
+              ..where((t) => t.ownerUid.equals(ownerUid)))
+            .go();
+        await delete(unresolvedBikeCaptures).go();
+        await (delete(fillUps)
+              ..where(
+                (t) => t.id.isNotInQuery(_queuedEntityIds('fill_up')),
+              ))
+            .go();
+        await (delete(serviceRecords)
+              ..where(
+                (t) => t.id.isNotInQuery(_queuedEntityIds('service_record')),
+              ))
+            .go();
+        await (delete(riderDocuments)
+              ..where(
+                (t) => t.id.isNotInQuery(_queuedEntityIds('document')),
+              ))
+            .go();
+        await (delete(rides)
+              ..where(
+                (t) => t.id.isNotInQuery(_queuedEntityIds('ride')),
+              ))
+            .go();
+        await (delete(ridePoints)
+              ..where(
+                (t) => t.rideId.isNotInQuery(_queuedEntityIds('ride')),
+              ))
+            .go();
+        await (delete(syncConflicts)
+              ..where(
+                (t) => t.entityId.isNotInQuery(_queuedEntityIdsAny()),
+              ))
+            .go();
+        await delete(reminderSettings).go();
+        await delete(reminderScheduled).go();
+        await delete(reminderDeliveries).go();
+      });
+
+  /// IDs with a surviving queue entry for one entity type. Empty when
+  /// nothing survives, in which case the caller's NOT IN matches every
+  /// row and the wipe behaves exactly as before.
+  JoinedSelectStatement<$SyncQueueEntriesTable, SyncQueueEntryRow>
+  _queuedEntityIds(String entityType) {
+    final query = selectOnly(syncQueueEntries)
+      ..addColumns([syncQueueEntries.entityId])
+      ..where(
+        Expression.and([
+          syncQueueEntries.entityType.equals(entityType),
+        ]),
+      );
+    return query;
+  }
+
+  /// IDs with a surviving queue entry of any entity type, for tables
+  /// (like conflicts) whose rows name an entity without naming its type.
+  JoinedSelectStatement<$SyncQueueEntriesTable, SyncQueueEntryRow>
+  _queuedEntityIdsAny() {
+    final query = selectOnly(syncQueueEntries)
+      ..addColumns([syncQueueEntries.entityId]);
+    return query;
+  }
 
   /// Counts rider-owned rows that have not been confirmed backed up (T-110
   /// Phase 2). This is the predicate [clearRiderData] is gated on: it lives

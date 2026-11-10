@@ -114,6 +114,7 @@ class ReminderCopy {
     required bool isEstimated,
     required bool isOverdue,
     required DateTime fireAt,
+    String? serviceType,
   }) {
     final estimated = isEstimated ? 'Estimated ' : '';
     return DesiredReminder(
@@ -123,8 +124,22 @@ class ReminderCopy {
       fireAt: fireAt,
       title: isOverdue ? 'Service overdue' : 'Service due',
       body:
-          '$estimated$serviceLabel for your $bikeLabel is ${isOverdue ? 'overdue' : 'due'}.',
+          '$estimated$serviceLabel${_serviceClassificationSuffix(serviceType)} for your $bikeLabel is ${isOverdue ? 'overdue' : 'due'}.',
     );
+  }
+
+  /// Suffix appended to a service label in user-facing copy so the
+  /// classification is visible: " (Free)" / " (Paid)" / " (Not classified)".
+  /// Null/unknown yields the neutral suffix — never invents Free or Paid.
+  static String _serviceClassificationSuffix(String? serviceType) {
+    switch (serviceType) {
+      case 'free':
+        return ' (Free)';
+      case 'paid':
+        return ' (Paid)';
+      default:
+        return ' (Not classified)';
+    }
   }
 
   static DesiredReminder document({
@@ -190,6 +205,7 @@ DesiredReminder? buildServiceDesired({
   required bool isEstimated,
   required int leadDays,
   required DateTime now,
+  String? serviceType,
 }) {
   if (daysRemaining != null) {
     final dueDate = DateTime(
@@ -207,6 +223,7 @@ DesiredReminder? buildServiceDesired({
       isEstimated: isEstimated,
       isOverdue: isOverdue,
       fireAt: fireAt,
+      serviceType: serviceType,
     );
   }
   if (kmRemaining != null && kmRemaining <= 0) {
@@ -219,6 +236,7 @@ DesiredReminder? buildServiceDesired({
       isEstimated: isEstimated,
       isOverdue: true,
       fireAt: now,
+      serviceType: serviceType,
     );
   }
   return null;

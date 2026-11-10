@@ -343,6 +343,7 @@ void main() {
       // The method body writes exactly:
       //   'vehicleId': vehicleId,
       //   'currentOdometer': currentOdometer,
+      //   'initialOdometer': currentOdometer (creation baseline, immutable),
       //   'registrationNumber': registrationNumber,
       //   'createdAt': FieldValue.serverTimestamp(),
       //   'status': 'active' (T-304 D6: new bikes are always active),
@@ -694,6 +695,87 @@ void main() {
         odometerKm: 2,
       );
       expect(bikeDoc.updates.single.keys, ['currentOdometer']);
+    });
+
+    test('updateCurrentOdometer never touches initialOdometer', () async {
+      final bikeDoc = _FakeBikeDoc({
+        'currentOdometer': 8000,
+        'initialOdometer': 8000,
+      });
+      await repoFor(bikeDoc).updateCurrentOdometer(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        odometerKm: 9500,
+      );
+      expect(bikeDoc.updates.single, {'currentOdometer': 9500});
+      expect(bikeDoc.updates.single.containsKey('initialOdometer'), isFalse);
+    });
+  });
+
+  // =========================================================================
+  // initialOdometer baseline — creation-time reading for the service
+  // schedule. Written once by create(), never by updates, null on
+  // pre-field bikes (which keep the legacy 0-km anchor).
+  // =========================================================================
+  group('initialOdometer baseline', () {
+    test('parses the creation-time reading', () {
+      final bike = Bike.fromFirestore(_FakeDocumentSnapshot('bike_i1', {
+        'vehicleId': 'ktm_390_duke_399',
+        'currentOdometer': 9500,
+        'initialOdometer': 8000,
+        'registrationNumber': 'KA02LN1123',
+        'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+      }));
+
+      expect(bike.initialOdometer, 8000);
+      expect(bike.currentOdometer, 9500);
+    });
+
+    test('survives a double from Firestore', () {
+      final bike = Bike.fromFirestore(_FakeDocumentSnapshot('bike_i2', {
+        'vehicleId': 'ktm_390_duke_399',
+        'currentOdometer': 8000,
+        'initialOdometer': 8000.0,
+        'registrationNumber': 'KA02LN1123',
+        'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+      }));
+
+      expect(bike.initialOdometer, 8000);
+      expect(bike.initialOdometer, isA<int>());
+    });
+
+    test('absent on pre-field bikes (legacy null)', () {
+      final bike = Bike.fromFirestore(_FakeDocumentSnapshot('bike_i3', {
+        'vehicleId': 'ktm_390_duke_399',
+        'currentOdometer': 12500,
+        'registrationNumber': 'KA02LN1123',
+        'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+      }));
+
+      expect(bike.initialOdometer, isNull);
+    });
+
+    test('initial stays fixed while current advances', () {
+      final atCreation =
+          Bike.fromFirestore(_FakeDocumentSnapshot('bike_i4', {
+            'vehicleId': 'ktm_390_duke_399',
+            'currentOdometer': 8000,
+            'initialOdometer': 8000,
+            'registrationNumber': 'KA02LN1123',
+            'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+          }));
+      final afterRiding =
+          Bike.fromFirestore(_FakeDocumentSnapshot('bike_i4', {
+            'vehicleId': 'ktm_390_duke_399',
+            'currentOdometer': 9500,
+            'initialOdometer': 8000,
+            'registrationNumber': 'KA02LN1123',
+            'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+          }));
+
+      expect(atCreation.initialOdometer, 8000);
+      expect(afterRiding.initialOdometer, 8000);
+      expect(afterRiding.currentOdometer, 9500);
     });
   });
 }

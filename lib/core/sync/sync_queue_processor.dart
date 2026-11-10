@@ -292,30 +292,39 @@ class SyncQueueProcessor {
   Future<void> _onSuccess(SyncQueueEntryRow entry) async {
     // Mark fill_up / service_record / document / ride rows as no
     // longer pending.
-    if (entry.entityType == 'fill_up') {
-      await (_db.update(_db.fillUps)
-            ..where((t) => t.id.equals(entry.entityId)))
-          .write(const FillUpsCompanion(pendingSync: Value(false)));
-    }
-    if (entry.entityType == 'service_record') {
-      await (_db.update(_db.serviceRecords)
-            ..where((t) => t.id.equals(entry.entityId)))
-          .write(const ServiceRecordsCompanion(pendingSync: Value(false)));
-    }
-    if (entry.entityType == 'document') {
-      await (_db.update(_db.riderDocuments)
-            ..where((t) => t.id.equals(entry.entityId)))
-          .write(const RiderDocumentsCompanion(pendingSync: Value(false)));
-    }
-    if (entry.entityType == 'ride') {
-      await (_db.update(_db.rides)
-            ..where((t) => t.id.equals(entry.entityId)))
-          .write(const RidesCompanion(pendingSync: Value(false)));
-    }
-    // Remove the queue entry.
-    await (_db.delete(_db.syncQueueEntries)
-          ..where((t) => t.id.equals(entry.id)))
-        .go();
+    //
+    // ONE transaction commits the flag clear and the queue ack together:
+    // the two-statement shape used to let a kill land between them,
+    // leaving a cleared flag beside a surviving queue entry (observed on
+    // a physical device: pendingSync false with the entry still pending).
+    // The backend path below already commits atomically; this converges
+    // the legacy path onto the same guarantee.
+    await _db.transaction(() async {
+      if (entry.entityType == 'fill_up') {
+        await (_db.update(_db.fillUps)
+              ..where((t) => t.id.equals(entry.entityId)))
+            .write(const FillUpsCompanion(pendingSync: Value(false)));
+      }
+      if (entry.entityType == 'service_record') {
+        await (_db.update(_db.serviceRecords)
+              ..where((t) => t.id.equals(entry.entityId)))
+            .write(const ServiceRecordsCompanion(pendingSync: Value(false)));
+      }
+      if (entry.entityType == 'document') {
+        await (_db.update(_db.riderDocuments)
+              ..where((t) => t.id.equals(entry.entityId)))
+            .write(const RiderDocumentsCompanion(pendingSync: Value(false)));
+      }
+      if (entry.entityType == 'ride') {
+        await (_db.update(_db.rides)
+              ..where((t) => t.id.equals(entry.entityId)))
+            .write(const RidesCompanion(pendingSync: Value(false)));
+      }
+      // Remove the queue entry.
+      await (_db.delete(_db.syncQueueEntries)
+            ..where((t) => t.id.equals(entry.id)))
+          .go();
+    });
   }
 
   /// Backend success (T-301 Slice 2, D301-1/D301-5).

@@ -139,7 +139,7 @@ void main() {
       ),
     );
 
-    await db.runRiderWrite(() => db.clearRiderData());
+    await db.runRiderWrite(() => db.clearRiderData(ownerUid: 'test-uid'));
 
     expect(await db.select(db.unresolvedBikeCaptures).get(), isEmpty);
     expect(await db.select(db.fillUps).get(), isEmpty);
@@ -176,7 +176,7 @@ void main() {
       selectedYear: 2024,
     );
 
-    await db.runRiderWrite(() => db.clearRiderData());
+    await db.runRiderWrite(() => db.clearRiderData(ownerUid: 'test-uid'));
 
     expect(await db.select(db.unresolvedBikeCaptures).get(), isEmpty);
     expect(await db.select(db.vehicles).get(), hasLength(1));
@@ -208,7 +208,7 @@ void main() {
               pendingFillUps: 0,
               queuedWrites: 0,
             ),
-      clearRiderData: db.clearRiderData,
+      clearRiderData: () => db.clearRiderData(ownerUid: 'test-uid'),
       signOut: signOut,
     );
     final result = await db.runRiderWrite(guard.call);
@@ -297,7 +297,7 @@ void main() {
 
     await expectLater(
       db.runRiderWrite(() async {
-        await db.clearRiderData();
+        await db.clearRiderData(ownerUid: 'test-uid');
         throw StateError('signOut failed');
       }),
       throwsStateError,
@@ -325,7 +325,7 @@ void main() {
       // Simulate work between dirty-check and wipe.
       await gate.future;
       order.add('clear');
-      await db.clearRiderData();
+      await db.clearRiderData(ownerUid: 'test-uid');
       order.add('signed-out');
     });
 
@@ -345,5 +345,163 @@ void main() {
       order,
       ['dirty-check', 'clear', 'signed-out', 'rider-write'],
     );
+  });
+
+  // -----------------------------------------------------------------------
+  // 2b. clearRiderData orphan preservation (fill-up sync reliability)
+  // -----------------------------------------------------------------------
+
+  Future<void> seedQueuedFillUp({
+    required String ownerUid,
+    required String id,
+  }) async {
+    final now = DateTime.now();
+    await db.into(db.fillUps).insert(
+          FillUpsCompanion.insert(
+            id: id,
+            timestamp: now,
+            litres: 5.0,
+            odometerKm: 1000,
+            updatedAt: now,
+          ),
+        );
+    await db.into(db.syncQueueEntries).insert(
+          SyncQueueEntriesCompanion.insert(
+            ownerUid: ownerUid,
+            entityType: 'fill_up',
+            entityId: id,
+            parentPath: 'users/$ownerUid/bikes/bike-1',
+            operation: 'create',
+            syncStatus: 'pending',
+            createdAt: now,
+          ),
+        );
+  }
+
+  Future<void> seedQueuedRide({
+    required String ownerUid,
+    required String id,
+  }) async {
+    final now = DateTime.now();
+    await db.into(db.rides).insert(
+          RidesCompanion.insert(
+            id: id,
+            bikeId: 'bike-1',
+            status: 'finalized',
+            startedAt: now,
+            updatedAt: now,
+          ),
+        );
+    await db.into(db.ridePoints).insert(
+          RidePointsCompanion.insert(
+            rideId: id,
+            sequence: 1,
+            latitude: 12.9716,
+            longitude: 77.5946,
+            providerTimestamp: now,
+            observedAt: now,
+          ),
+        );
+    await db.into(db.syncQueueEntries).insert(
+          SyncQueueEntriesCompanion.insert(
+            ownerUid: ownerUid,
+            entityType: 'ride',
+            entityId: id,
+            parentPath: 'users/$ownerUid/bikes/bike-1',
+            operation: 'create',
+            syncStatus: 'pending',
+            createdAt: now,
+          ),
+        );
+  }
+
+  Future<void> seedMetricsAndWatermark(String ownerUid) async {
+    final now = DateTime.now();
+    await db.into(db.riderMetrics).insert(
+          RiderMetricsCompanion.insert(ownerUid: ownerUid, updatedAt: now),
+        );
+    await db.into(db.syncWatermarks).insert(
+          SyncWatermarksCompanion.insert(
+            scope: 'fillUps/$ownerUid/bike-1',
+            ownerUid: ownerUid,
+            bikeId: 'bike-1',
+            updatedAt: now,
+          ),
+        );
+  }
+
+  group('clearRiderData orphan preservation', () {
+    test('other-uid queue rows and their entities survive the wipe',
+        () async {
+      await seedQueuedFillUp(ownerUid: 'uid-A', id: 'fill-a');
+      await seedQueuedFillUp(ownerUid: 'uid-B', id: 'fill-b');
+      await seedQueuedRide(ownerUid: 'uid-A', id: 'ride-a');
+      await seedMetricsAndWatermark('uid-A');
+      await seedMetricsAndWatermark('uid-B');
+
+      await db.runRiderWrite(() => db.clearRiderData(ownerUid: 'uid-B'));
+
+      // uid-A queue rows survive untouched; uid-B's are gone.
+      final queueOwners = await db.select(db.syncQueueEntries).get().then(
+            (rows) => rows.map((r) => r.ownerUid).toList(),
+          );
+      expect(queueOwners, ['uid-A', 'uid-A']);
+      // Referenced entities survive with them; unreferenced wipe.
+      expect(
+        await db.select(db.fillUps).get().then(
+              (rows) => rows.map((r) => r.id).toList(),
+            ),
+        ['fill-a'],
+      );
+      expect(
+        await db.select(db.rides).get().then(
+              (rows) => rows.map((r) => r.id).toList(),
+            ),
+        ['ride-a'],
+      );
+      expect(
+        await db.select(db.ridePoints).get().then(
+              (rows) => rows.map((r) => r.rideId).toList(),
+            ),
+        ['ride-a'],
+      );
+      // Metrics and watermarks follow their owner.
+      expect(
+        await db.select(db.riderMetrics).get().then(
+              (rows) => rows.map((r) => r.ownerUid).toList(),
+            ),
+        ['uid-A'],
+      );
+      expect(
+        await db.select(db.syncWatermarks).get().then(
+              (rows) => rows.map((r) => r.ownerUid).toList(),
+            ),
+        ['uid-A'],
+      );
+    });
+
+    test('terminal other-uid rows survive like pending ones', () async {
+      final now = DateTime.now();
+      await db.into(db.syncQueueEntries).insert(
+            SyncQueueEntriesCompanion.insert(
+              ownerUid: 'uid-A',
+              entityType: 'fill_up',
+              entityId: 'fill-a',
+              parentPath: 'users/uid-A/bikes/bike-1',
+              operation: 'create',
+              syncStatus: 'failed',
+              createdAt: now,
+            ),
+          );
+
+      await db.runRiderWrite(() => db.clearRiderData(ownerUid: 'uid-B'));
+
+      expect(
+        await db.select(db.syncQueueEntries).get().then(
+              (rows) => rows.map((r) => r.ownerUid).toList(),
+            ),
+        ['uid-A'],
+      );
+    });
   });
 }

@@ -51,10 +51,23 @@ class ServiceScheduleEntry {
     required this.maintenanceItems,
     this.intervalKm,
     this.intervalDays,
+    this.serviceType,
   });
 
   final int serviceNumber;
   final String serviceLabel;
+
+  /// Brand-supplied service classification: `free` or `paid`.
+  ///
+  /// Null when the configured rule did not supply a valid type (missing,
+  /// blank, or an unrecognized value). Never inferred from the service
+  /// number, label, position, interval, or maintenance items — a missing
+  /// or invalid configured type is reported as uncertain (`null`), never
+  /// silently defaulted to `free` or `paid`.
+  ///
+  /// Entries derived by [ReminderCalculator.nextDueEntry] beyond the last
+  /// configured service are explicitly `paid`.
+  final String? serviceType;
 
   /// Odometer threshold (from vehicle purchase, km 0) at which this
   /// service is due. Null if this service is only time-triggered.
@@ -81,7 +94,20 @@ class ServiceScheduleEntry {
       maintenanceItems: itemsRaw
           .map((e) => MaintenanceItem.fromMap(e as Map<String, dynamic>))
           .toList(),
+      serviceType: _serviceTypeFromMap(map),
     );
+  }
+
+  /// Parses the brand-supplied [serviceType]. Only `free` and `paid` are
+  /// valid; anything else (missing, blank, unrecognized) is reported as
+  /// uncertain (`null`) rather than silently defaulted, so a legacy or
+  /// incomplete configured entry never invents a classification.
+  static String? _serviceTypeFromMap(Map<String, dynamic> map) {
+    final raw = map['serviceType'];
+    if (raw is! String) return null;
+    if (raw == 'free') return 'free';
+    if (raw == 'paid') return 'paid';
+    return null;
   }
 }
 

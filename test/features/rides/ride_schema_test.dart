@@ -222,7 +222,7 @@ void main() {
     await insertRide();
     await insertPoint(sequence: 1);
 
-    await db.runRiderWrite(() => db.clearRiderData());
+    await db.runRiderWrite(() => db.clearRiderData(ownerUid: 'uid-1'));
 
     expect(await db.select(db.rides).get(), isEmpty);
     expect(await db.select(db.ridePoints).get(), isEmpty);

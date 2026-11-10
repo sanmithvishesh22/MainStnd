@@ -86,6 +86,78 @@ void main() {
       expect(item.body, isNot(contains('bike-1')));
       expect(item.body, isNot(contains('uid-1')));
     });
+
+    test('configured free service is shown as Free', () {
+      final item = buildServiceDesired(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        bikeLabel: 'KTM 390 Duke',
+        serviceNumber: 1,
+        serviceLabel: '1st Service',
+        kmRemaining: null,
+        daysRemaining: 10,
+        isOverdue: false,
+        isEstimated: false,
+        leadDays: 7,
+        now: now,
+        serviceType: 'free',
+      )!;
+      expect(item.body, contains('1st Service (Free)'));
+    });
+
+    test('configured paid service is shown as Paid', () {
+      final item = buildServiceDesired(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        bikeLabel: 'KTM 390 Duke',
+        serviceNumber: 2,
+        serviceLabel: '2nd Service',
+        kmRemaining: null,
+        daysRemaining: 10,
+        isOverdue: false,
+        isEstimated: false,
+        leadDays: 7,
+        now: now,
+        serviceType: 'paid',
+      )!;
+      expect(item.body, contains('2nd Service (Paid)'));
+    });
+
+    test('extrapolated paid service is shown as Paid', () {
+      final item = buildServiceDesired(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        bikeLabel: 'KTM 390 Duke',
+        serviceNumber: 5,
+        serviceLabel: 'Service 5',
+        kmRemaining: null,
+        daysRemaining: 10,
+        isOverdue: false,
+        isEstimated: true,
+        leadDays: 7,
+        now: now,
+        serviceType: 'paid',
+      )!;
+      expect(item.body, contains('Service 5 (Paid)'));
+      expect(item.body, startsWith('Estimated '));
+    });
+
+    test('missing classification is shown as Not classified', () {
+      final item = buildServiceDesired(
+        uid: 'uid-1',
+        bikeId: 'bike-1',
+        bikeLabel: 'KTM 390 Duke',
+        serviceNumber: 3,
+        serviceLabel: '3rd Service',
+        kmRemaining: null,
+        daysRemaining: 10,
+        isOverdue: false,
+        isEstimated: false,
+        leadDays: 7,
+        now: now,
+      )!;
+      expect(item.body, contains('3rd Service (Not classified)'));
+    });
   });
 
   group('buildDocumentDesired', () {

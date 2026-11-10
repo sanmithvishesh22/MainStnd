@@ -426,7 +426,7 @@ void main() {
         coverageLeadDays: 0,
       ),
     );
-    await db.clearRiderData();
+    await db.clearRiderData(ownerUid: 'uid-1');
     expect(
       await db.select(db.reminderSettings).get(),
       isEmpty,
