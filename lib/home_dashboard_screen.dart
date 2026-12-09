@@ -27,6 +27,7 @@
 
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -423,15 +424,18 @@ class _DashboardHeader extends StatelessWidget {
           ),
         ),
         const Spacer(),
-        // Developer debug access.
-        IconButton(
-          icon: const Icon(Icons.bug_report),
-          color: Colors.white,
-          tooltip: 'Debug tools',
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => MaintenanceDebugScreen(uid: uid)),
+        // Developer debug access is compiled out of release builds.
+        if (kDebugMode)
+          IconButton(
+            icon: const Icon(Icons.bug_report),
+            color: Colors.white,
+            tooltip: 'Debug tools',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => MaintenanceDebugScreen(uid: uid),
+              ),
+            ),
           ),
-        ),
         // Reminder settings (T-315).
         IconButton(
           icon: const Icon(Icons.notifications_outlined),

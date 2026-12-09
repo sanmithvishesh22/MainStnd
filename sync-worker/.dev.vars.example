@@ -1,5 +1,10 @@
 # Local dev only. NEVER commit real values.
 # Copy to `.dev.vars` for `wrangler dev` (gitignored).
-PROJECT_ID="mainstnd-dev"
+#
+# PROJECT_ID must match `wrangler.jsonc` (and the Android Firebase project).
+# The Worker verifies ID-token issuer/audience against this value, so a
+# mismatched project produces 401 responses. For the staging environment use
+# `wrangler dev --env staging` with `.dev.vars.staging`.
+PROJECT_ID="mainstnd"
 FIRESTORE_DATABASE_ID="(default)"
-SA_JSON='{"type":"service_account","project_id":"mainstnd-dev", "...": "..."}'
+SA_JSON='{"type":"service_account","project_id":"mainstnd", "...": "..."}'

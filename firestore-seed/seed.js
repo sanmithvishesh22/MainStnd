@@ -88,9 +88,7 @@ async function main() {
   console.log('\nREMINDER: verificationStatus on the seeded vehicles is set to');
   console.log('"needs_review" — this is example data (KTM 390 Duke, Bajaj Pulsar');
   console.log('NS200), not independently verified against real manuals. Replace');
-  console.log('with your teammate\'s real dataset via the v2 data handoff kit');
-  console.log('(mainstnd-module3-data-template-v2.xlsx + convert_template_v2.py)');
-  console.log('as soon as it\'s ready — don\'t ship this placeholder data to real users.');
+  console.log('it with a verified dataset before shipping this to real users.');
 }
 
 main().catch((err) => {

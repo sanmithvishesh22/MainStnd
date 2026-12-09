@@ -18,10 +18,7 @@ migrate_working_dir/
 *.iws
 .idea/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+# VS Code workspace settings are local; see the end of this file.
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -75,3 +72,29 @@ firestore-debug.log
 *.a.olf
 *.a.conf
 mappls-conf.txt
+
+# --- Local workspace artifacts (not part of the public repository) ---
+
+# Release/test builds produced locally by `flutter build apk`.
+/dist/
+*.apk
+*.aab
+
+# Academic-report screenshots and scratch captures.
+/report-assets/
+
+# Internal reference-data preparation kit (kept locally, not public).
+/data-handoff/
+
+# Flutter web scaffolding. MainStnd targets Android; `firebase_options.dart`
+# intentionally throws on web until a web app is configured.
+/web/
+
+# Wrangler/Miniflare local state for the sync Worker.
+**/.wrangler/
+
+# Python bytecode caches (data-handoff / repo hooks).
+__pycache__/
+
+# IDE workspace settings.
+.vscode/

@@ -12,8 +12,9 @@
 //
 // THIS SCRIPT WRITES NOTHING. It only calls .get().
 //
-// Run:
-//   cd firestore-seed && node inspect_fillups.js
+// Run (from the firestore-seed directory, so its dependencies and the
+// service-account key resolve normally):
+//   cd firestore-seed && node tools/inspect_fillups.js
 
 import { readFileSync } from 'node:fs';
 import { initializeApp, cert } from 'firebase-admin/app';

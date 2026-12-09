@@ -84,44 +84,6 @@ class _GatedRecorder extends RideRecorder {
   }
 }
 
-/// Recorder whose stop always fails, to prove the Home control
-/// surfaces the failure instead of claiming a finalize that never
-/// happened. The service stop is swallowed (as the production recorder
-/// does), so the failure comes from the repository path.
-class _StopThrowingRecorder extends RideRecorder {
-  _StopThrowingRecorder({
-    required super.rides,
-    required super.probe,
-    required super.tasks,
-  });
-
-  @override
-  Future<Ride> stopRecording(String rideId, {required String ownerUid}) =>
-      throw StateError('stop failed');
-}
-
-/// Recorder that counts stop calls and can hold the stop in flight, so a
-/// rapid second tap is observed while the first stop is still pending.
-class _GatedStopRecorder extends RideRecorder {
-  _GatedStopRecorder({
-    required super.rides,
-    required super.probe,
-    required super.tasks,
-  });
-
-  final gate = Completer<void>();
-  var stops = 0;
-  String? lastStoppedId;
-
-  @override
-  Future<Ride> stopRecording(String rideId, {required String ownerUid}) async {
-    stops++;
-    lastStoppedId = rideId;
-    await gate.future;
-    return super.stopRecording(rideId, ownerUid: ownerUid);
-  }
-}
-
 /// Recorder that always reports the repository's global single-ride clash,
 /// exercising the Home error path without creating a second row.
 class _ClashingRecorder extends RideRecorder {

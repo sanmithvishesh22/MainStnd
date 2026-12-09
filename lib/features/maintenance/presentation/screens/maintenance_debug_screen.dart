@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -51,6 +52,15 @@ class _MaintenanceDebugScreenState
 
   @override
   Widget build(BuildContext context) {
+    // Defence in depth: even if a route is constructed by mistake, release
+    // builds never render developer diagnostics.
+    if (!kDebugMode) {
+      return const Scaffold(
+        body: Center(
+          child: Text('Debug tools are not available in release builds.'),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('[TEMP DEBUG] Reminders')),
       // Scrolls because the resolver section below adds five more fields and

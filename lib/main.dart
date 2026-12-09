@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
@@ -1245,22 +1246,23 @@ class _NoBikesHomeState extends State<_NoBikesHome>
           ),
           // Developer debug access without a header: subtle overlay kept
           // clear of the card. Preserves maintenance_debug_screen.
-          Positioned(
-            top: 4,
-            right: 4,
-            child: SafeArea(
-              child: IconButton(
-                icon: const Icon(Icons.bug_report),
-                color: Colors.white.withValues(alpha: 0.6),
-                tooltip: 'Debug tools',
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => MaintenanceDebugScreen(uid: widget.uid),
+          if (kDebugMode)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: SafeArea(
+                child: IconButton(
+                  icon: const Icon(Icons.bug_report),
+                  color: Colors.white.withValues(alpha: 0.6),
+                  tooltip: 'Debug tools',
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => MaintenanceDebugScreen(uid: widget.uid),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

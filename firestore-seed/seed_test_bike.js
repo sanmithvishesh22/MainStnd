@@ -3,7 +3,7 @@
  *
  * One-off helper, separate from the main firestore-seed/seed.js
  * pipeline (which seeds vehicles/serviceIntervalRules/warrantyRules
- * from convert_template_v2.py's output). This script exists only to
+ * from the JSON files in seed-data/). This script exists only to
  * create a users/{uid}/bikes/{bikeId} document for manual testing —
  * e.g. verifying nextServiceReminderProvider against real Firestore
  * data via the maintenance debug screen.
