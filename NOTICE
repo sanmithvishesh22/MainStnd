@@ -1,0 +1,20 @@
+MainStnd
+=======
+
+The MIT License in LICENSE applies to the original source code and
+documentation of this repository, Copyright (c) 2026 Sanmith Vishesh.
+
+Third-party components retain their own licenses and are not relicensed by
+the MIT License above:
+
+- Dart/Flutter and all packages declared in `pubspec.yaml` / `pubspec.lock`.
+- Node packages declared in `sync-worker/package.json` and
+  `firestore-seed/package.json`.
+- The Google "G" sign-in mark (`assets/images/google_g.png`) is a trademark
+  of Google LLC, used according to Google's Sign-In branding guidelines. It is
+  not covered by the MIT License.
+
+Vehicle service schedules and warranty terms in the seeded reference data are
+derived from manufacturer owner's manuals and dealer documentation. The seeded
+records carry their own source citations; the underlying manuals remain the
+property of their respective manufacturers.
