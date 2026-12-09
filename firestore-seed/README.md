@@ -9,10 +9,8 @@ that collection was removed from the schema.
 Every vehicle's `verificationStatus` is set to `needs_review`. This is
 placeholder data (KTM 390 Duke, Bajaj Pulsar NS200) matching the
 schema shape correctly, but not independently verified against real
-owner's manuals. Replace with your teammate's real dataset via the v2
-data handoff kit as soon as it's ready:
-`mainstnd-module3-data-template-v2.xlsx` → `convert_template_v2.py` →
-copy the output JSON into `seed-data/` → re-run this script.
+owner's manuals. Replace it with a verified dataset matching the Firestore
+schema, copy the resulting JSON into `seed-data/`, and re-run this script.
 
 ## Setup
 
@@ -29,6 +27,17 @@ npm run seed
 
 Safe to re-run — overwrites existing documents by fixed ID rather than
 duplicating.
+
+## Inspecting stored fill-ups
+
+`tools/inspect_fillups.js` is a read-only inspector for the `fillUps`
+collection group. It reports what is actually stored so data assumptions can be
+checked against reality. It writes nothing. Run it from this directory so the
+Admin SDK dependency and service-account key resolve correctly:
+
+```bash
+node tools/inspect_fillups.js
+```
 
 ## Why this rewrite was necessary
 
@@ -50,7 +59,6 @@ keyed by `{brand}_{model}`) that no longer matches the deployed
 - `warrantyRules` correctly nests `conditions[]`
 - Both include a proper `source` object with citation fields
 
-This was verified with a local simulation of the id-stripping logic
-before being handed off — confirmed `vehicles`/`serviceIntervalRules`
-have no `id`/`vehicleId` field leaking into the document, and
-`warrantyRules` correctly retains `brand`.
+This was verified with a local simulation of the id-stripping logic:
+`vehicles`/`serviceIntervalRules` have no `id`/`vehicleId` field leaking into
+the document, and `warrantyRules` correctly retains `brand`.
